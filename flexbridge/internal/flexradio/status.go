@@ -176,16 +176,19 @@ func tokenizeQuoted(s string) []string {
 // SliceStatus holds the per-slice fields flexbridge publishes. Populated
 // from "slice" status lines.
 type SliceStatus struct {
-	Index      int    // first topic arg (slice list index)
-	RcvrIndex  int    // second topic arg (receiver/panadapter index, may be absent)
-	PanHandle  string // pan=<handle> the slice is on (hex pan stream id, e.g. "0x40000000"); "" if absent
-	FreqHz     int64  // frequency in Hz (parsed from RF_frequency in MHz or freq)
-	Mode       string // USB, LSB, CW, ...
-	Active     bool   // active=1
-	TX         bool   // tx=1
-	AGCMode    string // agc_mode / agc
-	FilterLow  int    // filter_lo (Hz)
-	FilterHigh int    // filter_hi (Hz)
+	Index     int    // first topic arg (slice list index)
+	RcvrIndex int    // second topic arg (receiver/panadapter index, may be absent)
+	PanHandle string // pan=<handle> the slice is on (hex pan stream id, e.g. "0x40000000"); "" if absent
+	// ClientHandle is client_handle=<hex>: the SmartSDR GUI client that owns the
+	// slice (normalized by NormalizeClientHandle); "" if absent.
+	ClientHandle string
+	FreqHz       int64  // frequency in Hz (parsed from RF_frequency in MHz or freq)
+	Mode         string // USB, LSB, CW, ...
+	Active       bool   // active=1
+	TX           bool   // tx=1
+	AGCMode      string // agc_mode / agc
+	FilterLow    int    // filter_lo (Hz)
+	FilterHigh   int    // filter_hi (Hz)
 }
 
 // ParseSlice parses an "S|slice ..." status line body into a SliceStatus.
@@ -227,6 +230,9 @@ func ParseSlice(topicArgs, fieldsStr string, prev ...SliceStatus) (SliceStatus, 
 	// the single/lowest tracked pan when PanHandle is empty (single-pan station).
 	if v, ok := f["pan"]; ok {
 		s.PanHandle = v
+	}
+	if v, ok := f["client_handle"]; ok {
+		s.ClientHandle = NormalizeClientHandle(v)
 	}
 	// Frequency: prefer RF_frequency (MHz float); fall back to legacy freq.
 	// SmartSDR sends incremental slice updates — only changed fields appear —
@@ -282,6 +288,9 @@ type PanStatus struct {
 	Handle   string // pan stream id (hex, e.g. "0x40000000"); the topic arg after "pan"
 	Band     int    // band=<wavelength-in-meters>; 0 if absent (pan status carries center, not band)
 	CenterHz int64  // center=<MHz> → Hz; 0 if absent
+	// ClientHandle is client_handle=<hex>: the SmartSDR GUI client that owns the
+	// panadapter (normalized by NormalizeClientHandle); "" if absent.
+	ClientHandle string
 }
 
 // ParsePan parses a "display pan" status line body into a PanStatus. The pan
@@ -289,10 +298,18 @@ type PanStatus struct {
 // kept as a raw hex string — `display pan s <handle> band=N` takes it verbatim.
 // Panadapter status carries `center` (MHz), not `band`; band is best-effort
 // (0 when absent). topicArgs is the frame's TopicArgs ("pan <stream_id> ...").
-func ParsePan(topicArgs, fieldsStr string) PanStatus {
+//
+// Pan status is incremental like slice status (only changed fields appear), so
+// callers pass the stored PanStatus as prev; absent fields — notably
+// client_handle, which the radio sends in the first full frame only — are
+// carried over.
+func ParsePan(topicArgs, fieldsStr string, prev ...PanStatus) PanStatus {
 	f := ParseStatusFields(fieldsStr)
 	args := strings.Fields(topicArgs)
 	var p PanStatus
+	if len(prev) > 0 {
+		p = prev[0]
+	}
 	// TopicArgs = "pan <stream_id> [removed]"; the handle follows "pan".
 	// A bare "pan" with no stream id (a malformed/empty pan frame) yields no handle.
 	if len(args) >= 2 && args[0] == "pan" {
@@ -310,7 +327,87 @@ func ParsePan(topicArgs, fieldsStr string) PanStatus {
 			p.CenterHz = int64(math.Round(mhz * 1e6))
 		}
 	}
+	if v, ok := f["client_handle"]; ok {
+		p.ClientHandle = NormalizeClientHandle(v)
+	}
 	return p
+}
+
+// ClientStatus is one SmartSDR client connected to the radio, from "client"
+// status frames (subscribed via `sub client all`). Format (per FlexLib;
+// SmartSDR v3/v4):
+//
+//	S0|client 0x5A1C3F2B connected local_ptt=1 client_id=<uuid> program=SmartSDR-Win station=BWPC
+//	S0|client 0x5A1C3F2B disconnected forced=0 wan_validation_failed=0 duplicate_client_id=0
+//
+// GUI clients (SmartSDR for Windows, Maestro, SmartSDR for Mac) own the
+// panadapters and slices; their pan/slice status carries the same handle in
+// client_handle=. Non-GUI clients such as flexbridge itself own none.
+type ClientStatus struct {
+	Handle    string // client handle, normalized (NormalizeClientHandle)
+	Connected bool   // false for a "disconnected" frame
+	Program   string // program=, e.g. "SmartSDR-Win", "SmartSDR-Maestro"
+	Station   string // station= (the GUI's station name; 0x7f decoded to space)
+	ClientID  string // client_id= (GUI client UUID)
+	LocalPTT  bool   // local_ptt=1
+}
+
+// ParseClient parses a "client" status frame body (topicArgs = "<handle>
+// connected|disconnected", fieldsStr = the key=value tail) and merges it onto
+// prev like ParseSlice: absent fields are carried over. SmartSDR encodes spaces
+// in the station name as 0x7f; they are decoded here. ok=false when the frame
+// carries no client handle.
+func ParseClient(topicArgs, fieldsStr string, prev ...ClientStatus) (ClientStatus, bool) {
+	args := strings.Fields(topicArgs)
+	if len(args) == 0 {
+		return ClientStatus{}, false
+	}
+	var c ClientStatus
+	if len(prev) > 0 {
+		c = prev[0]
+	}
+	c.Handle = NormalizeClientHandle(args[0])
+	if c.Handle == "" {
+		return ClientStatus{}, false
+	}
+	c.Connected = true
+	for _, a := range args[1:] {
+		if a == "disconnected" {
+			c.Connected = false
+		}
+	}
+	f := ParseStatusFields(fieldsStr)
+	if v, ok := f["program"]; ok {
+		c.Program = strings.ReplaceAll(v, "\x7f", " ")
+	}
+	if v, ok := f["station"]; ok {
+		c.Station = strings.ReplaceAll(v, "\x7f", " ")
+	}
+	if v, ok := f["client_id"]; ok {
+		c.ClientID = v
+	}
+	if v, ok := f["local_ptt"]; ok {
+		c.LocalPTT = v == "1"
+	}
+	return c, true
+}
+
+// NormalizeClientHandle returns a SmartSDR client handle in one canonical form
+// ("0x" + 8 upper-case hex digits) so the handle in a "client" frame and the
+// client_handle= field of pan/slice frames compare equal regardless of case or
+// zero padding. A value that is not hex is returned trimmed but otherwise
+// unchanged; "" stays "".
+func NormalizeClientHandle(h string) string {
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return ""
+	}
+	digits := strings.TrimPrefix(strings.TrimPrefix(h, "0x"), "0X")
+	n, err := strconv.ParseUint(digits, 16, 32)
+	if err != nil {
+		return h
+	}
+	return fmt.Sprintf("0x%08X", n)
 }
 
 // ProfileStatus holds a parsed "profile" status line. SmartSDR does NOT

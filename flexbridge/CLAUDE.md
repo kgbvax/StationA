@@ -56,7 +56,7 @@ go test ./internal/bridge/... -run TestGate
    receives the radio's IP, serial, and model.
 2. **TCP connection** (`flexradio.Client`) — port 4992 (SmartSDR TCP/IP API). On connect
    runs a handshake: sends `version`, sets local UDP port for meter streaming, subscribes
-   to `slice/radio/interlock/atu/meter all`, and best-effort `sub dvk all` (SmartSDR v4+;
+   to `slice/radio/interlock/atu/pan/client/meter all`, and best-effort `sub dvk all` (SmartSDR v4+;
    fire-and-forget so a v3/unlicensed radio rejecting it cannot break the handshake). After
    that, `Client.Run` blocks reading async status lines under a probe-based liveness
    watchdog: after 10 s of silence Run sends an eliciting `version` probe and drops the
@@ -131,9 +131,14 @@ the list is populated (an empty list — before
 the first `profile mic info` response — does not block).
 
 It is not a general radio-control channel (no `set_freq_hz`/`set_mode`/`set_drive`).
-Panadapters are tracked via `sub pan all`; `set_band` targets the active slice's panadapter,
-falling back to the single/lowest tracked pan. If no panadapter is open, `set_band` is a
-logged no-op.
+Panadapters are tracked via `sub pan all` and SmartSDR clients via `sub client all`.
+`set_band` changes the band **only on a pan of one GUI client**: the one named by config
+`band_target_station` (matched on `station=`, then `program=`), or — when that is empty —
+the single client that owns pans. Within that client it prefers the pan of its TX slice,
+then its active slice. Two or more GUI clients with no target configured, a target that is
+not connected, or no pan open → logged Warn, no-op. It never falls back to another client's
+pan: the bridge sees every client's pans, and a band change on the Maestro-C's pan made the
+radio restore band-stack slices there, so the Maestro lost its slice (2026-10-22).
 
 See `docs/radio2mqtt-schema.md` for the full on-the-wire contract.
 

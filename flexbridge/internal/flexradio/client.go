@@ -142,6 +142,9 @@ func (c *Client) Handshake(ctx context.Context) (RadioInfo, error) {
 		"sub interlock all",
 		"sub atu all",
 		"sub pan all", // panadapter status: pan stream ids (handles) + band, for band changes
+		// GUI clients (handle → program/station): pans/slices carry client_handle,
+		// and set_band must only touch the pans of the configured client.
+		"sub client all",
 	}
 	for _, s := range subs {
 		if _, err := c.sendAwaitReply(ctx, s); err != nil {

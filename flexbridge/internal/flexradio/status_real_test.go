@@ -274,3 +274,61 @@ func TestParseProfile_RealMicList(t *testing.T) {
 		t.Error("IsCurrent = true for a list frame, want false")
 	}
 }
+
+// SmartSDR client ownership (sub client all). Frame shapes follow FlexLib's
+// parser for SmartSDR v3/v4 (client status, display pan and slice status all
+// carry the owning GUI client's handle). Station names encode spaces as 0x7f.
+
+func TestParseClient_ConnectedAndDisconnected(t *testing.T) {
+	f, err := ParseFrame("S0|client 0x5a1c3f2b connected local_ptt=1 client_id=0B7C6C65-5E1A-4F0E-9D4C-1A2B3C4D5E6F program=SmartSDR-Win station=BWPC\x7fShack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := ParseClient(f.TopicArgs, f.RawBody)
+	if !ok {
+		t.Fatal("ParseClient ok=false")
+	}
+	if c.Handle != "0x5A1C3F2B" || !c.Connected || c.Program != "SmartSDR-Win" || c.Station != "BWPC Shack" || !c.LocalPTT {
+		t.Errorf("connected = %+v", c)
+	}
+
+	f, _ = ParseFrame("S0|client 0x5A1C3F2B disconnected forced=0 wan_validation_failed=0 duplicate_client_id=0")
+	d, ok := ParseClient(f.TopicArgs, f.RawBody, c)
+	if !ok || d.Connected || d.Station != "BWPC Shack" {
+		t.Errorf("disconnected = %+v ok=%v, want Connected=false with station carried over", d, ok)
+	}
+}
+
+func TestParsePanSlice_ClientHandle(t *testing.T) {
+	f, _ := ParseFrame("S0|display pan 0x40000001 client_handle=0x2B3C4D5E wnb=0 wnb_level=50 band_zoom=0 segment_zoom=0 x_pixels=1024 y_pixels=700 center=24.940000 bandwidth=0.200000 min_dbm=-135.00 max_dbm=-40.00 fps=25 average=50 weighted_average=0 rfgain=0 rxant=ANT1 wide=0 loopa=0 loopb=0 band=12 daxiq_channel=0 waterfall=0x42000001 min_bw=0.004920 max_bw=14.745601 xvtr= pre=")
+	p := ParsePan(f.TopicArgs, f.RawBody)
+	if p.Handle != "0x40000001" || p.ClientHandle != "0x2B3C4D5E" || p.Band != 12 {
+		t.Errorf("pan = %+v", p)
+	}
+	// Incremental update without client_handle keeps the owner.
+	f, _ = ParseFrame("S0|display pan 0x40000001 center=24.950000")
+	p = ParsePan(f.TopicArgs, f.RawBody, p)
+	if p.ClientHandle != "0x2B3C4D5E" || p.Band != 12 || p.CenterHz != 24_950_000 {
+		t.Errorf("pan after incremental = %+v", p)
+	}
+
+	f, _ = ParseFrame("S0|slice 1 in_use=1 sample_rate=24000 RF_frequency=24.940000 client_handle=0x2B3C4D5E index_letter=B rit_on=0 pan=0x40000001 mode=USB filter_lo=100 filter_hi=2900 agc_mode=med active=1 tx=0")
+	s, _ := ParseSlice(f.TopicArgs, f.RawBody)
+	if s.ClientHandle != "0x2B3C4D5E" || s.PanHandle != "0x40000001" {
+		t.Errorf("slice = %+v", s)
+	}
+}
+
+func TestNormalizeClientHandle(t *testing.T) {
+	for in, want := range map[string]string{
+		"0x5a1c3f2b": "0x5A1C3F2B",
+		"0X0000ABCD": "0x0000ABCD",
+		"ABCD":       "0x0000ABCD",
+		"":           "",
+		"bogus":      "bogus",
+	} {
+		if got := NormalizeClientHandle(in); got != want {
+			t.Errorf("NormalizeClientHandle(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
