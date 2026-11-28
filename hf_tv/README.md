@@ -11,7 +11,8 @@ The layout follows the landscape 75AUTO page of hf_console, at twice its size fo
 - The status strip: session state or OFFLINE, REPLAY, the mode with the presence countdown, the UTC time, and the age of the data (RETAINED, the host and age, or DATA STALE).
 - The readouts: band and mode, the dial, and TX or RX with the slot bar.
 - The band column with the band values, the current band, a band change in progress, and better bands.
-- The band activity, the RX frequency list, and the DX card with the QSO stage chips, the callbook picture, name, and distance.
+- The band activity, the path map, and the DX card with the QSO stage chips, the callbook picture, name, and distance.
+- The path map replaces the RX frequency list of hf_console. It draws the great circle (short path) from the own grid to the DX station on an Apple Maps map, with the bearing and the distance in its title. 75auto publishes both ends in `station.path`. Without them, the card shows "no position".
 - The action log, or the error line with the input faults.
 
 ## Controls
@@ -32,9 +33,20 @@ The controls of hf_console that hf_tv leaves out are Target, Approve, Reject, th
 Press Play/Pause on the Siri Remote to open the settings. The settings open by themselves while no login is stored.
 
 - Broker host (default `scmino`), port (default 1883), user (default `hf`), and password.
-- The 75auto command key: the 64 hex digits of the file of `remote.key_file` on bwpc. Without a key, the controls stay off. The screen never shows a stored key. Leave the field empty to keep it, or use Remove key.
+- The 75auto command key: the 64 hex digits of the file of `remote.key_file` on bwpc. A key entered here replaces the built-in key. Without any key, the controls stay off. The screen never shows a stored key. Leave the field empty to keep it, or use Remove key.
 
-The broker password and the key are in the Keychain of the Apple TV.
+The broker password and the entered key are in the Keychain of the Apple TV.
+
+## Built-in key
+
+The build puts the key of `Config/Key.xcconfig` into the app, so the Apple TV needs no key entry. Git ignores that file. Write it once on the Mac that builds:
+
+```
+// The 75auto command key, built into the app. Not in git.
+HFTV_AUTO_OP_KEY = <64 hex digits of remote.key_file on bwpc>
+```
+
+`Config/Base.xcconfig` includes it if it exists. Without it, the app has no built-in key. The key is in plain text in the Info.plist of the built app, so do not give the app to other people. If the key on bwpc changes, write the new key and build again.
 
 The callbook picture in the DX card loads from the URL in `station.dx_image`, http or https, as in hf_console. So the app allows plain http loads (`NSAllowsArbitraryLoads` in `project.yml`).
 

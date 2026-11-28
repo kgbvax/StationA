@@ -2,7 +2,7 @@
 //
 //   status strip (a press on the mode pill sends presence)
 //   readouts: band and mode | dial | transmit with the slot bar
-//   band column | band activity | RX frequency | DX card
+//   band column | band activity | path map     | DX card
 //               | Mode card     | Arm CQ | Stop TX |
 //   action log, or the error line
 //
@@ -35,7 +35,7 @@ struct AutoPage: View {
                         ModeCard(store: store, commander: commander, live: live).frame(height: 70 * Theme.k)
                     }
                     VStack(spacing: gap) {
-                        RxList(store: store)
+                        PathMap(store: store)
                         HStack(spacing: gap) {
                             ArmCqCard(store: store, commander: commander, live: live)
                             StopTxButton(store: store, commander: commander)

@@ -18,6 +18,9 @@ targets:
     sources:
       - path: HFTV
       - path: Shared
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.muehle.hftv
@@ -46,6 +49,8 @@ targets:
           - SairaCondensed-Bold.ttf
         NSLocalNetworkUsageDescription: HF TV reads the 75auto view from the station MQTT broker on the local network.
         UIRequiresFullScreen: true
+        # The built-in 75auto command key, from Config/Key.xcconfig.
+        HFTVAutoOpKey: $(HFTV_AUTO_OP_KEY)
         # The callbook picture URL of 75auto (QRZ.com) can be plain http, as
         # hf_console accepts. MQTT is raw TCP and not under ATS.
         NSAppTransportSecurity:

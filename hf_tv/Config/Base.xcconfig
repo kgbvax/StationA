@@ -1,0 +1,5 @@
+// Build settings of the HFTV app. The 75auto command key comes from
+// Key.xcconfig in this folder, which git ignores. Without that file the
+// app has no built-in key, and the key from the settings screen is used.
+HFTV_AUTO_OP_KEY =
+#include? "Key.xcconfig"

@@ -1,5 +1,5 @@
-// Band activity (`decode_list.dart`) and the RX frequency list
-// (`rx_list.dart`) of the 75AUTO page. Decode text is plain text.
+// Band activity (`decode_list.dart`) of the 75AUTO page. Decode text is
+// plain text.
 import SwiftUI
 
 struct DecodeRow: View {
@@ -40,25 +40,6 @@ struct DecodeRow: View {
     }
 }
 
-struct TxRow: View {
-    let line: AutoOpTxLine
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Text(verbatim: "TX").frame(width: 28 * Theme.k, alignment: .leading)
-            Text(verbatim: line.df.map(String.init) ?? "").frame(width: 38 * Theme.k, alignment: .trailing)
-            Spacer().frame(width: 8 * Theme.k)
-            Text(verbatim: line.text ?? "").lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .font(Theme.mono(13))
-        .foregroundStyle(Theme.orange)
-        .padding(.horizontal, 6 * Theme.k)
-        .frame(height: 24 * Theme.k)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.cardLine).frame(height: 1) }
-    }
-}
-
 struct BandActivity: View {
     let store: AutoOpStore
 
@@ -90,34 +71,6 @@ struct BandActivity: View {
                 // A busy band has more rows than fit. Without the limit the
                 // list grows and pushes the rest of the page off the screen.
                 .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-                .clipped()
-            }
-        }
-    }
-}
-
-struct RxList: View {
-    let store: AutoOpStore
-
-    var body: some View {
-        let rows = rxRows(store.view)
-        let rx = store.view?.station?.rxDf.map(String.init) ?? "?"
-        let dx = store.view?.station?.dxCall
-        AutoCard(title: "RX frequency · \(rx) Hz ±\(rxWindowHz)") {
-            if rows.isEmpty {
-                EmptyLine(text: store.view == nil ? "no data" : "nothing near \(rx) Hz")
-            } else {
-                // The newest line stays at the bottom. Older lines go off the top.
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                        switch r {
-                        case .tx(let t): TxRow(line: t)
-                        case .decode(let d): DecodeRow(decode: d, style: decodeStyle(d, dxCall: dx, old: false, toMeTagOnly: true))
-                        }
-                    }
-                }
-                .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
                 .clipped()
             }
         }

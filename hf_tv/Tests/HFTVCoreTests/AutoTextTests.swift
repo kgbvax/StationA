@@ -69,13 +69,8 @@ final class AutoTextTests: XCTestCase {
         XCTAssertTrue(isBetterBand(12, 10))
     }
 
-    func testRxRowsAndGroups() {
-        let v = view(#"{"station":{"band":"20m","rx_df":1500},"tx_lines":[{"period_start_ms":2000,"band":"20m","text":"A"},{"period_start_ms":2000,"band":"40m","text":"B"}],"decodes":[{"period_start_ms":2000,"df":1540,"text":"near"},{"period_start_ms":1000,"df":900,"text":"me","to_me":true},{"period_start_ms":2000,"df":800,"text":"far"}]}"#)
-        let rows = rxRows(v)
-        XCTAssertEqual(rows.count, 3)
-        guard case .decode(let first) = rows[0], case .tx(let tx) = rows[1] else { return XCTFail() }
-        XCTAssertEqual(first.text, "me")
-        XCTAssertEqual(tx.text, "A")
+    func testDecodeGroups() {
+        let v = view(#"{"decodes":[{"period_start_ms":2000,"df":1540,"text":"near"},{"period_start_ms":1000,"df":900,"text":"me","to_me":true}]}"#)
         let g = decodeGroups(v)
         XCTAssertEqual(g.map(\.periodStartMs), [2000, 1000])
         XCTAssertEqual(g.map(\.old), [false, true])

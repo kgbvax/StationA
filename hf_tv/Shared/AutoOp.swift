@@ -34,6 +34,12 @@ func jBool(_ v: Any?) -> Bool? {
 }
 
 /// An integer, or nil. A JSON number with a fraction is not an integer.
+/// A JSON number that is not a boolean, as a Double.
+func jDouble(_ v: Any?) -> Double? {
+    guard let n = v as? NSNumber, !isBool(n), n.doubleValue.isFinite else { return nil }
+    return n.doubleValue
+}
+
 func jInt(_ v: Any?) -> Int? {
     guard let n = v as? NSNumber, !isBool(n) else { return nil }
     let t = String(cString: n.objCType)
@@ -102,6 +108,7 @@ struct AutoOpStation: Equatable {
     var qsoStage: String?
     var tryCount, repeatCount: Int?
     var targetChoice: String?
+    var path: AutoOpPath?
 
     init() {}
 
@@ -127,7 +134,42 @@ struct AutoOpStation: Equatable {
         tryCount = jInt(m["try_count"])
         repeatCount = jInt(m["repeat_count"])
         targetChoice = jStr(m["target_choice"])
+        path = try jObj(m["path"]).flatMap(AutoOpPath.init)
     }
+}
+
+/// `station.path`: the own position and the DX position, in degrees north
+/// and east. Nil when a number is missing or out of range.
+struct AutoOpPath: Equatable, Hashable {
+    var deLat, deLon, dxLat, dxLon: Double
+
+    init(deLat: Double, deLon: Double, dxLat: Double, dxLon: Double) {
+        self.deLat = deLat; self.deLon = deLon; self.dxLat = dxLat; self.dxLon = dxLon
+    }
+
+    init?(_ m: JSONObject) {
+        guard let a = jDouble(m["de_lat"]), let b = jDouble(m["de_lon"]),
+              let c = jDouble(m["dx_lat"]), let d = jDouble(m["dx_lon"]),
+              abs(a) <= 90, abs(c) <= 90, abs(b) <= 180, abs(d) <= 180 else { return nil }
+        self.init(deLat: a, deLon: b, dxLat: c, dxLon: d)
+    }
+
+    /// The short path bearing from the own position to the DX, 0 to 359 degrees.
+    var bearing: Int {
+        let r = Double.pi / 180
+        let p1 = deLat * r, p2 = dxLat * r, dl = (dxLon - deLon) * r
+        let y = sin(dl) * cos(p2)
+        let x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)
+        let b = Int((atan2(y, x) / r).rounded())
+        return (b % 360 + 360) % 360
+    }
+}
+
+/// The title of the path map: bearing and distance, or just the name.
+func pathTitle(_ st: AutoOpStation?) -> String {
+    guard let p = st?.path else { return "Path" }
+    if let km = st?.dxKm, km > 0 { return "Path · \(p.bearing)° · \(km)km" }
+    return "Path · \(p.bearing)°"
 }
 
 struct AutoOpPending: Equatable {
