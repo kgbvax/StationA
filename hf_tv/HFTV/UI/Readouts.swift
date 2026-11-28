@@ -8,10 +8,13 @@ struct Readouts: View {
     var body: some View {
         let st = store.view?.station
         HStack(spacing: 4 * Theme.k) {
+            // The widths of the band column and the band activity column
+            // below (`AutoPage`), so the transmit box lines up with the path
+            // map and the DX card.
             ReadoutBox(label: "Mode", value: st?.band ?? "?", sub: st?.mode ?? "?")
-                .frame(width: 92 * Theme.k)
+                .frame(width: AutoPage.bandWidth)
             ReadoutBox(label: "Dial", value: st?.dialHz.map(dialText) ?? "?", sub: "TX DF \(st?.txDf.map(String.init) ?? "?")")
-                .frame(width: 196 * Theme.k)
+                .frame(width: AutoPage.activityWidth)
             // The transmit box moves faster than the page.
             TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
                 TransmitBox(store: store, live: store.live(at: ctx.date))
@@ -57,21 +60,25 @@ struct TransmitBox: View {
         case false?: ("RX", Theme.txtMute)
         }
         HStack(spacing: 10 * Theme.k) {
-            VStack(alignment: .leading, spacing: 2 * Theme.k) {
+            // Built as the other readout boxes, so it fits the same height.
+            VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: "TRANSMIT").font(Theme.display(11)).foregroundStyle(Theme.txtMute)
-                HStack(spacing: 10 * Theme.k) {
+                HStack(alignment: .firstTextBaseline, spacing: 10 * Theme.k) {
                     Text(verbatim: text).font(Theme.mono(20, .bold)).foregroundStyle(color)
                     if store.view?.stopUnconfirmed == true {
                         Text(verbatim: "WSJT-X STILL SENDING").font(Theme.mono(12, .bold)).foregroundStyle(Theme.red)
                     }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
             }
             // Only as wide as its text, so the slot bar fills the rest.
             .fixedSize()
             SlotBar(fraction: slotFraction, color: !live.live ? Theme.txtFaint : (tx == true ? Theme.red : Theme.accent))
         }
         .padding(EdgeInsets(top: 3 * Theme.k, leading: 10 * Theme.k, bottom: 4 * Theme.k, trailing: 10 * Theme.k))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        // minHeight 0: never taller than the row, whatever the text.
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .leading)
         .background(Theme.card, ignoresSafeAreaEdges: [])
         .overlay(Rectangle().strokeBorder(onAir ? Theme.red : Theme.cardLine, lineWidth: onAir ? 1.4 * Theme.k : 1))
     }
