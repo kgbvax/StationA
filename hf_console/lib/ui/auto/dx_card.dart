@@ -104,7 +104,7 @@ class DxCard extends StatelessWidget {
                 ).copyWith(height: 1.25),
               ),
             const SizedBox(height: 3),
-            _StageChips(call: hasDx ? call : null, stage: st?.qsoStage),
+            _StageChips(call: hasDx ? call : null, stage: st?.qsoStage, from: st?.qsoStageFrom),
             const SizedBox(height: 6),
             Expanded(
               child: hasDx
@@ -197,7 +197,7 @@ class DxSummary extends StatelessWidget {
                   style: AppTheme.body(13, weight: FontWeight.w600).copyWith(height: 1.3),
                 ),
               const SizedBox(height: 3),
-              _StageChips(call: call, stage: st?.qsoStage),
+              _StageChips(call: call, stage: st?.qsoStage, from: st?.qsoStageFrom),
             ] else if (view?.latched != true && pending == null)
               Text(
                 call == null ? '?' : t.what,
@@ -221,36 +221,38 @@ class DxSummary extends StatelessWidget {
   }
 }
 
-/// The QSO stage chips. A chip is green when its stage was seen for the
-/// current DX call, and lit for the stage now. 75auto names the stage of
-/// the latest message only, so a stage that the QSO skips (RPT when we
-/// answer a CQ) stays dark instead of green. LOG is the end, so it shows
-/// green. The chips fade while the data is not fresh: a retained stage of
-/// a session that has stopped is not a live stage.
-class _StageChips extends StatefulWidget {
+/// The QSO stage chips, drawn from the position of the stage now only: the
+/// chips before it are done (green), the chip of the stage is lit with the
+/// sender arrow, and the chips after it are dark. LOG is lit like any stage,
+/// without an arrow. For NEXT the CALL chip shows the next style and no chip
+/// is lit or done. Without a DX call, or with a missing or unknown stage, no
+/// chip is lit. The chips fade while the data is not fresh: a retained stage
+/// of a session that has stopped is not a live stage.
+class _StageChips extends StatelessWidget {
   final String? call;
   final String? stage;
 
-  const _StageChips({required this.call, required this.stage});
+  /// `me`, `dx`, or empty or null for no arrow.
+  final String? from;
 
-  @override
-  State<_StageChips> createState() => _StageChipsState();
-}
-
-class _StageChipsState extends State<_StageChips> {
-  final _seen = <int>{};
-  String? _seenFor;
+  const _StageChips({required this.call, required this.stage, required this.from});
 
   @override
   Widget build(BuildContext context) {
-    if (widget.call != _seenFor) {
-      _seen.clear();
-      _seenFor = widget.call;
+    final hasCall = call != null && call!.isNotEmpty;
+    final next = hasCall && stage == 'NEXT';
+    final now = !hasCall || stage == null ? -1 : qsoStages.indexOf(stage!);
+    final arrow = switch (from) {
+      'me' => '→',
+      'dx' => '←',
+      _ => null,
+    };
+    AutoStageState stateOf(int i) {
+      if (next) return i == 0 ? AutoStageState.next : AutoStageState.dark;
+      if (now < 0 || i > now) return AutoStageState.dark;
+      return i == now ? AutoStageState.current : AutoStageState.done;
     }
-    final now = widget.call == null || widget.stage == null
-        ? -1
-        : qsoStages.indexOf(widget.stage!);
-    if (now >= 0) _seen.add(now);
+
     return AutoTicker(
       period: const Duration(seconds: 1),
       builder: (context, live) {
@@ -258,13 +260,13 @@ class _StageChipsState extends State<_StageChips> {
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Row(
+            key: const ValueKey('auto-stage-row'),
             children: [
               for (var i = 0; i < qsoStages.length; i++) ...[
                 AutoStageChip(
                   qsoStages[i],
-                  done:
-                      _seen.contains(i) && (i != now || qsoStages[i] == 'LOG'),
-                  current: i == now && qsoStages[i] != 'LOG',
+                  state: stateOf(i),
+                  arrow: i == now ? arrow : null,
                 ),
                 const SizedBox(width: 3),
               ],

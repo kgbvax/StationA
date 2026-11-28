@@ -130,6 +130,27 @@ void main() {
       expect(v.station!.band, isNull);
     });
 
+    test('qso_stage_from parses me and dx, a wrong type gives null, a missing one is null', () {
+      AutoOpStation? st(Object? from) {
+        final doc = autoOpStateDoc();
+        final m = doc['station'] as Map<String, dynamic>;
+        if (from == #missing) {
+          m.remove('qso_stage_from');
+        } else {
+          m['qso_stage_from'] = from;
+        }
+        return AutoOpView.fromState(doc)!.station;
+      }
+
+      expect(st('me')!.qsoStageFrom, 'me');
+      expect(st('dx')!.qsoStageFrom, 'dx');
+      expect(st(1)!.qsoStageFrom, isNull);
+      expect(st(true)!.qsoStageFrom, isNull);
+      final old = st(#missing)!;
+      expect(old.qsoStageFrom, isNull);
+      expect(old.qsoStage, 'R+RPT');
+    });
+
     test('null objects stay null', () {
       final v = AutoOpView.fromState({...autoOpStateDoc(), 'pending': null, 'current': null, 'idle': null})!;
       expect(v.pending, isNull);
