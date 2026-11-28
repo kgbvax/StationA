@@ -87,6 +87,10 @@ struct BandActivity: View {
                     }
                     Spacer(minLength: 0)
                 }
+                // A busy band has more rows than fit. Without the limit the
+                // list grows and pushes the rest of the page off the screen.
+                .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                .clipped()
             }
         }
     }
@@ -113,7 +117,7 @@ struct RxList: View {
                         }
                     }
                 }
-                .frame(maxHeight: .infinity, alignment: .bottom)
+                .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
                 .clipped()
             }
         }
