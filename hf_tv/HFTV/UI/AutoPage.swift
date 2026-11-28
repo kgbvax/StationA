@@ -14,6 +14,11 @@ struct AutoPage: View {
     let store: AutoOpStore
     let commander: AutoCommander
 
+    /// The widths of the band column and the band activity column. The
+    /// readouts row uses them too.
+    static let bandWidth = 94 * Theme.k
+    static let activityWidth = 213 * Theme.k
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
             let live = store.live(at: ctx.date)
@@ -25,7 +30,7 @@ struct AutoPage: View {
                 StatusStrip(store: store, commander: commander, live: live)
                 Readouts(store: store)
                 HStack(spacing: gap) {
-                    BandColumn(store: store).frame(width: 94 * Theme.k)
+                    BandColumn(store: store).frame(width: Self.bandWidth)
                     VStack(spacing: gap) {
                         if sessionOpen {
                             BandActivity(store: store)
@@ -35,7 +40,7 @@ struct AutoPage: View {
                         ModeCard(store: store, commander: commander, live: live).frame(height: 70 * Theme.k)
                     }
                     // Narrower without the offset column. The path map takes the rest.
-                    .frame(width: 213 * Theme.k)
+                    .frame(width: Self.activityWidth)
                     VStack(spacing: gap) {
                         PathMap(store: store)
                         HStack(spacing: gap) {
