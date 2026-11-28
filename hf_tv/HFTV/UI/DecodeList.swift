@@ -11,10 +11,7 @@ struct DecodeRow: View {
             Text(verbatim: snrText(decode.snr))
                 .font(Theme.mono(11)).foregroundStyle(Theme.txtFaint)
                 .frame(width: 28 * Theme.k, alignment: .leading)
-            Text(verbatim: decode.df.map(String.init) ?? "")
-                .font(Theme.mono(11)).foregroundStyle(Theme.txtMute)
-                .frame(width: 38 * Theme.k, alignment: .trailing)
-            Spacer().frame(width: 8 * Theme.k)
+            // No audio offset column: the TV page has no use for it.
             Text(verbatim: decode.text ?? "")
                 .font(Theme.mono(13, style.bold ? .semibold : .regular))
                 .foregroundStyle(Theme.color(style.tone))
