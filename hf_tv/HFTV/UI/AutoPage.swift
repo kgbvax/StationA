@@ -1,0 +1,86 @@
+// The 75AUTO page for the TV (`auto_page.dart`, landscape), read only:
+//
+//   status strip
+//   readouts: band and mode | dial | transmit with the slot bar
+//   band column | band activity | RX frequency | DX card
+//   action log, or the error line
+//
+// Without a session, the band activity column shows the session state in
+// place of the start panel of hf_console.
+import SwiftUI
+
+struct AutoPage: View {
+    let store: AutoOpStore
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+            let live = store.live(at: ctx.date)
+            let gap = 4 * Theme.k
+            VStack(spacing: gap) {
+                if !store.linkUp {
+                    LinkDownBanner(reason: store.linkReason)
+                }
+                StatusStrip(store: store, live: live)
+                Readouts(store: store)
+                HStack(spacing: gap) {
+                    BandColumn(store: store).frame(width: 94 * Theme.k)
+                    if sessionOpen {
+                        BandActivity(store: store)
+                    } else {
+                        NoSession(store: store)
+                    }
+                    RxList(store: store)
+                    DxCard(store: store, live: live).frame(width: 256 * Theme.k)
+                }
+                Group {
+                    if let e = errorLineText(error: store.view?.error, faults: store.inputFaultsNow) {
+                        ErrorLine(text: e)
+                    } else {
+                        ActionLogStrip(store: store)
+                    }
+                }
+                .frame(height: 36 * Theme.k)
+            }
+        }
+        .background(Theme.page)
+    }
+
+    /// hf_console shows the start panel while no session is open.
+    private var sessionOpen: Bool {
+        guard let s = store.view?.session?.state else { return store.view == nil }
+        return s == "running" || s == "connecting"
+    }
+}
+
+struct NoSession: View {
+    let store: AutoOpStore
+
+    var body: some View {
+        AutoCard(title: "Session") {
+            VStack(alignment: .leading, spacing: 6 * Theme.k) {
+                Text(verbatim: sessionPill(store).text)
+                    .font(Theme.display(17, .bold))
+                    .foregroundStyle(Theme.color(sessionPill(store).tone))
+                Text(verbatim: "Start a session at the station or in hf_console.")
+                    .font(Theme.body(11))
+                    .foregroundStyle(Theme.txtMute)
+            }
+            .padding(8 * Theme.k)
+        }
+    }
+}
+
+struct LinkDownBanner: View {
+    let reason: String
+
+    var body: some View {
+        Text(verbatim: reason.isEmpty ? "LINK DOWN" : "LINK DOWN · \(reason)")
+            .font(Theme.display(13, .semibold))
+            .foregroundStyle(Theme.red)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .frame(height: 24 * Theme.k)
+            .background(blend(Theme.red, 0.12), ignoresSafeAreaEdges: [])
+            .overlay(Rectangle().strokeBorder(blend(Theme.red, 0.7), lineWidth: 1))
+    }
+}

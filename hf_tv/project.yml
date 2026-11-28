@@ -1,0 +1,48 @@
+# xcodegen spec of the hf_tv app. Generate the Xcode project with
+# `xcodegen generate` in this folder. The core in Shared/ is also a Swift
+# package (Package.swift) for `swift test` on the Mac.
+name: HFTV
+options:
+  bundleIdPrefix: de.muehle
+  deploymentTarget:
+    tvOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  HFTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: HFTV
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.muehle.hftv
+        PRODUCT_NAME: HF TV
+        INFOPLIST_FILE: HFTV/Info.plist
+        TARGETED_DEVICE_FAMILY: "3"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    info:
+      path: HFTV/Info.plist
+      properties:
+        CFBundleDisplayName: HF TV
+        UILaunchScreen: {}
+        UIAppFonts:
+          - IBMPlexMono-Regular.ttf
+          - IBMPlexMono-Medium.ttf
+          - IBMPlexMono-SemiBold.ttf
+          - IBMPlexMono-Bold.ttf
+          - IBMPlexSans-Regular.ttf
+          - IBMPlexSans-Medium.ttf
+          - IBMPlexSans-SemiBold.ttf
+          - IBMPlexSans-Bold.ttf
+          - SairaCondensed-Regular.ttf
+          - SairaCondensed-Medium.ttf
+          - SairaCondensed-SemiBold.ttf
+          - SairaCondensed-Bold.ttf
+        NSLocalNetworkUsageDescription: HF TV reads the 75auto view from the station MQTT broker on the local network.
+        UIRequiresFullScreen: true
