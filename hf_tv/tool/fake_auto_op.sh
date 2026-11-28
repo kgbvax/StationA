@@ -57,9 +57,9 @@ while true; do
  "bands":[{"band":"80m","seen":false,"value":4},{"band":"40m","seen":true,"count":12,"value":11},{"band":"30m","seen":true,"value":9},
   {"band":"20m","seen":true,"count":9,"value":10},{"band":"17m","seen":true,"value":14},{"band":"15m","seen":false},
   {"band":"12m","seen":false,"value":null},{"band":"10m","seen":true,"value":7}],
- "log":[{"id":39,"time_ms":$(( now - 600000 )),"action":"send-cq","band":"20m","result":"took-effect"},
+ "log":[{"id":41,"time_ms":$prev,"action":"call-station","call":"VK9XQ","band":"20m","result":"took-effect"},
   {"id":40,"time_ms":$(( now - 300000 )),"action":"call-station","call":"JA1AAA","band":"20m","result":"refused","gate_reason":"The antenna is grounded."},
-  {"id":41,"time_ms":$prev,"action":"call-station","call":"VK9XQ","band":"20m","result":"took-effect"}],
+  {"id":39,"time_ms":$(( now - 600000 )),"action":"send-cq","band":"20m","result":"took-effect"}],
  "health":[{"interface":"digimode","name":"WSJT-X","fresh":true,"reason":""}],
  "rig":{"present":true,"ok":true,"name":"rigctld","reason":""},"clock_failing":false,
  "remote":{"commands":"operate","last_cmd":null},"error":""}

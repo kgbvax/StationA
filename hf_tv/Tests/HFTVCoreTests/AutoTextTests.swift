@@ -47,7 +47,7 @@ final class AutoTextTests: XCTestCase {
     }
 
     func testActionLog() {
-        let v = view(#"{"station":{"band":"20m","band_change":{"target":"17m","result":"sent"}},"log":[{"time_ms":1795703535000,"action":"send-cq","result":"took-effect"},{"time_ms":1795703561000,"action":"call-station","call":"VK9XQ","band":"20m","result":"refused","gate_reason":"antenna"}]}"#)
+        let v = view(#"{"station":{"band":"20m","band_change":{"target":"17m","result":"sent"}},"log":[{"time_ms":1795703561000,"action":"call-station","call":"VK9XQ","band":"20m","result":"refused","gate_reason":"antenna"},{"time_ms":1795703535000,"action":"send-cq","result":"took-effect"}]}"#)
         let e = actionLogEntries(v)
         XCTAssertEqual(e.map(\.text), ["QSY 20m→17m SENT", "14:32 CALL VK9XQ 20m REFUSED (antenna)", "14:32 CQ OK"])
         XCTAssertEqual(e.map(\.tone), [.amber, .amber, .txt])

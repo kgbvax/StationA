@@ -9,10 +9,33 @@ enum LoginStore {
     private static var d: UserDefaults { .standard }
     private static let service = "hf_tv.broker"
 
+    /// The stored login. Without one, the default login (scmino, 1883, hf)
+    /// with the built-in password, if the build has one. An empty stored
+    /// password also takes the built-in password, for a login with a user.
     static func load() -> MQTTLogin? {
-        guard let host = d.string(forKey: "host"), !host.isEmpty, let user = d.string(forKey: "user") else { return nil }
+        guard let host = d.string(forKey: "host"), !host.isEmpty, let user = d.string(forKey: "user") else {
+            guard let p = builtInPassword else { return nil }
+            return MQTTLogin(host: "scmino", port: 1883, user: "hf", password: p)
+        }
         let port = d.integer(forKey: "port")
-        return MQTTLogin(host: host, port: UInt16(clamping: port == 0 ? 1883 : port), user: user, password: password(user) ?? "")
+        var pw = storedPassword(user) ?? ""
+        if pw.isEmpty, !user.isEmpty { pw = builtInPassword ?? "" }
+        return MQTTLogin(host: host, port: UInt16(clamping: port == 0 ? 1883 : port), user: user, password: pw)
+    }
+
+    /// The broker password of Config/Key.xcconfig, from the Info.plist of the
+    /// build. The xcconfig holds it as hex, so no character of it breaks the file.
+    static var builtInPassword: String? {
+        guard let hex = Bundle.main.object(forInfoDictionaryKey: "HFTVMqttPasswordHex") as? String,
+              !hex.isEmpty, hex.count % 2 == 0 else { return nil }
+        var bytes: [UInt8] = []
+        var i = hex.startIndex
+        while i < hex.endIndex {
+            let j = hex.index(i, offsetBy: 2)
+            guard let b = UInt8(hex[i..<j], radix: 16) else { return nil }
+            bytes.append(b); i = j
+        }
+        return String(bytes: bytes, encoding: .utf8)
     }
 
     static func save(_ l: MQTTLogin) {
@@ -27,7 +50,7 @@ enum LoginStore {
         SecItemAdd(add as CFDictionary, nil)
     }
 
-    private static func password(_ user: String) -> String? {
+    static func storedPassword(_ user: String) -> String? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: user, kSecReturnData as String: true]
         var out: CFTypeRef?
@@ -100,7 +123,7 @@ struct SettingsView: View {
         _host = State(initialValue: login?.host ?? "scmino")
         _port = State(initialValue: String(login?.port ?? 1883))
         _user = State(initialValue: login?.user ?? "hf")
-        _password = State(initialValue: login?.password ?? "")
+        _password = State(initialValue: LoginStore.storedPassword(login?.user ?? "") ?? "")
         self.keyStored = keyStored
         self.onSave = onSave
         self.onCancel = onCancel
@@ -112,7 +135,7 @@ struct SettingsView: View {
             TextField("Host", text: $host).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Port", text: $port).keyboardType(.numberPad)
             TextField("User", text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
-            SecureField("Password", text: $password)
+            SecureField(LoginStore.builtInPassword != nil ? "Password (empty: built-in)" : "Password", text: $password)
             Text("75auto command key").font(.title2).padding(.top, 20)
             Text(keyStored && !removeKey
                  ? "A key is stored. Enter a new key to replace it, or leave the field empty to keep it."

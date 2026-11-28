@@ -234,7 +234,8 @@ func actionLogEntries(_ view: AutoOpView?) -> [LogEntry] {
         let outcome = nonEmpty(bc.result).map { " " + $0.replacingOccurrences(of: "-", with: " ").uppercased() } ?? ""
         out.append(LogEntry(text: "QSY \(view?.station?.band ?? "?")→\(target)\(outcome)", tone: .amber))
     }
-    for (n, l) in (view?.log ?? []).reversed().enumerated() {
+    // 75auto sends the log newest first (`internal/remote/state.go`).
+    for (n, l) in (view?.log ?? []).enumerated() {
         let parts = [l.timeMs.map(utcHm), autoVerb(l.action), nonEmpty(l.call), nonEmpty(l.band),
                      autoOutcome(l.result), nonEmpty(l.gateReason).map { "(\($0))" }].compactMap { $0 }
         let tone: Tone = l.result == "refused" ? .amber : (n < 2 ? .txt : .faint)

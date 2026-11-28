@@ -22,6 +22,8 @@
 	<string>1</string>
 	<key>HFTVAutoOpKey</key>
 	<string>$(HFTV_AUTO_OP_KEY)</string>
+	<key>HFTVMqttPasswordHex</key>
+	<string>$(HFTV_MQTT_PASSWORD_HEX)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
