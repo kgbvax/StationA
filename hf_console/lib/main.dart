@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'platform/presence_reminder.dart';
 import 'store/bus_store.dart';
 import 'store/credential_store.dart';
 import 'store/dvk_auto_repeat.dart';
@@ -53,6 +54,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   late final DvkAutoRepeat _dvkAuto;
   final _dxSpot = DxSpotService();
   final _vhfcam = VhfcamService();
+  // The presence reminder of 75auto: iOS only, null elsewhere.
+  PresenceReminder? _reminder;
   bool _ready = false;
   // The navigator of the MaterialApp, so the boot can open the settings sheet
   // over the console when no broker login is stored.
@@ -68,6 +71,11 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     // Owned here, not by DvkPanel: a running auto-repeat loop must survive the
     // panel being rebuilt on a phone <-> tablet layout switch.
     _dvkAuto = DvkAutoRepeat(_store, _mqtt);
+    if (presenceReminderSupported) {
+      final notifier = LocalPresenceNotifier();
+      notifier.init();
+      _reminder = PresenceReminder(store: _store, notifier: notifier);
+    }
     _store.addListener(_onBusStoreUpdate);
     _enforceFullScreen();
     _tryAutoConnect();
@@ -126,6 +134,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     // overlay above.
     _vhfcam.configure(baseUrl: values['vhfcam_base_url'] ?? '');
     _vhfcam.start();
+    _reminder?.setLead(presenceReminderLeadOf(values[presenceReminderStorageKey]));
     final hasLogin = host != null && port != null && user != null && pass != null && pass.isNotEmpty;
     if (hasLogin) {
       _bootHost = host;
@@ -168,6 +177,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     _dxSpot.dispose();
     _vhfcam.dispose();
     _dvkAuto.dispose();
+    _reminder?.dispose();
     _mqtt.dispose();
     super.dispose();
   }
@@ -181,6 +191,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
         ChangeNotifierProvider<VhfcamService>.value(value: _vhfcam),
         ChangeNotifierProvider<DvkAutoRepeat>.value(value: _dvkAuto),
         Provider<MqttService>.value(value: _mqtt),
+        Provider<PresenceReminder?>.value(value: _reminder),
       ],
       child: ValueListenableBuilder<AppColorScheme>(
         valueListenable: AppTheme.notifier,

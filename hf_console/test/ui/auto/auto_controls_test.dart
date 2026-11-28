@@ -44,9 +44,10 @@ Future<(BusStore, _Mqtt)> _pump(
   String commands = 'operate',
   bool live = true,
   bool key = true,
+  bool phonePortrait = false,
 }) async {
-  tester.view.physicalSize = const Size(2400, 1080);
-  tester.view.devicePixelRatio = 2.625;
+  tester.view.physicalSize = phonePortrait ? const Size(1170, 2532) : const Size(2400, 1080);
+  tester.view.devicePixelRatio = phonePortrait ? 3.0 : 2.625;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues(key ? {'auto_op_key': _keyHex} : {});
   final d = doc ?? busyAutoOpDoc();
@@ -500,6 +501,29 @@ void main() {
       expect(m['value'], isNull);
       expect(tester.getSize(_k('auto-presence-chip')).height, greaterThanOrEqualTo(48));
     });
+
+    testWidgets('portrait phone: RENEW PRESENCE sends touch', (tester) async {
+      final (_, mqtt) = await _pump(tester, phonePortrait: true);
+      expect(tester.getSize(_k('auto-renew-presence')).height, greaterThanOrEqualTo(48));
+      await _tap(tester, 'auto-renew-presence');
+      final m = _cmd(mqtt.publishes.single);
+      expect(m['action'], 'touch');
+      expect(m['value'], isNull);
+      expect(_line(tester, 'auto-presence-line'), 'PRESENCE SENT');
+    });
+
+    for (final (name, key, live, status) in [
+      ('without a key', false, true, 'online'),
+      ('with stale data', true, false, 'online'),
+      ('with 75auto offline', true, true, 'offline'),
+    ]) {
+      testWidgets('portrait phone: RENEW PRESENCE is off $name', (tester) async {
+        final (_, mqtt) = await _pump(tester, phonePortrait: true, key: key, live: live, status: status);
+        expect(_on(tester, 'auto-renew-presence'), isFalse);
+        await _tap(tester, 'auto-renew-presence');
+        expect(mqtt.publishes, isEmpty);
+      });
+    }
 
     testWidgets('a refresh or a new view sends nothing', (tester) async {
       final (store, mqtt) = await _pump(tester);

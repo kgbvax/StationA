@@ -10,12 +10,16 @@
 // It also takes the command key of 75auto (the 75AUTO page signs each command
 // with it). The sheet never shows the stored key. It only says whether a key
 // is set, and it can replace or clear the key.
+//
+// On the iPhone it also sets the presence reminder of 75AUTO: off, or a
+// notification 2, 5 or 10 min before the presence time of 75auto ends.
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../mqtt/mqtt_service.dart';
 import '../../platform/app_quit.dart';
+import '../../platform/presence_reminder.dart';
 import '../../store/auto_op.dart' show parseAutoOpKey;
 import '../../store/credential_store.dart';
 import '../../dxspot/dxspot_service.dart';
@@ -58,6 +62,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _autoOpKeySet = false;
   bool _autoOpKeyClear = false;
   String? _autoOpKeyError;
+  int _reminderMin = presenceReminderDefaultMin;
   bool _loading = true;
 
   @override
@@ -89,6 +94,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       _url.text = values['horstreporter_base_url'] ?? 'https://horstreporter.kgbvax.net';
       _callsign.text = values['station_callsign'] ?? '';
       _camUrl.text = resolveVhfcamBaseUrl(values['vhfcam_base_url']);
+      _reminderMin = int.tryParse(values[presenceReminderStorageKey] ?? '') ?? presenceReminderDefaultMin;
       _loading = false;
     });
   }
@@ -123,6 +129,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       'horstreporter_base_url': baseUrl,
       'station_callsign': callsign,
       'vhfcam_base_url': camUrl,
+      if (presenceReminderSupported) presenceReminderStorageKey: '$_reminderMin',
     });
     if (keyText.isNotEmpty) {
       await _storage.writeAutoOpKey(keyText);
@@ -149,6 +156,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     // The cam service re-polls and re-probes immediately under the new URL;
     // the feed panel reacts through its listener.
     context.read<VhfcamService>().configure(baseUrl: camUrl);
+    context.read<PresenceReminder?>()?.setLead(presenceReminderLeadOf('$_reminderMin'));
     Navigator.of(context).pop();
   }
 
@@ -238,6 +246,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   _field('Antenna cam URL', _camUrl, hint: 'http://…:8083'),
                   const SizedBox(height: 16),
                   _autoOpKeySection(),
+                  if (presenceReminderSupported) ...[
+                    const SizedBox(height: 16),
+                    _reminderRow(),
+                  ],
                   const SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
@@ -331,6 +343,40 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               ),
             ),
           ),
+      ],
+    );
+  }
+
+  /// The presence reminder of 75AUTO: off, or the minutes before the end.
+  /// It takes effect on SAVE.
+  Widget _reminderRow() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('75AUTO presence reminder', style: AppTheme.mono(12, color: AppTheme.txtMute)),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (final m in presenceReminderChoices)
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: m == presenceReminderChoices.last ? 0 : 6),
+                  child: ElevatedButton(
+                    key: ValueKey('settings-reminder-$m'),
+                    onPressed: () => setState(() => _reminderMin = m),
+                    style: AppTheme.actionButton(active: _reminderMin == m),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(m == 0 ? 'Off' : '$m min')),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('A notification this long before the presence time of 75auto ends in auto mode.',
+              style: AppTheme.body(11, color: AppTheme.txtMute)),
+        ),
       ],
     );
   }

@@ -10,8 +10,16 @@
 /// and the DX card, and the bottom strip with the action log. Stop TX stays
 /// in view under the RX list, also under the LINK DOWN banner.
 ///
-/// Portrait: the readouts and the control column on top, the lists below in
-/// a scroll view.
+/// Portrait on a tablet: the readouts and the control column on top, the
+/// lists below in a scroll view.
+///
+/// Portrait on a phone (shortest side under 600 dp, the iPhone): the
+/// essentials on one screen. The status strip, the presence card with
+/// RENEW PRESENCE, the readouts, the DX card in short, and the newest line
+/// of the action log on top. Arm CQ and Stop TX pinned at the bottom.
+/// Between them a scroll area with the Start while no session is open, and
+/// MORE, closed by default, with Target and Mode, the bands, the band
+/// activity, the RX list and the whole action log.
 ///
 /// The page owns one [AutoCommander] for its controls. A `/state.error`
 /// of 75auto and the faults of its inputs (see [autoInputFaults]) show as
@@ -39,6 +47,7 @@ import 'band_selector.dart';
 import 'decode_list.dart';
 import 'dx_card.dart';
 import 'input_faults.dart';
+import 'presence_card.dart';
 import 'rx_list.dart';
 
 /// Builds the console top bar with an optional status part on its right.
@@ -108,7 +117,10 @@ class _AutoPageState extends State<AutoPage> {
       child: LayoutBuilder(
         builder: (context, c) {
           final landscape = c.maxWidth > c.maxHeight;
-          if (!landscape) return Container(color: AppTheme.page, child: _portrait());
+          if (!landscape) {
+            final phone = MediaQuery.of(context).size.shortestSide < 600;
+            return Container(color: AppTheme.page, child: phone ? _phone() : _portrait());
+          }
           return Container(
             color: AppTheme.page,
             child: Column(
@@ -245,7 +257,114 @@ class _AutoPageState extends State<AutoPage> {
       ],
     );
   }
+
+  Widget _phone() {
+    const gap = SizedBox(width: autoGap, height: autoGap);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        topBar(null),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(autoGap, autoGap, autoGap, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: const [
+              AutoStatusStrip(oneRow: false, showMode: false),
+              AutoErrorLine(),
+              gap,
+              PresenceCard(),
+              gap,
+              AutoReadouts(twoRows: true),
+              gap,
+              DxSummary(),
+              gap,
+              ActionLogStrip(vertical: true, maxLines: 1),
+            ],
+          ),
+        ),
+        const Expanded(
+          child: SingleChildScrollView(
+            key: ValueKey('auto-phone-scroll'),
+            padding: EdgeInsets.all(autoGap),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AutoStartSlot(orElse: SizedBox.shrink(), panelHeight: 420),
+                _PhoneMore(),
+              ],
+            ),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(autoGap, 0, autoGap, autoGap),
+          child: AutoControls(targetMode: false),
+        ),
+      ],
+    );
+  }
 }
+
+/// MORE on the phone page: a header that opens and closes the rest of the
+/// page. Closed by default.
+class _PhoneMore extends StatefulWidget {
+  const _PhoneMore();
+
+  @override
+  State<_PhoneMore> createState() => _PhoneMoreState();
+}
+
+class _PhoneMoreState extends State<_PhoneMore> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    const gap = SizedBox(width: autoGap, height: autoGap);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('auto-phone-more'),
+            onTap: () => setState(() => _open = !_open),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: AppTheme.cardDecoration(),
+              child: Row(
+                children: [
+                  Icon(_open ? Icons.expand_less : Icons.expand_more, size: 20, color: AppTheme.txtMute),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _open ? 'LESS' : 'MORE · target, mode, bands, decodes',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.display(13, color: AppTheme.txtMute, weight: FontWeight.w600, letterSpacing: 0.06),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_open) ...const [
+          gap,
+          AutoTargetMode(),
+          gap,
+          BandSelector(horizontal: true),
+          gap,
+          SizedBox(height: 300, child: DecodeList()),
+          gap,
+          SizedBox(height: 200, child: RxList()),
+          gap,
+          ActionLogStrip(vertical: true),
+        ],
+      ],
+    );
+  }
+}
+
 
 /// The `/state.error` of 75auto and the input faults as one red line.
 /// Without either it shows [orElse], or nothing. Plain text only.

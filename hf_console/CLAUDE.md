@@ -33,6 +33,11 @@ See `../sas/tablet_console_hybrid_preview.html` for the approved high-fidelity r
   tap, the page sends one signed `start_session` (rule set and mode from the pickers, default `/state.start.last` of
   75auto) under the page gate. Off in storm and maintenance and without a key; a `busy` refusal offers END SESSION
   (`end_session`). The pending start is in memory only. The Station tab Start stays the station start only.
+- `lib/ui/auto/presence_card.dart`: the presence card of the 75AUTO page on a phone in portrait: the mode, the
+  presence time left (amber at 5 min, red at 1 min, HALT ARMED at 0) and RENEW PRESENCE, which sends the signed
+  `touch` under the page gate.
+- `lib/platform/presence_reminder.dart`: the iOS presence reminder, one local notification (flutter_local_notifications)
+  a set time before `/state.presence_end_ms` in auto mode (see the iPhone section).
 - `lib/ui/widgets/ant_mode_panel.dart` — the antenna-mode strip under the antenna switch (HF page)
 - `lib/store/station_hosts.dart` — slot → component/host map for the schematic's hosts row; mirrors the stationportal
   inventory `[[software]]` table (`test/store/station_hosts_test.dart` cross-checks it)
@@ -305,6 +310,26 @@ row, RX antenna (`RxAntennaButton`, ANT 1 ↔ RX A via flexbridge `select_rx`,
 label from `/state.rx_input`; RX A on a band above 40m — 30m and up, the
 listened-on `rx_band` in split — pulses amber like the Ultrabeam 180°) and mic profiles are the TRX card (`TrxPanel`)
 in the right rail / scroll column.
+
+The 75AUTO page has its own phone layout in portrait (`AutoPage._phone`, shortest side under 600 dp): the
+status strip without the mode chip, the presence card with RENEW PRESENCE, the readouts, the DX card in short
+(`DxSummary`, no QRZ picture), the newest action-log line, and Arm CQ and Stop TX pinned at the bottom. Between them
+a scroll area holds the Start while no session is open, and MORE (closed by default) with Target and Mode, the band
+pills, the band activity, the RX list and the whole action log. Tablet portrait keeps the old portrait layout.
+
+The presence reminder (`lib/platform/presence_reminder.dart`, iOS only) schedules one local notification before the
+presence time of 75auto ends: set in the settings sheet to off, 2, 5 (default) or 10 min, key
+`presence_reminder_min`. It schedules only while a live session runs in auto mode with fresh data, and it computes
+the time from the view time of bwpc (`now_ms`), never from the phone clock against `ts`. A renewal moves it. Another
+mode, the end of the session, a replay or 75auto offline cancel it. Stale data and a link down keep it, because that
+is the case of a locked phone. When the lead time already passed, it goes 1 min before the end. The phone sees only
+the last state it received, so a renewal from another device while the phone sleeps can make it come too early. A
+tap opens the console on the 75AUTO page (`consolePageRequest`). It never sends a command: the operator taps RENEW
+PRESENCE. iOS asks for the notification permission the first time a reminder is scheduled. `AppDelegate.swift` sets
+the notification-center delegate for the plugin. The plugin is pinned to 19.x: 23.x pulls androidx.core 1.19, which
+needs Android Gradle plugin 9.1. Android builds with core library desugaring for it, but the Android app schedules no
+reminder (the tablet keeps the console in front in kiosk mode).
+
 Raw-TCP MQTT bypasses iOS App Transport Security (ATS governs only
 NSURLSession/HTTP/WS), so **no `NSAllowsArbitraryLoads` is set** — adding it
 would be an App-Review red flag and is unnecessary. The DX-spot HTTPS feed is

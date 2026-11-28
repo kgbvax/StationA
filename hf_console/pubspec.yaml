@@ -20,6 +20,8 @@ dependencies:
   flutter_launcher_icons: ^0.14.4
   video_player: ^2.14.0
   cached_network_image: ^4.0.7
+  flutter_local_notifications: ^19.5.0
+  timezone: ^0.10.1
 
 dev_dependencies:
   flutter_test:
