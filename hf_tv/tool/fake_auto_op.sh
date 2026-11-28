@@ -11,6 +11,8 @@ p=muehle/hf/auto-op
 # Optional callbook picture URL for the DX card, for example a local file
 # served with `python3 -m http.server`.
 image=${DX_IMAGE:-}
+# MANY_DECODES=1 adds 40 decodes per period, as on a busy band.
+many=${MANY_DECODES:-}
 pub() { mosquitto_pub -h "$host" -p "$port" -q 1 "$@"; }
 
 pub -r -t $p/status -m online
@@ -23,6 +25,12 @@ while true; do
   prev=$(( period - 15000 ))
   off=$(( now - period ))
   seq=$(( seq + 1 ))
+  extra=""
+  if [ -n "$many" ]; then
+    for i in $(seq 1 40); do
+      extra="$extra,{\"period_start_ms\":$period,\"df\":$(( 200 + i * 55 )),\"snr\":-$(( i % 24 )),\"text\":\"CQ DL$i ABC JO3$(( i % 10 ))\",\"call\":\"DL$i\",\"cq\":true,\"latest\":true}"
+    done
+  fi
   pub -t $p/state -r -m "$(cat <<JSON
 {"ts":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","seq":$seq,"now_ms":$now,
  "session":{"state":"running","rule_set":"everyday.gess","level":"normal","mode":"auto","source":"live"},
@@ -43,7 +51,7 @@ while true; do
   {"period_start_ms":$period,"df":2210,"snr":2,"text":"CQ DX ZS6ABC KG33","call":"ZS6ABC","cq":true,"needed":true,"latest":true},
   {"period_start_ms":$prev,"df":1502,"snr":-15,"text":"DL2XYZ VK9XQ R-11","call":"VK9XQ","needed":true,"to_me":true},
   {"period_start_ms":$prev,"df":980,"snr":-11,"text":"OH2ABC EA3XYZ 73","call":"EA3XYZ"},
-  {"period_start_ms":$prev,"df":1890,"snr":-21,"text":"CQ PY2ABC GG66","call":"PY2ABC","cq":true}],
+  {"period_start_ms":$prev,"df":1890,"snr":-21,"text":"CQ PY2ABC GG66","call":"PY2ABC","cq":true}$extra],
  "tx_lines":[{"period_start_ms":$(( prev - 15000 )),"band":"20m","df":1487,"text":"VK9XQ DL2XYZ R-09"}],
  "bands":[{"band":"80m","seen":false,"value":4},{"band":"40m","seen":true,"count":12,"value":11},{"band":"30m","seen":true,"value":9},
   {"band":"20m","seen":true,"count":9,"value":10},{"band":"17m","seen":true,"value":14},{"band":"15m","seen":false},
