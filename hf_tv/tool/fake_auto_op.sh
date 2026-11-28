@@ -25,6 +25,9 @@ while true; do
   prev=$(( period - 15000 ))
   off=$(( now - period ))
   seq=$(( seq + 1 ))
+  # Cycle the QSO stage chips through every state, one step per update.
+  stages=(NEXT CALL RPT R+RPT RPT R+RPT RR73 LOG); froms=("" me dx me dx me dx "")
+  stage=${stages[$(( seq % 8 ))]}; from=${froms[$(( seq % 8 ))]}
   extra=""
   if [ -n "$many" ]; then
     for i in $(seq 1 40); do
@@ -40,7 +43,7 @@ while true; do
   "dx_name":"Test Operator","dx_image":"$image","dx_km":12345,
   "tx_df":1487,"rx_df":1502,"tx_enabled":true,"transmitting":$([ $(( (period / 15000) % 2 )) -eq 0 ] && echo true || echo false),
   "period_ms":15000,"slot_offset_ms":$off,"band_change":null,"decode_count":9,"last_decode_end_ms":$prev,
-  "qso_stage":"R+RPT","try_count":0,"repeat_count":1,"target_choice":"follow"},
+  "qso_stage":"$stage","qso_stage_from":"$from","try_count":0,"repeat_count":1,"target_choice":"follow"},
  "presence_end_ms":$(( now + 1500000 )),"pending":null,
  "current":{"id":41,"time_ms":$prev,"rule":"call-needed","action":"call-station","call":"VK9XQ","band":"20m","result":"took-effect","cause":"","gate_reason":"","reason":"dxcc VK9"},
  "idle":null,"hint":"","arm":{"source":"","until_ms":0},"latched":false,"stop_unconfirmed":false,"stop_reason":"","cycle_error":"",

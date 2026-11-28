@@ -405,14 +405,34 @@ func dxTitle(_ st: AutoOpStation?) -> String {
     return "DX call"
 }
 
-enum StageChipState: Equatable { case current, done, dark }
+enum StageChipState: Equatable { case current, done, dark, next }
 
-/// The chip states for the stage [stage] and the stages [seen].
-func stageChips(stage: String?, call: String?, seen: Set<Int>) -> [(String, StageChipState)] {
-    let now = (call == nil || stage == nil) ? -1 : (qsoStages.firstIndex(of: stage!) ?? -1)
+/// One QSO stage chip: its name, its state, and the sender arrow of the
+/// current chip (→ our message, ← the DX's), or nil.
+struct StageChip: Equatable {
+    var name: String
+    var state: StageChipState
+    var arrow: String?
+}
+
+/// The chips for the stage of 75auto, by position only: the chips before
+/// the current one are done, the chips after it dark. NEXT (a target with
+/// no message yet) shows CALL as next. Without a DX call or a known stage,
+/// no chip is lit.
+func stageChips(stage: String?, from: String?, call: String?) -> [StageChip] {
+    guard call != nil, let stage else { return qsoStages.map { StageChip(name: $0, state: .dark) } }
+    if stage == "NEXT" {
+        return qsoStages.enumerated().map { StageChip(name: $1, state: $0 == 0 ? .next : .dark) }
+    }
+    guard let now = qsoStages.firstIndex(of: stage) else { return qsoStages.map { StageChip(name: $0, state: .dark) } }
+    let arrow: String? = switch from {
+    case "me": "→"
+    case "dx": "←"
+    default: nil
+    }
     return qsoStages.enumerated().map { (i, name) in
-        if i == now && name != "LOG" { return (name, .current) }
-        if seen.contains(i) && (i != now || name == "LOG") { return (name, .done) }
-        return (name, .dark)
+        if i < now { return StageChip(name: name, state: .done) }
+        if i == now { return StageChip(name: name, state: .current, arrow: name == "LOG" ? nil : arrow) }
+        return StageChip(name: name, state: .dark)
     }
 }

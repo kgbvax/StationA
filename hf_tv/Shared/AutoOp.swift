@@ -105,7 +105,7 @@ struct AutoOpStation: Equatable {
     var periodMs, slotOffsetMs: Int?
     var bandChange: AutoOpBandChange?
     var decodeCount, lastDecodeEndMs: Int?
-    var qsoStage: String?
+    var qsoStage, qsoStageFrom: String?
     var tryCount, repeatCount: Int?
     var targetChoice: String?
     var path: AutoOpPath?
@@ -131,6 +131,7 @@ struct AutoOpStation: Equatable {
         decodeCount = jInt(m["decode_count"])
         lastDecodeEndMs = jInt(m["last_decode_end_ms"])
         qsoStage = jStr(m["qso_stage"])
+        qsoStageFrom = jStr(m["qso_stage_from"])
         tryCount = jInt(m["try_count"])
         repeatCount = jInt(m["repeat_count"])
         targetChoice = jStr(m["target_choice"])

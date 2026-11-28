@@ -92,3 +92,49 @@ final class AutoTextTests: XCTestCase {
         XCTAssertEqual(errorLineText(error: "boom", faults: ["RIG fault"]), "75AUTO ERROR · boom · INPUT FAULT · RIG fault")
     }
 }
+
+final class StageChipTests: XCTestCase {
+    private func states(_ stage: String?, _ from: String?, call: String? = "VK9XQ") -> [StageChipState] {
+        stageChips(stage: stage, from: from, call: call).map(\.state)
+    }
+
+    private func arrows(_ stage: String?, _ from: String?) -> [String?] {
+        stageChips(stage: stage, from: from, call: "VK9XQ").map(\.arrow)
+    }
+
+    func testOursCurrentWithEarlierDone() {
+        XCTAssertEqual(states("R+RPT", "me"), [.done, .done, .current, .dark, .dark])
+        XCTAssertEqual(arrows("R+RPT", "me"), [nil, nil, "→", nil, nil])
+    }
+
+    func testDXReportShowsLeftArrow() {
+        XCTAssertEqual(states("RPT", "dx"), [.done, .current, .dark, .dark, .dark])
+        XCTAssertEqual(arrows("RPT", "dx"), [nil, "←", nil, nil, nil])
+    }
+
+    /// After our R+RPT, the DX repeats its report: R+RPT is dark again.
+    func testStepBackDarkensLaterChips() {
+        XCTAssertEqual(states("RPT", "dx")[2], .dark)
+    }
+
+    func testNextOutlinesCall() {
+        XCTAssertEqual(states("NEXT", nil), [.next, .dark, .dark, .dark, .dark])
+        XCTAssertEqual(arrows("NEXT", nil), [nil, nil, nil, nil, nil])
+    }
+
+    func testLogIsCurrentWithoutArrow() {
+        XCTAssertEqual(states("LOG", nil), [.done, .done, .done, .done, .current])
+        XCTAssertNil(arrows("LOG", "me").last!)
+    }
+
+    func testMissingSenderGivesNoArrow() {
+        XCTAssertEqual(arrows("CALL", nil), [nil, nil, nil, nil, nil])
+        XCTAssertEqual(states("CALL", nil).first, .current)
+    }
+
+    func testNoCallOrNoStageLightsNothing() {
+        XCTAssertEqual(states("RPT", "dx", call: nil), Array(repeating: .dark, count: 5))
+        XCTAssertEqual(states(nil, nil), Array(repeating: .dark, count: 5))
+        XCTAssertEqual(states("XYZ", "me"), Array(repeating: .dark, count: 5))
+    }
+}

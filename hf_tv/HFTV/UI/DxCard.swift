@@ -25,7 +25,7 @@ struct DxCard: View {
                 if hasDx, let e = st?.dxEntity, !e.isEmpty {
                     Text(verbatim: e).font(Theme.body(14, .semibold)).foregroundStyle(Theme.txtMute).lineLimit(1)
                 }
-                StageChips(stage: st?.qsoStage, call: dx, seen: store.seenStages, live: live.live)
+                StageChips(stage: st?.qsoStage, from: st?.qsoStageFrom, call: dx, live: live.live)
                 if let choice = st?.targetChoice, !choice.isEmpty, hasDx {
                     Text(verbatim: choice == "follow" ? "● FOLLOW" : choice.uppercased())
                         .font(Theme.display(12, .semibold))
@@ -87,27 +87,37 @@ struct DxCard: View {
     }
 }
 
+/// The QSO stage chips, by position (`stageChips`). The current chip
+/// carries the sender arrow. Every chip keeps room for the arrow, so the
+/// row keeps its width when the stage or the sender changes.
 struct StageChips: View {
     let stage: String?
+    let from: String?
     let call: String?
-    let seen: Set<Int>
     let live: Bool
 
     var body: some View {
         HStack(spacing: 3 * Theme.k) {
-            ForEach(stageChips(stage: stage, call: call, seen: seen), id: \.0) { name, state in
-                let (fill, border, text): (Color, Color, Color) = switch state {
+            ForEach(stageChips(stage: stage, from: from, call: call), id: \.name) { chip in
+                let (fill, border, text): (Color, Color, Color) = switch chip.state {
                 case .current: (Theme.accent, Theme.accent, Theme.activeButtonText)
                 case .done: (.clear, Theme.green, Theme.green)
                 case .dark: (.clear, Theme.cardLineHi, Theme.txtFaint)
+                case .next: (.clear, Theme.accent, Theme.accent)
                 }
-                Text(verbatim: name)
-                    .font(Theme.mono(10, .semibold))
-                    .foregroundStyle(text)
-                    .padding(.horizontal, 4 * Theme.k)
-                    .padding(.vertical, 1 * Theme.k)
-                    .background(RoundedRectangle(cornerRadius: 3 * Theme.k).fill(fill))
-                    .overlay(RoundedRectangle(cornerRadius: 3 * Theme.k).strokeBorder(border, lineWidth: 1))
+                HStack(spacing: 1 * Theme.k) {
+                    Text(verbatim: chip.arrow ?? "→").opacity(chip.arrow == nil ? 0 : 1)
+                    Text(verbatim: chip.name)
+                }
+                .lineLimit(1)
+                .fixedSize()
+                .font(Theme.mono(10, .semibold))
+                .foregroundStyle(text)
+                .padding(.horizontal, 3 * Theme.k)
+                .padding(.vertical, 1 * Theme.k)
+                .background(RoundedRectangle(cornerRadius: 3 * Theme.k).fill(fill))
+                .overlay(RoundedRectangle(cornerRadius: 3 * Theme.k)
+                    .strokeBorder(border, lineWidth: chip.state == .next ? 2 * Theme.k : 1))
             }
         }
         .opacity(live ? 1 : 0.45)

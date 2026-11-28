@@ -79,15 +79,13 @@ final class AutoOpStoreTests: XCTestCase {
         XCTAssertTrue(sessionPill(store).text.hasPrefix("75AUTO OFFLINE since "))
     }
 
-    func testStagesResetWithCall() {
-        state(#"{"seq":1,"station":{"dx_call":"VK9XQ","qso_stage":"CALL"}}"#)
-        state(#"{"seq":2,"station":{"dx_call":"VK9XQ","qso_stage":"R+RPT"}}"#)
-        XCTAssertEqual(store.seenStages, [0, 2])
-        let chips = stageChips(stage: "R+RPT", call: "VK9XQ", seen: store.seenStages).map(\.1)
-        XCTAssertEqual(chips, [.done, .dark, .current, .dark, .dark])
-        state(#"{"seq":3,"station":{"dx_call":"K1ABC","qso_stage":"LOG"}}"#)
-        XCTAssertEqual(store.seenStages, [4])
-        XCTAssertEqual(stageChips(stage: "LOG", call: "K1ABC", seen: store.seenStages).map(\.1).last, .done)
+    func testStageAndSenderParse() {
+        state(#"{"seq":1,"station":{"dx_call":"VK9XQ","qso_stage":"RPT","qso_stage_from":"dx"}}"#)
+        XCTAssertEqual(store.view?.station?.qsoStage, "RPT")
+        XCTAssertEqual(store.view?.station?.qsoStageFrom, "dx")
+        state(#"{"seq":2,"station":{"dx_call":"VK9XQ","qso_stage":"RPT","qso_stage_from":7}}"#)
+        XCTAssertNotNil(store.view)
+        XCTAssertNil(store.view?.station?.qsoStageFrom)
     }
 
     func testFaultsOnlyWhenOnline() {
