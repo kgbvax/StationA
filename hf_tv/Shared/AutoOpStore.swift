@@ -1,0 +1,178 @@
+// The state of the auto-op slot for the page, with the freshness rule of
+// the contract (§6), ported from `hf_console/lib/store/bus_store.dart` and
+// `lib/ui/auto/auto_live.dart`:
+// - Fresh after a /beat, or a live (not retained) /state with a new `seq`.
+// - Stale after 6 s without a fresh message while a session runs or
+//   connects, after 25 s without a session, and at once when the link is
+//   down.
+// - A retained /state at the subscribe is RETAINED until the first fresh
+//   message. `ts` is never compared with the local clock.
+import Foundation
+import Observation
+
+enum AutoData: Equatable {
+    case none, retained, fresh, stale
+}
+
+let autoStaleRunning: TimeInterval = 6
+let autoStaleIdle: TimeInterval = 25
+
+/// One reading of the freshness at a local time.
+struct AutoLive: Equatable {
+    var data: AutoData
+    /// Time since the last fresh message. Nil before one arrived.
+    var age: TimeInterval?
+    var ts: String?
+    /// The time of the view on bwpc, moved on by the local clock while
+    /// fresh, frozen otherwise.
+    var nowMs: Int?
+    /// The time into the period, moved on like [nowMs], wrapped at the period.
+    var slotOffsetMs: Int?
+    var periodMs: Int?
+
+    var live: Bool { data == .fresh }
+}
+
+@MainActor
+@Observable
+final class AutoOpStore {
+    private(set) var view: AutoOpView?
+    private(set) var meta: AutoOpMeta?
+    private(set) var beat: AutoOpBeat?
+    /// `/status`: `online` or `offline`, or nil.
+    private(set) var status: String?
+    /// Local time of the last change of [status].
+    private(set) var statusChangedAt: Date?
+    private(set) var linkUp = false
+    /// Why the link is down, for the banner.
+    private(set) var linkReason = ""
+    /// Local time of the last fresh message on this connection.
+    private(set) var freshAt: Date?
+    private(set) var malformedPayloads = 0
+    /// The QSO stages seen for [stagesCall], as indexes into [qsoStages].
+    private(set) var seenStages: Set<Int> = []
+    private(set) var stagesCall: String?
+
+    @ObservationIgnored private var lastSeq: Int?
+    @ObservationIgnored private let clock: () -> Date
+
+    init(clock: @escaping () -> Date = Date.init) {
+        self.clock = clock
+    }
+
+    static let topics = ["state", "meta", "status", "beat"].map { "\(autoOpSlot)/\($0)" }
+
+    // --- Link --------------------------------------------------------------------
+
+    func connected() {
+        linkUp = true
+        linkReason = ""
+        // The broker sends the retained /state again: nothing is fresh until
+        // a new message arrives on this connection.
+        freshAt = nil
+        lastSeq = nil
+        beat = nil
+    }
+
+    func disconnected(_ reason: String) {
+        linkUp = false
+        linkReason = reason
+    }
+
+    // --- Messages ----------------------------------------------------------------
+
+    func apply(topic: String, payload: Data, retained: Bool) {
+        guard topic.hasPrefix(autoOpSlot + "/") else { return }
+        let plane = String(topic.dropFirst(autoOpSlot.count + 1))
+        if payload.isEmpty {
+            // An empty retained payload clears the plane.
+            switch plane {
+            case "state": view = nil; updateStages()
+            case "meta": meta = nil
+            case "status": setStatus(nil)
+            default: break
+            }
+            return
+        }
+        switch plane {
+        case "status":
+            let s = String(decoding: payload, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            setStatus(s.isEmpty ? nil : s)
+        case "meta":
+            if let o = jsonObject(payload) { meta = AutoOpMeta(o) } else { malformedPayloads += 1 }
+        case "beat":
+            guard let o = jsonObject(payload) else { malformedPayloads += 1; return }
+            beat = AutoOpBeat(o)
+            freshAt = clock()
+        case "state":
+            // A malformed document proves no fresh view: keep the last good one.
+            guard let o = jsonObject(payload), let parsed = AutoOpView.fromState(o) else {
+                malformedPayloads += 1
+                return
+            }
+            view = parsed
+            if let seq = parsed.seq {
+                if !retained && seq != lastSeq { freshAt = clock() }
+                lastSeq = seq
+            }
+            updateStages()
+        default:
+            break
+        }
+    }
+
+    private func setStatus(_ s: String?) {
+        if s != status { statusChangedAt = clock() }
+        status = s
+    }
+
+    /// The seen stages of the DX call, reset when the call changes. A skipped
+    /// stage stays unseen.
+    private func updateStages() {
+        let call = view?.station?.dxCall
+        if call != stagesCall {
+            seenStages = []
+            stagesCall = call
+        }
+        if call != nil, let stage = view?.station?.qsoStage, let i = qsoStages.firstIndex(of: stage) {
+            seenStages.insert(i)
+        }
+    }
+
+    // --- Freshness ---------------------------------------------------------------
+
+    func live(at now: Date) -> AutoLive {
+        guard let view else { return AutoLive(data: .none) }
+        let age = freshAt.map { max(0, now.timeIntervalSince($0)) }
+        let data: AutoData
+        if let age {
+            let state = view.session?.state
+            let limit = (state == "running" || state == "connecting") ? autoStaleRunning : autoStaleIdle
+            data = (!linkUp || age >= limit) ? .stale : .fresh
+        } else {
+            data = .retained
+        }
+        // The newer of the /state and the last /beat, by the time of the view.
+        var baseNow = view.nowMs
+        var baseOffset = view.station?.slotOffsetMs
+        if let b = beat, let bn = b.nowMs, baseNow == nil || bn >= baseNow! {
+            baseNow = bn
+            baseOffset = b.slotOffsetMs ?? baseOffset
+        }
+        let elapsed = data == .fresh ? Int((age ?? 0) * 1000) : 0
+        let period = view.station?.periodMs
+        var offset: Int?
+        if let baseOffset, let period, period > 0 {
+            offset = (baseOffset + elapsed) % period
+        }
+        return AutoLive(data: data, age: age, ts: view.ts, nowMs: baseNow.map { $0 + elapsed },
+                        slotOffsetMs: offset, periodMs: period)
+    }
+
+    /// The input faults to show now: none while the link is down or 75auto
+    /// is not online, because the retained document is then old.
+    var inputFaultsNow: [String] {
+        guard linkUp, status == "online" else { return [] }
+        return autoInputFaults(view)
+    }
+}
