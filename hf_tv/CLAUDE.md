@@ -1,10 +1,10 @@
 # CLAUDE.md: hf_tv
 
-hf_tv is the 75AUTO page of hf_console on the Apple TV, with presence, Arm CQ, and the mode: SwiftUI, tvOS 17 and later, Swift 6, no third-party packages. See `README.md` for what it shows and how to build it.
+hf_tv is the 75AUTO page of hf_console on the Apple TV, with Stop TX, presence, Arm CQ, and the mode: SwiftUI, tvOS 17 and later, Swift 6, no third-party packages. See `README.md` for what it shows and how to build it.
 
 ## Rules
 
-- hf_tv sends only three commands: `touch` (the mode pill), `mode`, and `arm_cq`. Each is signed as hf_console signs it (`Shared/AutoCommand.swift`, contract §7.2) and goes out only on a press, never on its own. The gate (`autoOperateGate`) follows the operate gate of hf_console. The key is read from the Keychain at each press and never shown.
+- hf_tv sends only four commands: `stop` (Stop TX), `touch` (the mode pill), `mode`, and `arm_cq`. Each is signed as hf_console signs it (`Shared/AutoCommand.swift`, contract §7.2) and goes out only on a press, never on its own. The gates (`autoStopGate`, `autoOperateGate`) follow the stop and operate gates of hf_console: Stop TX stays on with stale data and in a replay, and never locks. The key is read from the Keychain at each press and never shown.
 - The wire contract is `docs/interfaces/auto-op-mqtt-api.md` in the 75auto repository. The reference behavior is the 75AUTO page of hf_console. When hf_console changes a display rule of the page, port the change here.
 - `Shared/` is platform-neutral (Foundation, Network, Observation, CryptoKit). It holds no SwiftUI and no colors: text rules return a `Tone`, and `HFTV/UI/Theme.swift` maps it to the `dc` tokens of `../hf_console/lib/ui/theme.dart`.
 - Reading rules of the parser (`Shared/AutoOp.swift`), as in hf_console: a type guard per key, nil for a wrong type, a missing decode boolean is false, a wrong structure makes the document malformed, and the store keeps the last good view.

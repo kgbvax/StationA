@@ -46,3 +46,7 @@ targets:
           - SairaCondensed-Bold.ttf
         NSLocalNetworkUsageDescription: HF TV reads the 75auto view from the station MQTT broker on the local network.
         UIRequiresFullScreen: true
+        # The callbook picture URL of 75auto (QRZ.com) can be plain http, as
+        # hf_console accepts. MQTT is raw TCP and not under ATS.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true

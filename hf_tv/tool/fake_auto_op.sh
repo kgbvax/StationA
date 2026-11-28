@@ -8,6 +8,9 @@ set -euo pipefail
 host=${1:-127.0.0.1}
 port=${2:-18830}
 p=muehle/hf/auto-op
+# Optional callbook picture URL for the DX card, for example a local file
+# served with `python3 -m http.server`.
+image=${DX_IMAGE:-}
 pub() { mosquitto_pub -h "$host" -p "$port" -q 1 "$@"; }
 
 pub -r -t $p/status -m online
@@ -25,7 +28,7 @@ while true; do
  "session":{"state":"running","rule_set":"everyday.gess","level":"normal","mode":"auto","source":"live"},
  "start":{"rule_sets":["everyday.gess"],"last":{"rule_set":"everyday.gess","mode":"auto"}},
  "station":{"band":"20m","dial_hz":14074000,"mode":"FT8","dx_call":"VK9XQ","dx_entity":"Christmas Island",
-  "dx_name":"Test Operator","dx_image":"","dx_km":12345,
+  "dx_name":"Test Operator","dx_image":"$image","dx_km":12345,
   "tx_df":1487,"rx_df":1502,"tx_enabled":true,"transmitting":$([ $(( (period / 15000) % 2 )) -eq 0 ] && echo true || echo false),
   "period_ms":15000,"slot_offset_ms":$off,"band_change":null,"decode_count":9,"last_decode_end_ms":$prev,
   "qso_stage":"R+RPT","try_count":0,"repeat_count":1,"target_choice":"follow"},
