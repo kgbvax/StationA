@@ -34,6 +34,8 @@ struct AutoPage: View {
                         }
                         ModeCard(store: store, commander: commander, live: live).frame(height: 70 * Theme.k)
                     }
+                    // Narrower without the offset column. The path map takes the rest.
+                    .frame(width: 213 * Theme.k)
                     VStack(spacing: gap) {
                         PathMap(store: store)
                         HStack(spacing: gap) {
