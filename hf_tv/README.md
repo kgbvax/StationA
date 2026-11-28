@@ -30,23 +30,31 @@ The controls of hf_console that hf_tv leaves out are Target, Approve, Reject, th
 
 ## Settings
 
-Press Play/Pause on the Siri Remote to open the settings. The settings open by themselves while no login is stored.
+Press Play/Pause on the Siri Remote to open the settings. Without a stored login, the app connects to `scmino`, port 1883, as user `hf`, with the built-in password. If the build has no built-in password, the settings open by themselves.
 
-- Broker host (default `scmino`), port (default 1883), user (default `hf`), and password.
+- Broker host (default `scmino`), port (default 1883), user (default `hf`), and password. Leave the password empty to use the built-in password.
 - The 75auto command key: the 64 hex digits of the file of `remote.key_file` on bwpc. A key entered here replaces the built-in key. Without any key, the controls stay off. The screen never shows a stored key. Leave the field empty to keep it, or use Remove key.
 
 The broker password and the entered key are in the Keychain of the Apple TV.
 
-## Built-in key
+## Built-in key and password
 
-The build puts the key of `Config/Key.xcconfig` into the app, so the Apple TV needs no key entry. Git ignores that file. Write it once on the Mac that builds:
+The build puts the 75auto command key and the broker password of user `hf` from `Config/Key.xcconfig` into the app, so the Apple TV needs no entry. Git ignores that file. Write it once on the Mac that builds:
 
 ```
 // The 75auto command key, built into the app. Not in git.
 HFTV_AUTO_OP_KEY = <64 hex digits of remote.key_file on bwpc>
+// The broker password of user hf, hex of the UTF-8 text. Not in git.
+HFTV_MQTT_PASSWORD_HEX = <hex of the password>
 ```
 
-`Config/Base.xcconfig` includes it if it exists. Without it, the app has no built-in key. The key is in plain text in the Info.plist of the built app, so do not give the app to other people. If the key on bwpc changes, write the new key and build again.
+The password is hex because `//` starts a comment in an xcconfig file. To make the hex of a password in the clipboard:
+
+```bash
+pbpaste | tr -d '\n' | xxd -p | tr -d '\n'
+```
+
+`Config/Base.xcconfig` includes `Key.xcconfig` if it exists. Without it, the app has no built-in key and no built-in password. Both are in plain text in the Info.plist of the built app, so do not give the app to other people. If the key or the password changes, write the new value and build again.
 
 The callbook picture in the DX card loads from the URL in `station.dx_image`, http or https, as in hf_console. So the app allows plain http loads (`NSAllowsArbitraryLoads` in `project.yml`).
 

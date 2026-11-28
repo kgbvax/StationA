@@ -21,7 +21,9 @@ struct ActionLogStrip: View {
         .font(Theme.mono(12))
         .lineLimit(1)
         .padding(.horizontal, 10 * Theme.k)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        // The lines are wider than the screen when the log is long. The
+        // strip keeps its width and cuts off the oldest lines on the right.
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Theme.card, ignoresSafeAreaEdges: [])
         .overlay(Rectangle().strokeBorder(Theme.cardLine, lineWidth: 1))
         .clipped()
