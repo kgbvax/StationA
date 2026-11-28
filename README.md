@@ -104,7 +104,7 @@ Consumers, control heads and infrastructure that are not slots:
 | Project | Role | Runs on |
 |---------|------|---------|
 | [hf_console](hf_console/) | Flutter operator console (Android tablet, iPhone, web via the `hf-console-web` bridge on :8091) | tablet / phone; web bridge on scmino |
-| [hf_tv](hf_tv/) | SwiftUI tvOS app: the 75AUTO page of hf_console on the Apple TV, with presence, Arm CQ, and the mode (`muehle/hf/auto-op`) | Apple TV |
+| [hf_tv](hf_tv/) | SwiftUI tvOS app: the 75AUTO page of hf_console on the Apple TV, with Stop TX, presence, Arm CQ, and the mode (`muehle/hf/auto-op`) | Apple TV |
 | [testui](testui/) | MQTT relay + schema-aware browser UI for the bus (:8090) | scmino |
 | [stationportal](stationportal/) | Station landing page (:80): probed service links, live slot/hardware inventory from `/meta` | scmino |
 | [m5dial-hf-rotctrl](m5dial-hf-rotctrl/) | M5Stack Dial firmware: analog-meter control head for the HF rotator | embedded |

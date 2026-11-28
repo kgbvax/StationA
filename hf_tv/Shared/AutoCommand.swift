@@ -1,5 +1,5 @@
 // The command path of hf_tv: it signs and sends the commands of the TV page
-// (presence, Arm CQ, and the mode) to `muehle/hf/auto-op/cmd`, and follows
+// (Stop TX, presence, Arm CQ, and the mode) to `muehle/hf/auto-op/cmd`, and follows
 // each sent command until its result comes back in
 // `/state.remote.last_cmd`. Port of `hf_console/lib/ui/auto/auto_commands.dart`
 // and the /cmd part of `hf_console/lib/store/auto_op.dart`.
@@ -7,8 +7,11 @@
 // Rules (contract `auto-op-mqtt-api.md` §7):
 // - Each press reads the key once from the key store. The key is never
 //   shown and never kept in this object.
-// - A command needs the link, `/status` online, fresh data, the commands
-//   level `operate`, a live session (no replay), and a stored key.
+// - Stop TX needs the link, `/status` online, a commands level other than
+//   `none`, and a stored key. Stale data and a replay do not turn it off.
+//   It never locks.
+// - Every other command also needs fresh data, the commands level
+//   `operate`, and a live session (no replay).
 // - A command with a bad signature gives no result. The page then shows
 //   NO ANSWER after 5 s.
 // - The page never sends a command on its own. Only a press sends.
@@ -122,11 +125,12 @@ func autoOpCmd(action: String, value: AutoCmdValue, key: Data, now: Date, cmdId:
 
 /// The controls of the TV page that send a command.
 enum AutoControl: Equatable {
-    case observe, confirm, auto, presence, armCq
+    case stop, observe, confirm, auto, presence, armCq
 
     /// The name of the control in the feedback line.
     var label: String {
         switch self {
+        case .stop: "STOP"
         case .observe: "OBSERVE"
         case .confirm: "CONFIRM"
         case .auto: "AUTO"
@@ -138,6 +142,7 @@ enum AutoControl: Equatable {
     /// The action on the wire.
     var action: String {
         switch self {
+        case .stop: "stop"
         case .observe, .confirm, .auto: "mode"
         case .presence: "touch"
         case .armCq: "arm_cq"
@@ -155,6 +160,8 @@ enum AutoControl: Equatable {
     }
 }
 
+/// Without a result in this time after a stop, the page shows STOP NOT CONFIRMED.
+let autoStopConfirmTime: TimeInterval = 3
 let autoAnswerTime: TimeInterval = 5
 let autoAcceptedShowTime: TimeInterval = 10
 let autoProblemShowTime: TimeInterval = 120
@@ -164,6 +171,18 @@ let autoProblemShowTime: TimeInterval = 120
 func autoCommandsLevel(_ store: AutoOpStore) -> String? {
     if let m = store.meta?.commands { return m }
     if let c = store.view?.remote?.commands, autoOpCommandLevels.contains(c) { return c }
+    return nil
+}
+
+/// Why Stop TX is off now, or nil when it may go out (`autoGateOf`, the stop
+/// reason of hf_console).
+@MainActor
+func autoStopGate(_ store: AutoOpStore, keyStored: Bool) -> String? {
+    if !store.linkUp { return "LINK DOWN" }
+    if store.status != "online" { return "75auto offline" }
+    guard let level = autoCommandsLevel(store) else { return "commands ?" }
+    if level == "none" { return "commands off at bwpc" }
+    if !keyStored { return "no key" }
     return nil
 }
 
@@ -213,6 +232,9 @@ struct AutoLine: Equatable {
 @Observable
 final class AutoCommander {
     private(set) var keyStored: Bool
+    /// The last stop that the page sent.
+    private(set) var stopSent: AutoSent?
+    /// The last other command that the page sent.
     private(set) var last: AutoSent?
 
     @ObservationIgnored private let readKey: () -> Data?
@@ -233,26 +255,49 @@ final class AutoCommander {
     /// Reads again whether a key is stored, after the settings changed.
     func refreshKey() { keyStored = readKey() != nil }
 
-    /// Takes the result of the sent command from a new view.
+    /// Takes the results of the sent commands from a new view.
     func take(_ view: AutoOpView) {
-        guard var s = last, s.result == nil, let r = view.remote?.lastCmd, r.cmdId == s.cmdId else { return }
-        s.result = r
-        last = s
+        if let r = view.remote?.lastCmd, let id = r.cmdId {
+            if var s = last, s.result == nil, s.cmdId == id { s.result = r; last = s }
+            if var s = stopSent, s.result == nil, s.cmdId == id { s.result = r; stopSent = s }
+        }
+        // The latch answers a stop. From then on the page shows LATCHED from
+        // the view, and an old stop must not show again after a resume.
+        if stopSent != nil && view.latched == true { stopSent = nil }
     }
 
     /// Sends [control] with [value]. The caller checks the gate first.
     func send(_ control: AutoControl, _ value: AutoCmdValue = .none) {
         let id = newAutoOpCmdId()
         let now = clock()
-        guard let key = readKey() else {
+        let rec: AutoSent
+        if let key = readKey() {
+            keyStored = true
+            let payload = autoOpCmd(action: control.action, value: value, key: key, now: now, cmdId: id)
+            let ok = publish(Self.topic, payload)
+            rec = AutoSent(control: control, cmdId: id, at: now, sent: ok, notSentWhy: ok ? nil : "link")
+        } else {
             keyStored = false
-            last = AutoSent(control: control, cmdId: id, at: now, sent: false, notSentWhy: "no key")
-            return
+            rec = AutoSent(control: control, cmdId: id, at: now, sent: false, notSentWhy: "no key")
         }
-        keyStored = true
-        let payload = autoOpCmd(action: control.action, value: value, key: key, now: now, cmdId: id)
-        let ok = publish(Self.topic, payload)
-        last = AutoSent(control: control, cmdId: id, at: now, sent: ok, notSentWhy: ok ? nil : "link")
+        if control == .stop { stopSent = rec } else { last = rec }
+    }
+
+    /// The line of Stop TX at [now], or nil for no line.
+    func stopLine(gate: String?, view: AutoOpView?, now: Date) -> AutoLine? {
+        if let gate { return AutoLine(text: gate, tone: .amber) }
+        if view?.stopUnconfirmed == true { return AutoLine(text: "WSJT-X STILL SENDING", tone: .red) }
+        if view?.latched == true { return AutoLine(text: "LATCHED", tone: .red) }
+        guard let s = stopSent else { return nil }
+        if !s.sent {
+            return AutoLine(text: s.notSentWhy == "no key" ? "NOT SENT · no key" : "NOT SENT · press again", tone: .amber)
+        }
+        if s.refused { return AutoLine(text: "STOP REFUSED · \(s.result?.reason ?? "?")", tone: .amber) }
+        if s.accepted { return AutoLine(text: "STOP SENT", tone: .txt) }
+        if now.timeIntervalSince(s.at) >= autoStopConfirmTime {
+            return AutoLine(text: "STOP NOT CONFIRMED · press again", tone: .amber)
+        }
+        return AutoLine(text: "STOP SENT", tone: .txt)
     }
 
     /// The feedback line at [now], or nil. The reason of the gate goes first.

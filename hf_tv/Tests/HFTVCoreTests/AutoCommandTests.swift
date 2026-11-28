@@ -93,3 +93,48 @@ final class AutoCommandTests: XCTestCase {
         XCTAssertEqual(armCqText(observe, AutoLive(data: .fresh)).sub, "auto only")
     }
 }
+
+@MainActor
+final class StopTxTests: XCTestCase {
+    private func store(_ state: String, meta: String? = nil) -> AutoOpStore {
+        let s = AutoOpStore()
+        s.connected()
+        s.apply(topic: "\(autoOpSlot)/status", payload: Data("online".utf8), retained: true)
+        if let meta { s.apply(topic: "\(autoOpSlot)/meta", payload: Data(meta.utf8), retained: true) }
+        s.apply(topic: "\(autoOpSlot)/state", payload: Data(state.utf8), retained: false)
+        return s
+    }
+
+    func testStopGateIgnoresStaleAndReplay() {
+        let s = store(#"{"seq":1,"session":{"source":"replay"}}"#, meta: #"{"capabilities":{"commands":"stop"}}"#)
+        XCTAssertNil(autoStopGate(s, keyStored: true))
+        XCTAssertEqual(autoStopGate(s, keyStored: false), "no key")
+        s.apply(topic: "\(autoOpSlot)/meta", payload: Data(#"{"capabilities":{"commands":"none"}}"#.utf8), retained: true)
+        XCTAssertEqual(autoStopGate(s, keyStored: true), "commands off at bwpc")
+        s.disconnected("x")
+        XCTAssertEqual(autoStopGate(s, keyStored: true), "LINK DOWN")
+    }
+
+    func testStopLine() {
+        var now = Date(timeIntervalSince1970: 1_000)
+        var payloads: [String] = []
+        let c = AutoCommander(readKey: { Data(0..<32) }, publish: { payloads.append($1); return true }, clock: { now })
+        c.send(.armCq)
+        c.send(.stop)
+        XCTAssertTrue(payloads.last!.hasPrefix(#"{"action":"stop","value":null,"#))
+        // A stop keeps its own record: the line of the other controls stays.
+        XCTAssertEqual(c.last?.control, .armCq)
+        XCTAssertEqual(c.stopLine(gate: nil, view: nil, now: now)?.text, "STOP SENT")
+        now = now.addingTimeInterval(3)
+        XCTAssertEqual(c.stopLine(gate: nil, view: nil, now: now)?.text, "STOP NOT CONFIRMED · press again")
+        let id = c.stopSent!.cmdId
+        let accepted = AutoOpView.fromState(jsonObject(Data(#"{"remote":{"last_cmd":{"cmd_id":"\#(id)","result":"accepted"}}}"#.utf8))!)!
+        c.take(accepted)
+        XCTAssertEqual(c.stopLine(gate: nil, view: accepted, now: now)?.text, "STOP SENT")
+        let latched = AutoOpView.fromState(jsonObject(Data(#"{"latched":true,"stop_unconfirmed":true}"#.utf8))!)!
+        c.take(latched)
+        XCTAssertNil(c.stopSent)
+        XCTAssertEqual(c.stopLine(gate: nil, view: latched, now: now)?.text, "WSJT-X STILL SENDING")
+        XCTAssertEqual(c.stopLine(gate: "no key", view: latched, now: now)?.text, "no key")
+    }
+}

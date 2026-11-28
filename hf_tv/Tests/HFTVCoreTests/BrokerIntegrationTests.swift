@@ -21,6 +21,8 @@ final class BrokerIntegrationTests: XCTestCase {
         c.send(.presence)
         c.send(.armCq)
         c.send(.auto, .string("auto"))
+        c.send(.stop)
+        XCTAssertEqual(c.stopSent?.sent, true)
         XCTAssertEqual(c.last?.sent, true)
         try await Task.sleep(nanoseconds: 500_000_000)
         client.use(nil)

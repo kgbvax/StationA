@@ -42,7 +42,8 @@ struct DxCard: View {
                 } else if !latched && view?.pending == nil {
                     doing(nextActionText(view), lines: 4)
                 }
-                Spacer(minLength: 0)
+                // The spacer gives way first, so the picture gets the free height.
+                Spacer(minLength: 0).layoutPriority(-1)
                 if latched {
                     bottom(rule: blend(Theme.red, 0.6)) {
                         Text(verbatim: "LATCHED · resume at the station")
@@ -130,9 +131,9 @@ struct DxPicture: View {
                     }
                 }
             }
+            // The card width, at most 0.75 × the width high (dx_card.dart).
             .aspectRatio(4 / 3, contentMode: .fit)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .layoutPriority(-1)
+            .frame(maxWidth: .infinity, minHeight: 32 * Theme.k, alignment: .top)
         }
     }
 }

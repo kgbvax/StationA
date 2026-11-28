@@ -107,3 +107,68 @@ struct ArmCqCard: View {
         .disabled(!on)
     }
 }
+
+/// Stop TX: the operator stop, the latch and Halt Tx (`_StopTx` of
+/// hf_console). It stays on with stale data and in a replay, and it never
+/// locks. Red border while 75auto transmits.
+struct StopTxButton: View {
+    let store: AutoOpStore
+    let commander: AutoCommander
+
+    var body: some View {
+        let gate = autoStopGate(store, keyStored: commander.keyStored)
+        let on = gate == nil
+        let line = commander.stopLine(gate: gate, view: store.view, now: Date())
+        let hot = on && store.view?.station?.transmitting == true
+        let label = hot ? Theme.txt : Theme.txtFaint
+        Button {
+            commander.send(.stop)
+        } label: {
+            VStack(spacing: 2 * Theme.k) {
+                HStack(spacing: 8 * Theme.k) {
+                    Rectangle().fill(label).frame(width: 13 * Theme.k, height: 13 * Theme.k)
+                    Text(verbatim: "STOP TX")
+                        .font(Theme.display(19, .bold))
+                        .tracking(0.08 * 20 * Theme.k)
+                        .foregroundStyle(label)
+                }
+                if let line, !line.text.isEmpty {
+                    Text(verbatim: line.text)
+                        .font(Theme.mono(10, .semibold))
+                        .foregroundStyle(Theme.color(line.tone))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+            }
+            .padding(.horizontal, 6 * Theme.k)
+        }
+        .buttonStyle(StopButtonStyle(hot: hot))
+        .disabled(!on)
+    }
+}
+
+struct StopButtonStyle: ButtonStyle {
+    var hot: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        StopBody(configuration: configuration, hot: hot)
+    }
+
+    private struct StopBody: View {
+        let configuration: Configuration
+        let hot: Bool
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            let line = focused ? Theme.txt : hot ? Theme.red : Theme.cardLine
+            configuration.label
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(hot ? blend(Theme.red, 0.12) : Theme.pane, ignoresSafeAreaEdges: [])
+                .overlay(RoundedRectangle(cornerRadius: 4 * Theme.k)
+                    .strokeBorder(line, lineWidth: (focused || hot ? 2 : 1.4) * Theme.k))
+                .clipShape(RoundedRectangle(cornerRadius: 4 * Theme.k))
+                .scaleEffect(focused ? 1.04 : configuration.isPressed ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.12), value: focused)
+        }
+    }
+}
