@@ -75,3 +75,29 @@ final class AutoOpTests: XCTestCase {
         XCTAssertNil(AutoOpMeta(obj(#"{"capabilities":{"bands":["40m",1]}}"#)).bands)
     }
 }
+
+final class AutoOpPathTests: XCTestCase {
+    private func station(_ json: String) -> AutoOpStation? {
+        AutoOpView.fromState(jsonObject(Data(json.utf8))!)?.station
+    }
+
+    func testPathParse() {
+        let st = station(#"{"station":{"dx_km":11234,"path":{"de_lat":52.188,"de_lon":7.875,"dx_lat":-10.4,"dx_lon":105.7}}}"#)
+        XCTAssertEqual(st?.path, AutoOpPath(deLat: 52.188, deLon: 7.875, dxLat: -10.4, dxLon: 105.7))
+        XCTAssertNil(station(#"{"station":{"path":null}}"#)?.path)
+        XCTAssertNil(station(#"{"station":{"path":{"de_lat":52,"de_lon":7,"dx_lat":true,"dx_lon":1}}}"#)?.path)
+        XCTAssertNil(station(#"{"station":{"path":{"de_lat":95,"de_lon":7,"dx_lat":1,"dx_lon":1}}}"#)?.path)
+    }
+
+    func testBearingAndTitle() {
+        // Lengerich to Christmas Island: about 98 degrees, east-southeast.
+        let p = AutoOpPath(deLat: 52.188, deLon: 7.875, dxLat: -10.4, dxLon: 105.7)
+        XCTAssertTrue((90...106).contains(p.bearing), "\(p.bearing)")
+        XCTAssertEqual(AutoOpPath(deLat: 0, deLon: 0, dxLat: 10, dxLon: 0).bearing, 0)
+        XCTAssertEqual(AutoOpPath(deLat: 0, deLon: 0, dxLat: 0, dxLon: -10).bearing, 270)
+        var st = AutoOpStation()
+        XCTAssertEqual(pathTitle(st), "Path")
+        st.path = p; st.dxKm = 11234
+        XCTAssertEqual(pathTitle(st), "Path · \(p.bearing)° · 11234km")
+    }
+}

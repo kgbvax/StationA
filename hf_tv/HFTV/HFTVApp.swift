@@ -71,7 +71,7 @@ struct RootView: View {
             .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             .fullScreenCover(isPresented: $model.showSettings) {
-                SettingsView(login: model.login, keyStored: model.commander.keyStored, onSave: model.save) {
+                SettingsView(login: model.login, keyStored: LoginStore.storedKey() != nil, onSave: model.save) {
                     if model.login != nil { model.showSettings = false }
                 }
             }

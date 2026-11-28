@@ -396,33 +396,6 @@ func decodeStyle(_ d: AutoOpDecode, dxCall: String?, old: Bool, toMeTagOnly: Boo
     return s
 }
 
-let rxWindowHz = 50
-
-enum RxRow: Equatable {
-    case tx(AutoOpTxLine)
-    case decode(AutoOpDecode)
-}
-
-/// The rows of the RX frequency list, oldest first.
-func rxRows(_ view: AutoOpView?) -> [RxRow] {
-    let st = view?.station
-    let rx = st?.rxDf
-    let band = st?.band
-    var entries: [(Int, Int, RxRow)] = []
-    var i = 0
-    for t in view?.txLines ?? [] {
-        if let tb = t.band, let band, tb != band { continue }
-        entries.append((t.periodStartMs ?? 0, i, .tx(t))); i += 1
-    }
-    for d in view?.decodes ?? [] {
-        var near = false
-        if let rx, let df = d.df { near = abs(df - rx) <= rxWindowHz }
-        if near || d.toMe { entries.append((d.periodStartMs ?? 0, i, .decode(d))); i += 1 }
-    }
-    entries.sort { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }
-    return entries.map(\.2)
-}
-
 // --- DX card ----------------------------------------------------------------------
 
 func dxTitle(_ st: AutoOpStation?) -> String {

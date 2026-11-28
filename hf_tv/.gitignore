@@ -3,3 +3,5 @@
 xcuserdata/
 *.xcuserstate
 DerivedData/
+# The 75auto command key, built into the app.
+Config/Key.xcconfig

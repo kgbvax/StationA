@@ -39,7 +39,17 @@ enum LoginStore {
 
     private static let keyService = "hf_tv.auto-op-key"
 
+    /// The key from the settings screen, else the key built into the app.
     static func readKey() -> Data? {
+        storedKey() ?? builtInKey
+    }
+
+    /// The key of Config/Key.xcconfig, from the Info.plist of the build.
+    static var builtInKey: Data? {
+        (Bundle.main.object(forInfoDictionaryKey: "HFTVAutoOpKey") as? String).flatMap(parseAutoOpKey)
+    }
+
+    static func storedKey() -> Data? {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keyService,
                                 kSecReturnData as String: true]
         var out: CFTypeRef?
@@ -106,7 +116,9 @@ struct SettingsView: View {
             Text("75auto command key").font(.title2).padding(.top, 20)
             Text(keyStored && !removeKey
                  ? "A key is stored. Enter a new key to replace it, or leave the field empty to keep it."
-                 : "No key: presence, Arm CQ and the mode buttons stay off. Enter the 64 hex digits of remote.key_file on bwpc.")
+                 : LoginStore.builtInKey != nil
+                 ? "The app uses its built-in key. Enter a key here only to replace it."
+                 : "No key: the controls stay off. Enter the 64 hex digits of remote.key_file on bwpc.")
                 .foregroundStyle(.secondary)
             SecureField("Command key (64 hex digits)", text: $keyText)
             if !keyError.isEmpty { Text(keyError).foregroundStyle(.red) }

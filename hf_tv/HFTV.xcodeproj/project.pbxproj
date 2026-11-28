@@ -38,6 +38,7 @@
 		C7F1DB8E7DB932C9EBB353D9 /* BandColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA51A8D199CDBA3572106C5 /* BandColumn.swift */; };
 		C8C310F8B6A4001B6A9772E5 /* IBMPlexMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3FB7B180CC573BE6671219DD /* IBMPlexMono-Bold.ttf */; };
 		C9F5330259E0862698FD1CEA /* ActionLogStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FC93338E5B74BC989DF45B4 /* ActionLogStrip.swift */; };
+		D56F141026388CEAEFDA90AA /* PathMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = D71F34EB2020246B5BACCA3C /* PathMap.swift */; };
 		DE9DF8CA17D8BFC98E5BC727 /* DxCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C8907F22DA66D49AE0D6D65 /* DxCard.swift */; };
 /* End PBXBuildFile section */
 
@@ -51,6 +52,7 @@
 		3BA51A8D199CDBA3572106C5 /* BandColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandColumn.swift; sourceTree = "<group>"; };
 		3FB7B180CC573BE6671219DD /* IBMPlexMono-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-Bold.ttf"; sourceTree = "<group>"; };
 		435FDFD957D54C3261024C5C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		45C379402353A8FA985C5ED8 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		4641616672AD3F30396088D2 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		48F011B1A7220BAE7AECF7EB /* OFL-IBMPlex.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-IBMPlex.txt"; sourceTree = "<group>"; };
 		4F9D33D7C35709EB28AF405C /* AutoPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoPage.swift; sourceTree = "<group>"; };
@@ -70,6 +72,7 @@
 		BF86BDE4A5BCA9BBA91550DE /* OFL-SairaCondensed.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-SairaCondensed.txt"; sourceTree = "<group>"; };
 		CA01CDC5C576AAB481E45DEA /* AutoText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoText.swift; sourceTree = "<group>"; };
 		CC611688385C1CE3A3FC04CB /* IBMPlexMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-Regular.ttf"; sourceTree = "<group>"; };
+		D71F34EB2020246B5BACCA3C /* PathMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathMap.swift; sourceTree = "<group>"; };
 		E4445B591635AF64A531928F /* SairaCondensed-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SairaCondensed-Bold.ttf"; sourceTree = "<group>"; };
 		ED5AF30490A56A9EA403E4B6 /* SairaCondensed-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SairaCondensed-Regular.ttf"; sourceTree = "<group>"; };
 		F6C05DFB0EEE7710D1B16BC5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -89,6 +92,7 @@
 				106EBD85EFBAF48C0A65B2BA /* Controls.swift */,
 				56E3B63F616370D5D3EBEA8A /* DecodeList.swift */,
 				0C8907F22DA66D49AE0D6D65 /* DxCard.swift */,
+				D71F34EB2020246B5BACCA3C /* PathMap.swift */,
 				16ABAB27536FCBFE2AA8027D /* Readouts.swift */,
 				A849275690F550145D8B51EE /* StatusStrip.swift */,
 				435FDFD957D54C3261024C5C /* Theme.swift */,
@@ -117,6 +121,14 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		60587C6A26BD387E4C5ECBB4 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				45C379402353A8FA985C5ED8 /* Base.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		DB8DB4D9B2B4930DAAC5BAC6 /* Fonts */ = {
 			isa = PBXGroup;
 			children = (
@@ -141,6 +153,7 @@
 		ECEF9F595E5E231BBF3F23A6 = {
 			isa = PBXGroup;
 			children = (
+				60587C6A26BD387E4C5ECBB4 /* Config */,
 				FBD20131A463639B905D6616 /* HFTV */,
 				4AC4200638CE4C77152F6CBA /* Shared */,
 				433235653E77CFA484DC6409 /* Products */,
@@ -256,6 +269,7 @@
 				B0D9A821ED7A6BC4FFBF2FA3 /* HFTVApp.swift in Sources */,
 				25CB2643EA9B7795C3537FD3 /* MQTTClient.swift in Sources */,
 				B66369F913067FD406A98BCD /* MQTTPacket.swift in Sources */,
+				D56F141026388CEAEFDA90AA /* PathMap.swift in Sources */,
 				449A0E7EBF6C13298C5639B9 /* Readouts.swift in Sources */,
 				95E795A4296310EA5E1E9FD5 /* Settings.swift in Sources */,
 				BEE0F18B9ADDBF0C30FCF1B3 /* StatusStrip.swift in Sources */,
@@ -268,6 +282,7 @@
 /* Begin XCBuildConfiguration section */
 		2AB44403B0CD050671D70EFF /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 45C379402353A8FA985C5ED8 /* Base.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "";
 				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
@@ -286,6 +301,7 @@
 		};
 		2C9ADA2C45204AF97D9E5F5E /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 45C379402353A8FA985C5ED8 /* Base.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = "";
 				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;

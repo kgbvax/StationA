@@ -36,6 +36,7 @@ while true; do
  "session":{"state":"running","rule_set":"everyday.gess","level":"normal","mode":"auto","source":"live"},
  "start":{"rule_sets":["everyday.gess"],"last":{"rule_set":"everyday.gess","mode":"auto"}},
  "station":{"band":"20m","dial_hz":14074000,"mode":"FT8","dx_call":"VK9XQ","dx_entity":"Christmas Island",
+  "path":{"de_lat":52.188,"de_lon":7.875,"dx_lat":-10.45,"dx_lon":105.69},
   "dx_name":"Test Operator","dx_image":"$image","dx_km":12345,
   "tx_df":1487,"rx_df":1502,"tx_enabled":true,"transmitting":$([ $(( (period / 15000) % 2 )) -eq 0 ] && echo true || echo false),
   "period_ms":15000,"slot_offset_ms":$off,"band_change":null,"decode_count":9,"last_decode_end_ms":$prev,
