@@ -1,5 +1,6 @@
 // The status strip of the 75AUTO page (`auto_top_bar.dart`): session,
-// REPLAY, mode with the presence countdown, and the age of the data. A
+// REPLAY, mode with the presence countdown, and the age of the data. The
+// TV page leaves out the UTC clock of hf_console. A
 // press on the mode pill sends presence (`touch`) while the gate is open.
 import SwiftUI
 
@@ -28,11 +29,8 @@ struct StatusStrip: View {
             .buttonStyle(PresenceButtonStyle(problem: commander.problemControl(gate: gate, now: Date()) == .presence))
             .disabled(gate != nil)
             Spacer(minLength: 0)
-            Text(verbatim: "UTC " + utcHms(Date()))
-                .font(Theme.mono(13, .semibold))
-                .foregroundStyle(Theme.txtMute)
-                .padding(.trailing, 6 * Theme.k)
-            PillView(pill: agePill(host: store.meta?.host, live))
+            // A fixed width, so the pill does not change size with its text.
+            PillView(pill: agePill(host: store.meta?.host, live), width: 140 * Theme.k)
         }
         .frame(height: 36 * Theme.k)
     }
@@ -40,6 +38,8 @@ struct StatusStrip: View {
 
 struct PillView: View {
     let pill: Pill
+    /// A fixed width, or nil to fit the text.
+    var width: CGFloat? = nil
 
     var body: some View {
         let c = Theme.color(pill.tone)
@@ -51,10 +51,12 @@ struct PillView: View {
                 .font(Theme.display(13, .semibold))
                 .tracking(0.06 * 14 * Theme.k)
                 .foregroundStyle(pill.filled ? Theme.activeButtonText : c)
+                .monospacedDigit()
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 10 * Theme.k)
-        .frame(height: 36 * Theme.k)
+        .frame(width: width, height: 36 * Theme.k)
         .background(RoundedRectangle(cornerRadius: 4 * Theme.k).fill(pill.filled ? c : Theme.pane))
         .overlay(RoundedRectangle(cornerRadius: 4 * Theme.k).strokeBorder(blend(c, 0.7), lineWidth: 1))
     }

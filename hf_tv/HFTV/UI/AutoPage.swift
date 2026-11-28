@@ -40,7 +40,11 @@ struct AutoPage: View {
                             ArmCqCard(store: store, commander: commander, live: live)
                             StopTxButton(store: store, commander: commander)
                         }
-                        .frame(height: 60 * Theme.k)
+                        // As tall as the mode buttons, and level with them: the
+                        // Mode card is 70 high, with a 22 title strip and a
+                        // padding of 2 around the buttons.
+                        .frame(height: 44 * Theme.k)
+                        .padding(.bottom, 2 * Theme.k)
                     }
                     DxCard(store: store, live: live).frame(width: 256 * Theme.k)
                 }

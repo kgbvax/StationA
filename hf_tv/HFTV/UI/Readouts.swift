@@ -66,7 +66,8 @@ struct TransmitBox: View {
                     }
                 }
             }
-            .frame(width: 330 * Theme.k, alignment: .leading)
+            // Only as wide as its text, so the slot bar fills the rest.
+            .fixedSize()
             SlotBar(fraction: slotFraction, color: !live.live ? Theme.txtFaint : (tx == true ? Theme.red : Theme.accent))
         }
         .padding(EdgeInsets(top: 3 * Theme.k, leading: 10 * Theme.k, bottom: 4 * Theme.k, trailing: 10 * Theme.k))

@@ -8,7 +8,7 @@ The wire contract is `docs/interfaces/auto-op-mqtt-api.md` in the 75auto reposit
 
 The layout follows the landscape 75AUTO page of hf_console, at twice its size for reading across the room:
 
-- The status strip: session state or OFFLINE, REPLAY, the mode with the presence countdown, the UTC time, and the age of the data (RETAINED, the host and age, or DATA STALE).
+- The status strip: session state or OFFLINE, REPLAY, the mode with the presence countdown, and the age of the data in a pill of fixed width (RETAINED, the host and age, or DATA STALE).
 - The readouts: band and mode, the dial, and TX or RX with the slot bar.
 - The band column with the band values, the current band, a band change in progress, and better bands.
 - The band activity, the path map, and the DX card with the QSO stage chips, the callbook picture, name, and distance.
