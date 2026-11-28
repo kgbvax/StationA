@@ -125,6 +125,102 @@ class DxCard extends StatelessWidget {
   }
 }
 
+/// The DX card in short, for a phone in portrait: the call and the DXCC
+/// entity in one row, the operator name and the distance, the QSO stage
+/// chips, and the proposal or latch strip. No QRZ picture. It takes the
+/// height of its content.
+class DxSummary extends StatelessWidget {
+  const DxSummary({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final view = context.select<BusStore, AutoOpView?>((s) => s.autoOp);
+    final st = view?.station;
+    final call = st?.dxCall;
+    final hasDx = call != null && call.isNotEmpty;
+    final pending = view?.latched == true ? null : view?.pending;
+    final entity = st?.dxEntity;
+    final rpt = st?.repeatCount ?? 0;
+    final tries = st?.tryCount ?? 0;
+    final title = <String>[
+      'DX call',
+      if (hasDx && rpt > 0) 'rpt $rpt' else if (hasDx && tries > 0) 'try $tries',
+    ];
+    final t = nextActionText(view);
+    final km = st?.dxKm;
+    final who = [
+      if ((st?.dxName ?? '').isNotEmpty) st!.dxName!,
+      if (km != null && km > 0) '${km}km',
+    ].join(' · ');
+
+    return AutoCard(
+      key: const ValueKey('auto-dx-summary'),
+      title: title.join(' · '),
+      shrink: true,
+      trailing: pending == null ? null : AutoCountdown(pending: pending),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasDx) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    call,
+                    key: const ValueKey('auto-dx-call'),
+                    maxLines: 1,
+                    style: AppTheme.mono(24, color: AppTheme.accent, weight: FontWeight.w700).copyWith(height: 1.1),
+                  ),
+                  const SizedBox(width: 10),
+                  if (entity != null && entity.isNotEmpty)
+                    Expanded(
+                      child: Text(
+                        entity,
+                        key: const ValueKey('auto-dx-entity'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.body(14, color: AppTheme.txtMute, weight: FontWeight.w600),
+                      ),
+                    ),
+                ],
+              ),
+              if (who.isNotEmpty)
+                Text(
+                  who,
+                  key: const ValueKey('auto-dx-who'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.body(13, weight: FontWeight.w600).copyWith(height: 1.3),
+                ),
+              const SizedBox(height: 3),
+              _StageChips(call: call, stage: st?.qsoStage),
+            ] else if (view?.latched != true && pending == null)
+              Text(
+                call == null ? '?' : t.what,
+                key: const ValueKey('auto-next-what'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.display(17, color: call == null ? AppTheme.txtMute : t.whatColor, weight: FontWeight.w700)
+                    .copyWith(height: 1.2),
+              ),
+            if (view?.latched == true) ...[
+              const SizedBox(height: 4),
+              _Latched(text: t),
+            ] else if (pending != null) ...[
+              const SizedBox(height: 4),
+              _ProposalStrip(text: t, pending: pending),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// The QSO stage chips. A chip is green when its stage was seen for the
 /// current DX call, and lit for the stage now. 75auto names the stage of
 /// the latest message only, so a stage that the QSO skips (RPT when we

@@ -8,7 +8,9 @@
 ///
 /// A tap on the mode and presence chip sends `touch`: it counts as operator
 /// presence at 75auto. It goes out only under the same gate as the other
-/// commands of the page. Nothing else on the page sends a touch.
+/// commands of the page. On a phone in portrait the strip has no mode chip:
+/// the presence card (`presence_card.dart`) shows the mode and the time,
+/// and its RENEW PRESENCE button sends the touch. Nothing else sends one.
 library;
 
 import 'dart:math' as math;
@@ -22,13 +24,18 @@ import '../theme.dart';
 import 'auto_commands.dart';
 import 'auto_live.dart';
 import 'auto_tips.dart';
+import 'presence_card.dart';
 
 class AutoStatusStrip extends StatelessWidget {
   /// One row with items dropped when narrow (landscape top bar), or a wrap
   /// (portrait).
   final bool oneRow;
 
-  const AutoStatusStrip({super.key, this.oneRow = true});
+  /// The mode and presence chip. Off on a phone in portrait, where the
+  /// presence card shows them.
+  final bool showMode;
+
+  const AutoStatusStrip({super.key, this.oneRow = true, this.showMode = true});
 
   @override
   Widget build(BuildContext context) {
@@ -124,7 +131,7 @@ class AutoStatusStrip extends StatelessWidget {
     }
 
     // Mode and presence. A missing mode is "?", never AUTO.
-    items.add(_modeItem(view, live).withTap(touch));
+    if (showMode) items.add(_modeItem(view, live).withTap(touch));
 
 
     // Age of the data from bwpc.
@@ -170,8 +177,7 @@ class AutoStatusStrip extends StatelessWidget {
         if (left <= 0) {
           return _Item('mode', 'AUTO · PRESENCE 00:00 · HALT ARMED', AppTheme.amber, key: key);
         }
-        final s = (left + 999) ~/ 1000;
-        final mmss = '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+        final mmss = presenceMmss(left);
         // The countdown stops while the data is not fresh: the faint color
         // says that it does not move.
         return _Item('mode', 'AUTO · PRESENCE $mmss', live.live ? AppTheme.accent : AppTheme.txtFaint, key: key);

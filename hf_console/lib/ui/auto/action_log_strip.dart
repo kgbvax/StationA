@@ -54,12 +54,17 @@ class ActionLogStrip extends StatelessWidget {
   /// A column of lines (portrait) instead of one row.
   final bool vertical;
 
-  const ActionLogStrip({super.key, this.vertical = false});
+  /// At most this many lines in the [vertical] column, the newest. Null:
+  /// all lines.
+  final int? maxLines;
+
+  const ActionLogStrip({super.key, this.vertical = false, this.maxLines});
 
   @override
   Widget build(BuildContext context) {
     final view = context.select<BusStore, AutoOpView?>((s) => s.autoOp);
-    final entries = actionLogEntries(view);
+    final all = actionLogEntries(view);
+    final entries = maxLines == null || all.length <= maxLines! ? all : all.sublist(0, maxLines);
     Widget line(AutoLogEntry e) =>
         Text(e.text, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: AppTheme.mono(12, color: e.color));
     if (vertical) {

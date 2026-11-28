@@ -121,12 +121,38 @@ void main() {
       expect(tester.getSize(find.widgetWithText(ElevatedButton, 'APPROVE')).height, greaterThanOrEqualTo(48));
     });
 
-    testWidgets('portrait phone: no overflow, the lists scroll below the controls', (tester) async {
+    testWidgets('portrait phone: the essentials fit, Stop TX pinned at the bottom, the rest scrolls', (tester) async {
       await _pumpAuto(tester, device: _phonePortrait);
-      expect(find.byKey(const ValueKey('auto-portrait-scroll')), findsOneWidget);
+      final logical = tester.view.physicalSize / tester.view.devicePixelRatio;
+      expect(find.byKey(const ValueKey('auto-portrait-scroll')), findsNothing);
+      final presence = tester.getRect(find.byKey(const ValueKey('auto-presence-card')));
+      final dx = tester.getRect(find.byKey(const ValueKey('auto-dx-summary')));
+      final scroll = tester.getRect(find.byKey(const ValueKey('auto-phone-scroll')));
       final stop = tester.getRect(find.byKey(const ValueKey('auto-stop-tx')));
-      final scroll = tester.getRect(find.byKey(const ValueKey('auto-portrait-scroll')));
-      expect(stop.bottom, lessThanOrEqualTo(scroll.top));
+      expect(presence.bottom, lessThanOrEqualTo(dx.top));
+      expect(dx.bottom, lessThanOrEqualTo(scroll.top));
+      expect(scroll.bottom, lessThanOrEqualTo(stop.top));
+      expect(stop.bottom, lessThanOrEqualTo(logical.height));
+      // Room is left for the scroll area.
+      expect(scroll.height, greaterThanOrEqualTo(48));
+      // The strip has no mode chip: the presence card shows the mode.
+      expect(find.byKey(const ValueKey('auto-presence-chip')), findsNothing);
+      expect(find.byKey(const ValueKey('auto-dx-image')), findsNothing);
+    });
+
+    testWidgets('portrait phone: MORE opens Target, Mode and the lists', (tester) async {
+      await _pumpAuto(tester, device: _phonePortrait);
+      expect(find.byKey(const ValueKey('auto-follow')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('auto-phone-more')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const ValueKey('auto-follow')), findsOneWidget);
+      expect(find.byKey(const ValueKey('auto-stop-tx')), findsOneWidget);
+    });
+
+    testWidgets('portrait tablet keeps the portrait layout', (tester) async {
+      await _pumpAuto(tester, device: (const Size(1200, 2001), 1.5));
+      expect(find.byKey(const ValueKey('auto-portrait-scroll')), findsOneWidget);
+      expect(find.byKey(const ValueKey('auto-presence-card')), findsNothing);
     });
 
     testWidgets('tablet: no overflow', (tester) async {
@@ -141,6 +167,41 @@ void main() {
         expect(size.width, greaterThanOrEqualTo(48), reason: '${e.widget}');
         expect(size.height, greaterThanOrEqualTo(48), reason: '${e.widget}');
       }
+    });
+  });
+
+  group('presence card', () {
+    Color leftColor(WidgetTester tester) => tester.widget<Text>(find.byKey(const ValueKey('auto-presence-left'))).style!.color!;
+
+    testWidgets('shows the time left in accent', (tester) async {
+      await _pumpAuto(tester, device: _phonePortrait);
+      expect(_text(tester, 'auto-presence-left'), '08:12');
+      expect(leftColor(tester), AppTheme.accent);
+    });
+
+    testWidgets('amber at 5 min and below, red at 1 min and below, HALT ARMED at 0', (tester) async {
+      for (final (left, text, color) in [
+        (240000, '04:00', AppTheme.amber),
+        (30000, '00:30', AppTheme.red),
+        (0, 'HALT ARMED', AppTheme.red),
+      ]) {
+        await _pumpAuto(tester, device: _phonePortrait, doc: {...busyAutoOpDoc(), 'presence_end_ms': busyNowMs + left});
+        expect(_text(tester, 'auto-presence-left'), text);
+        expect(leftColor(tester), color);
+      }
+    });
+
+    testWidgets('stale data shows the time faint', (tester) async {
+      await _pumpAuto(tester, device: _phonePortrait, live: false);
+      expect(leftColor(tester), AppTheme.txtFaint);
+    });
+
+    testWidgets('observe mode shows the mode and no button', (tester) async {
+      final doc = busyAutoOpDoc();
+      doc['session'] = {...(doc['session'] as Map<String, dynamic>), 'mode': 'observe'};
+      await _pumpAuto(tester, device: _phonePortrait, doc: doc);
+      expect(_text(tester, 'auto-presence-mode'), 'OBSERVE · no presence time');
+      expect(find.byKey(const ValueKey('auto-renew-presence')), findsNothing);
     });
   });
 

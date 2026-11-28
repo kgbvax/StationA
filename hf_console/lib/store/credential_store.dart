@@ -37,6 +37,7 @@ class CredentialStore {
       'horstreporter_base_url': prefs.getString('horstreporter_base_url'),
       'station_callsign': prefs.getString('station_callsign'),
       'vhfcam_base_url': prefs.getString('vhfcam_base_url'),
+      'presence_reminder_min': prefs.getString('presence_reminder_min'),
     };
   }
 

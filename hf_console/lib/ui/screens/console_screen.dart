@@ -27,6 +27,7 @@ import '../widgets/faults_bar.dart';
 import '../widgets/station_schematic.dart';
 import '../widgets/stepped_pulse.dart';
 import '../widgets/settings_sheet.dart';
+import '../../platform/presence_reminder.dart' show consolePageRequest;
 import '../auto/auto_page.dart';
 
 // The DX-spot subscription follows the active page: the UHF and CAM maps
@@ -66,11 +67,28 @@ class _ConsoleScreenState extends State<ConsoleScreen> {
   @override
   void initState() {
     super.initState();
+    // A tap on the presence reminder asks for the 75AUTO page, also one
+    // that started the app before this screen existed.
+    consolePageRequest.addListener(_onPageRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onPageRequest());
     // The feed starts before the console exists; narrow it to the opening
     // page's bands (a no-op re-dial when already narrowed).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) context.read<DxSpotService>().setBands(dxBandsForPage(_page));
     });
+  }
+
+  @override
+  void dispose() {
+    consolePageRequest.removeListener(_onPageRequest);
+    super.dispose();
+  }
+
+  void _onPageRequest() {
+    final page = consolePageRequest.value;
+    if (page == null || !mounted) return;
+    consolePageRequest.value = null;
+    if (page != _page) _setPage(page);
   }
 
   void _setPage(String page) {
