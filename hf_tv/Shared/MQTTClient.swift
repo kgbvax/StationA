@@ -1,7 +1,7 @@
-// A subscribe-only MQTT 3.1.1 client over plain TCP (Network.framework).
-// It connects, subscribes, answers QoS 1 with PUBACK, pings, and
-// reconnects from 5 s up to 60 s. It never publishes, so hf_tv cannot
-// send a command to the station.
+// A small MQTT 3.1.1 client over plain TCP (Network.framework). It
+// connects, subscribes, answers QoS 1 with PUBACK, publishes the signed
+// commands at QoS 1 (not retained), pings, and reconnects from 5 s up to
+// 60 s.
 import Foundation
 import Network
 
@@ -41,6 +41,10 @@ final class MQTTClient: @unchecked Sendable {
     private var lastInbound = Date.distantPast
     private var up = false
     private var generation = 0
+    private var nextPacketID: UInt16 = 1
+    // Read from any thread by publish(): set only on [queue].
+    private let upLock = NSLock()
+    private var upShared = false
 
     init(clientID: String, topics: [String], onEvent: @escaping @Sendable (MQTTEvent) -> Void) {
         self.clientID = clientID
@@ -57,6 +61,26 @@ final class MQTTClient: @unchecked Sendable {
             self.teardown(reason: "login changed", sendDisconnect: true)
             if login != nil { self.open() }
         }
+    }
+
+    /// Publishes [payload] to [topic] at QoS 1, not retained. Returns false
+    /// while the link is down. A message that is lost with the link gets no
+    /// result, so the page shows NO ANSWER.
+    @discardableResult
+    func publish(topic: String, payload: String) -> Bool {
+        upLock.lock(); let ok = upShared; upLock.unlock()
+        guard ok else { return false }
+        queue.async {
+            guard self.up else { return }
+            self.nextPacketID = self.nextPacketID == UInt16.max ? 2 : self.nextPacketID + 1
+            self.send(MQTTCodec.publish(topic: topic, payload: Data(payload.utf8), packetID: self.nextPacketID))
+        }
+        return true
+    }
+
+    private func setUp(_ v: Bool) {
+        up = v
+        upLock.lock(); upShared = v; upLock.unlock()
     }
 
     // --- Connection ---------------------------------------------------------------
@@ -118,9 +142,9 @@ final class MQTTClient: @unchecked Sendable {
                 fail(rc == 4 || rc == 5 ? "login refused (code \(rc))" : "connect refused (code \(rc))")
                 return
             }
-            up = true
+            setUp(true)
             retryDelay = MQTTClient.firstRetry
-            send(MQTTCodec.subscribe(packetID: 1, topics: topics.map { ($0, 1) }))
+            if !topics.isEmpty { send(MQTTCodec.subscribe(packetID: 1, topics: topics.map { ($0, 1) })) }
             startPing()
             onEvent(.connected)
         case .publish(let topic, let payload, let qos, let retain, let id):
@@ -172,7 +196,7 @@ final class MQTTClient: @unchecked Sendable {
         }
         connection = nil
         let wasUp = up
-        up = false
+        setUp(false)
         if wasUp || !sendDisconnect { onEvent(.disconnected(reason: reason)) }
     }
 }

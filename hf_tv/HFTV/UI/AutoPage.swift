@@ -1,8 +1,9 @@
-// The 75AUTO page for the TV (`auto_page.dart`, landscape), read only:
+// The 75AUTO page for the TV (`auto_page.dart`, landscape):
 //
-//   status strip
+//   status strip (a press on the mode pill sends presence)
 //   readouts: band and mode | dial | transmit with the slot bar
 //   band column | band activity | RX frequency | DX card
+//               | Mode card     | Arm CQ       |
 //   action log, or the error line
 //
 // Without a session, the band activity column shows the session state in
@@ -11,6 +12,7 @@ import SwiftUI
 
 struct AutoPage: View {
     let store: AutoOpStore
+    let commander: AutoCommander
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
@@ -20,16 +22,22 @@ struct AutoPage: View {
                 if !store.linkUp {
                     LinkDownBanner(reason: store.linkReason)
                 }
-                StatusStrip(store: store, live: live)
+                StatusStrip(store: store, commander: commander, live: live)
                 Readouts(store: store)
                 HStack(spacing: gap) {
                     BandColumn(store: store).frame(width: 94 * Theme.k)
-                    if sessionOpen {
-                        BandActivity(store: store)
-                    } else {
-                        NoSession(store: store)
+                    VStack(spacing: gap) {
+                        if sessionOpen {
+                            BandActivity(store: store)
+                        } else {
+                            NoSession(store: store)
+                        }
+                        ModeCard(store: store, commander: commander, live: live).frame(height: 70 * Theme.k)
                     }
-                    RxList(store: store)
+                    VStack(spacing: gap) {
+                        RxList(store: store)
+                        ArmCqCard(store: store, commander: commander, live: live).frame(height: 60 * Theme.k)
+                    }
                     DxCard(store: store, live: live).frame(width: 256 * Theme.k)
                 }
                 Group {

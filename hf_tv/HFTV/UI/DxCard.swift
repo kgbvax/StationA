@@ -1,5 +1,5 @@
 // The DX card of the 75AUTO page (`dx_card.dart`, `next_action_card.dart`),
-// read only: the call, entity, QSO stage chips, the callbook picture, name
+// display only: the call, entity, QSO stage chips, the callbook picture, name
 // and distance, else the next action. A latched stop and a pending
 // proposal show at the bottom, without Approve and Reject.
 import SwiftUI

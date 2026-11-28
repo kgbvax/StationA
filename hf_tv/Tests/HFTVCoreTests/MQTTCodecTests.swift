@@ -11,12 +11,12 @@ final class MQTTCodecTests: XCTestCase {
     }
 
     func testConnectWithLogin() {
-        let p = [UInt8](MQTTCodec.connect(clientID: "id", user: "tv", password: "pw", keepAlive: 60))
+        let p = [UInt8](MQTTCodec.connect(clientID: "id", user: "hf", password: "pw", keepAlive: 60))
         XCTAssertEqual(p[0], 0x10)
         XCTAssertEqual(Int(p[1]), p.count - 2)
         // "MQTT", level 4, flags user+password+clean, keep-alive 60.
         XCTAssertEqual(Array(p[2..<12]), [0, 4, 0x4D, 0x51, 0x54, 0x54, 4, 0xC2, 0, 60])
-        XCTAssertEqual(Array(p[12...]), [0, 2, 0x69, 0x64, 0, 2, 0x74, 0x76, 0, 2, 0x70, 0x77])
+        XCTAssertEqual(Array(p[12...]), [0, 2, 0x69, 0x64, 0, 2, 0x68, 0x66, 0, 2, 0x70, 0x77])
     }
 
     func testConnectWithoutLogin() {

@@ -53,7 +53,7 @@ subscribing to each other's state, never by calling one another.
 - **UHF satellite operation** — az/el rotators (rotctld/PstRotator), the
   OscarWatch tracking feed, IC-9700 RX audio (serial CI-V telemetry supported, disabled on scmino), X-Quad
   polarization.
-- **Operator surfaces** — hf_console (tablet + web), hf_tv (Apple TV, read only), testui, the landing page
+- **Operator surfaces** — hf_console (tablet + web), hf_tv (Apple TV), testui, the landing page
   `http://scmino/`, the VHF cam restream.
 - **Zero-config Home Assistant** — a passive discovery consumer reads each
   slot's `/meta` `expose` block (and renders a liveness diagnostic for slots
@@ -109,8 +109,7 @@ routing among them is `ant-switch` (actuator) driven by `antenna-select` (policy
 | `uhf/el-rotator` | spid-ercm-rotator-bridge | GS-500 elevation via ERC-M (same process as `uhf/az-rotator`) | Serial (GS-232B) |
 
 Not slots (consumers and infrastructure): `hf_console` (Flutter operator
-console, tablet APK + web on scmino:8091), `hf_tv` (the 75AUTO page on the Apple TV,
-read only), `testui` (bus browser, :8090),
+console, tablet APK + web on scmino:8091), `hf_tv` (the 75AUTO page on the Apple TV), `testui` (bus browser, :8090),
 `stationportal` (landing page `http://scmino/`), `mqtt-broker` (station
 Mosquitto on scmino), `m5dial-hf-rotctrl` and `m5dualkey-hf-antctrl` (M5Stack
 control heads), `hf-mqtt-capture` (bus recorder on shari).

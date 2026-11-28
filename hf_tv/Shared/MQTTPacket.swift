@@ -64,6 +64,12 @@ enum MQTTCodec {
         return packet(0x82, body)
     }
 
+    /// PUBLISH at QoS 1, not retained.
+    static func publish(topic: String, payload: Data, packetID: UInt16) -> Data {
+        let body = string(topic) + [UInt8(packetID >> 8), UInt8(packetID & 0xFF)] + Array(payload)
+        return packet(0x32, body)
+    }
+
     static func puback(packetID: UInt16) -> Data {
         Data([0x40, 0x02, UInt8(packetID >> 8), UInt8(packetID & 0xFF)])
     }

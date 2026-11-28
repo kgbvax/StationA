@@ -1,12 +1,12 @@
 # CLAUDE.md: hf_tv
 
-hf_tv is the 75AUTO page of hf_console on the Apple TV: SwiftUI, tvOS 17 and later, Swift 6, no third-party packages. See `README.md` for what it shows and how to build it.
+hf_tv is the 75AUTO page of hf_console on the Apple TV, with presence, Arm CQ, and the mode: SwiftUI, tvOS 17 and later, Swift 6, no third-party packages. See `README.md` for what it shows and how to build it.
 
 ## Rules
 
-- hf_tv is read only. It never publishes, it holds no command key, and its broker user `tv` has no write right. Do not add a control or a `/cmd` publish. A change that needs one belongs in hf_console.
+- hf_tv sends only three commands: `touch` (the mode pill), `mode`, and `arm_cq`. Each is signed as hf_console signs it (`Shared/AutoCommand.swift`, contract §7.2) and goes out only on a press, never on its own. The gate (`autoOperateGate`) follows the operate gate of hf_console. The key is read from the Keychain at each press and never shown.
 - The wire contract is `docs/interfaces/auto-op-mqtt-api.md` in the 75auto repository. The reference behavior is the 75AUTO page of hf_console. When hf_console changes a display rule of the page, port the change here.
-- `Shared/` is platform-neutral (Foundation, Network, Observation). It holds no SwiftUI and no colors: text rules return a `Tone`, and `HFTV/UI/Theme.swift` maps it to the `dc` tokens of `../hf_console/lib/ui/theme.dart`.
+- `Shared/` is platform-neutral (Foundation, Network, Observation, CryptoKit). It holds no SwiftUI and no colors: text rules return a `Tone`, and `HFTV/UI/Theme.swift` maps it to the `dc` tokens of `../hf_console/lib/ui/theme.dart`.
 - Reading rules of the parser (`Shared/AutoOp.swift`), as in hf_console: a type guard per key, nil for a wrong type, a missing decode boolean is false, a wrong structure makes the document malformed, and the store keeps the last good view.
 - Freshness (`Shared/AutoOpStore.swift`): fresh after a `/beat` or a non-retained `/state` with a new `seq`; stale after 6 s while a session runs or connects, 25 s otherwise, and at once when the link is down. Never compare `ts` with the local clock.
 - Text from outside (decode text, calls, reasons) shows with `Text(verbatim:)`, never as Markdown.
