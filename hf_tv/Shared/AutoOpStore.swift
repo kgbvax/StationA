@@ -53,6 +53,8 @@ final class AutoOpStore {
     private(set) var seenStages: Set<Int> = []
     private(set) var stagesCall: String?
 
+    /// Called with each new good view, for the results of sent commands.
+    @ObservationIgnored var onView: ((AutoOpView) -> Void)?
     @ObservationIgnored private var lastSeq: Int?
     @ObservationIgnored private let clock: () -> Date
 
@@ -116,6 +118,7 @@ final class AutoOpStore {
                 lastSeq = seq
             }
             updateStages()
+            onView?(parsed)
         default:
             break
         }

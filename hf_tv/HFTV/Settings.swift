@@ -1,6 +1,7 @@
-// The broker login of hf_tv: host, port and user in the user defaults,
-// the password in the Keychain. The settings screen opens with Play/Pause
-// at any time, and by itself while no login is stored.
+// The settings of hf_tv: the broker host, port and user in the user
+// defaults, the broker password and the 75auto command key in the
+// Keychain. The settings screen opens with Play/Pause at any time, and by
+// itself while no login is stored.
 import Security
 import SwiftUI
 
@@ -34,6 +35,29 @@ enum LoginStore {
         return String(data: data, encoding: .utf8)
     }
 
+    // --- The 75auto command key (32 bytes), never shown ---------------------------
+
+    private static let keyService = "hf_tv.auto-op-key"
+
+    static func readKey() -> Data? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keyService,
+                                kSecReturnData as String: true]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+              data.count == autoOpKeyBytes else { return nil }
+        return data
+    }
+
+    static func saveKey(_ key: Data?) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keyService]
+        SecItemDelete(q as CFDictionary)
+        guard let key else { return }
+        var add = q
+        add[kSecAttrAccount as String] = "auto-op"
+        add[kSecValueData as String] = key
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
     /// A client id that stays the same on this Apple TV.
     static var clientID: String {
         if let id = d.string(forKey: "clientID") { return id }
@@ -43,43 +67,74 @@ enum LoginStore {
     }
 }
 
+/// What the settings screen saves: the login, and the key change.
+struct SettingsResult {
+    var login: MQTTLogin
+    /// Nil keeps the stored key. `.some(nil)` removes it.
+    var key: Data??
+}
+
 struct SettingsView: View {
     @State var host: String
     @State var port: String
     @State var user: String
     @State var password: String
-    let onSave: (MQTTLogin) -> Void
+    @State var keyText = ""
+    @State var removeKey = false
+    @State var keyError = ""
+    let keyStored: Bool
+    let onSave: (SettingsResult) -> Void
     let onCancel: () -> Void
 
-    init(login: MQTTLogin?, onSave: @escaping (MQTTLogin) -> Void, onCancel: @escaping () -> Void) {
+    init(login: MQTTLogin?, keyStored: Bool, onSave: @escaping (SettingsResult) -> Void, onCancel: @escaping () -> Void) {
         _host = State(initialValue: login?.host ?? "scmino")
         _port = State(initialValue: String(login?.port ?? 1883))
-        _user = State(initialValue: login?.user ?? "tv")
+        _user = State(initialValue: login?.user ?? "hf")
         _password = State(initialValue: login?.password ?? "")
+        self.keyStored = keyStored
         self.onSave = onSave
         self.onCancel = onCancel
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: 26) {
             Text("Station broker").font(.title2)
-            Text("hf_tv only reads the auto-op slot of 75auto. Use the read-only broker user tv.")
-                .foregroundStyle(.secondary)
             TextField("Host", text: $host).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Port", text: $port).keyboardType(.numberPad)
             TextField("User", text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
             SecureField("Password", text: $password)
+            Text("75auto command key").font(.title2).padding(.top, 20)
+            Text(keyStored && !removeKey
+                 ? "A key is stored. Enter a new key to replace it, or leave the field empty to keep it."
+                 : "No key: presence, Arm CQ and the mode buttons stay off. Enter the 64 hex digits of remote.key_file on bwpc.")
+                .foregroundStyle(.secondary)
+            SecureField("Command key (64 hex digits)", text: $keyText)
+            if !keyError.isEmpty { Text(keyError).foregroundStyle(.red) }
             HStack(spacing: 40) {
-                Button("Save") {
-                    onSave(MQTTLogin(host: host.trimmingCharacters(in: .whitespaces),
-                                     port: UInt16(port) ?? 1883,
-                                     user: user.trimmingCharacters(in: .whitespaces),
-                                     password: password))
-                }
+                Button("Save", action: save)
+                if keyStored && !removeKey { Button("Remove key") { removeKey = true; keyText = "" } }
                 Button("Cancel", role: .cancel, action: onCancel)
             }
         }
         .padding(80)
-        .frame(maxWidth: 1100)
+        .frame(maxWidth: 1200)
+    }
+
+    private func save() {
+        var key: Data??
+        if !keyText.isEmpty {
+            guard let k = parseAutoOpKey(keyText) else {
+                keyError = "The key must be exactly 64 hex digits."
+                return
+            }
+            key = .some(k)
+        } else if removeKey {
+            key = .some(nil)
+        }
+        onSave(SettingsResult(login: MQTTLogin(host: host.trimmingCharacters(in: .whitespaces),
+                                               port: UInt16(port) ?? 1883,
+                                               user: user.trimmingCharacters(in: .whitespaces),
+                                               password: password),
+                              key: key))
     }
 }

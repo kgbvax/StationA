@@ -49,15 +49,6 @@ topic read muehle/hf/rotator/state
 topic read muehle/hf/rotator/status
 topic write muehle/hf/rotator/cmd
 
-# tv: hf_tv, the 75AUTO page on the Apple TV in the shack (hf_tv/). Read
-# only: it shows the auto-op slot of 75auto and never sends a command, so it
-# holds no command key and has no write right.
-user tv
-topic read muehle/hf/auto-op/state
-topic read muehle/hf/auto-op/meta
-topic read muehle/hf/auto-op/status
-topic read muehle/hf/auto-op/beat
-
 # auto-op: 75auto on bwpc, the automatic digimode operator (separate repo,
 # github.com/kgbvax/75auto). It writes the planes of its logic slot and reads
 # only its own cmd topic. Each command carries an HMAC-SHA256 signature, because

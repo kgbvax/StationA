@@ -1,6 +1,6 @@
-// hf_tv: the 75AUTO page of hf_console on the Apple TV, read only. It
-// subscribes to the auto-op slot of 75auto (`muehle/hf/auto-op`) on the
-// station broker and never publishes.
+// hf_tv: the 75AUTO page of hf_console on the Apple TV. It subscribes to
+// the auto-op slot of 75auto (`muehle/hf/auto-op`) on the station broker,
+// and sends signed presence, Arm CQ, and mode commands on its /cmd topic.
 import SwiftUI
 import UIKit
 
@@ -19,14 +19,19 @@ struct HFTVApp: App {
 @Observable
 final class AppModel {
     let store = AutoOpStore()
+    let commander: AutoCommander
     private(set) var login = LoginStore.load()
     var showSettings: Bool
-    @ObservationIgnored private var client: MQTTClient?
+    @ObservationIgnored private let client: MQTTClient
 
     init() {
+        #if DEBUG
+        // Simulator test hook only: SIMCTL_CHILD_HFTV_TEST_KEY=<64 hex> stores a key.
+        if let t = ProcessInfo.processInfo.environment["HFTV_TEST_KEY"], let k = parseAutoOpKey(t) { LoginStore.saveKey(k) }
+        #endif
         showSettings = LoginStore.load() == nil
         let store = self.store
-        client = MQTTClient(clientID: LoginStore.clientID, topics: AutoOpStore.topics) { event in
+        let client = MQTTClient(clientID: LoginStore.clientID, topics: AutoOpStore.topics) { event in
             // The main queue keeps the order of the messages.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -38,14 +43,21 @@ final class AppModel {
                 }
             }
         }
-        client?.use(login)
+        self.client = client
+        let commander = AutoCommander(readKey: LoginStore.readKey,
+                                      publish: { topic, payload in client.publish(topic: topic, payload: payload) })
+        self.commander = commander
+        store.onView = { [weak commander] view in commander?.take(view) }
+        client.use(login)
     }
 
-    func save(_ l: MQTTLogin) {
-        LoginStore.save(l)
-        login = l
+    func save(_ r: SettingsResult) {
+        LoginStore.save(r.login)
+        if let key = r.key { LoginStore.saveKey(key) }
+        commander.refreshKey()
+        login = r.login
         showSettings = false
-        client?.use(l)
+        client.use(r.login)
     }
 }
 
@@ -54,13 +66,12 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var model = model
-        AutoPage(store: model.store)
-            .ignoresSafeArea(edges: [])
+        AutoPage(store: model.store, commander: model.commander)
             .onPlayPauseCommand { model.showSettings = true }
             .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             .fullScreenCover(isPresented: $model.showSettings) {
-                SettingsView(login: model.login, onSave: model.save) {
+                SettingsView(login: model.login, keyStored: model.commander.keyStored, onSave: model.save) {
                     if model.login != nil { model.showSettings = false }
                 }
             }

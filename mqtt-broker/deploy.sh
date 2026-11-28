@@ -27,7 +27,6 @@
 #   BRIDGE_MQTT_PASSWORD  password for the `bridge` account   and the passwd file
 #   CONSOLE_MQTT_PASSWORD password for the `console` account does not exist yet)
 #   DIAL_MQTT_PASSWORD    password for the `dial` account
-#   TV_MQTT_PASSWORD      password for the read-only `tv` account (hf_tv)
 #
 # Secrets handling follows the repo convention: the password db (/etc/mosquitto/passwd)
 # and the bridge remote_password (in /etc/mosquitto/mosquitto.conf) are SEEDED ONCE
@@ -51,7 +50,6 @@ HF_MQTT_PASSWORD="${HF_MQTT_PASSWORD:-}"
 BRIDGE_MQTT_PASSWORD="${BRIDGE_MQTT_PASSWORD:-}"
 CONSOLE_MQTT_PASSWORD="${CONSOLE_MQTT_PASSWORD:-}"
 DIAL_MQTT_PASSWORD="${DIAL_MQTT_PASSWORD:-}"
-TV_MQTT_PASSWORD="${TV_MQTT_PASSWORD:-}"
 
 if [[ "$SSH_HOST" == *"@"* ]]; then
   SSH_TARGET="$SSH_HOST"
@@ -83,7 +81,7 @@ echo ">> Installing mosquitto on ${SSH_TARGET}..."
 scp "$SEED_CONF" "${SSH_TARGET}:/tmp/mosquitto.conf.seed"
 scp "$SEED_ACL" "${SSH_TARGET}:/tmp/acl.conf.seed"
 
-ssh "$SSH_TARGET" "CONF_FILE='${CONF_FILE}' ACL_FILE='${ACL_FILE}' PASSWD_FILE='${PASSWD_FILE}' CONFIG_DIR='${CONFIG_DIR}' HF_MQTT_PASSWORD='${HF_MQTT_PASSWORD}' BRIDGE_MQTT_PASSWORD='${BRIDGE_MQTT_PASSWORD}' CONSOLE_MQTT_PASSWORD='${CONSOLE_MQTT_PASSWORD}' DIAL_MQTT_PASSWORD='${DIAL_MQTT_PASSWORD}' TV_MQTT_PASSWORD='${TV_MQTT_PASSWORD}' HA_BROKER='${HA_BROKER}' HA_REMOTE_USER='${HA_REMOTE_USER}' bash -s" <<'REMOTE'
+ssh "$SSH_TARGET" "CONF_FILE='${CONF_FILE}' ACL_FILE='${ACL_FILE}' PASSWD_FILE='${PASSWD_FILE}' CONFIG_DIR='${CONFIG_DIR}' HF_MQTT_PASSWORD='${HF_MQTT_PASSWORD}' BRIDGE_MQTT_PASSWORD='${BRIDGE_MQTT_PASSWORD}' CONSOLE_MQTT_PASSWORD='${CONSOLE_MQTT_PASSWORD}' DIAL_MQTT_PASSWORD='${DIAL_MQTT_PASSWORD}' HA_BROKER='${HA_BROKER}' HA_REMOTE_USER='${HA_REMOTE_USER}' bash -s" <<'REMOTE'
 set -euo pipefail
 SEED_CONF="/tmp/mosquitto.conf.seed"
 SEED_ACL="/tmp/acl.conf.seed"
@@ -137,7 +135,6 @@ if [ -e "$PASSWD_FILE" ]; then
   echo "      sudo mosquitto_passwd $PASSWD_FILE bridge"
   echo "      sudo mosquitto_passwd $PASSWD_FILE console"
   echo "      sudo mosquitto_passwd $PASSWD_FILE dial"
-  echo "      sudo mosquitto_passwd $PASSWD_FILE tv"
 else
   # Helper: add a user with a given password non-interactively (only if the
   # password was supplied via env; otherwise skip that user with a note).
@@ -162,7 +159,6 @@ else
   add_user bridge "$BRIDGE_MQTT_PASSWORD"
   add_user console "$CONSOLE_MQTT_PASSWORD"
   add_user dial "$DIAL_MQTT_PASSWORD"
-  add_user tv "$TV_MQTT_PASSWORD"
   sudo chmod 0600 "$PASSWD_FILE"
   sudo chown mosquitto:mosquitto "$PASSWD_FILE"
   echo "   password db at $PASSWD_FILE (0600, owner mosquitto)."

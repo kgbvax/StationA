@@ -1,6 +1,6 @@
 # hf_tv
 
-hf_tv shows the 75AUTO page of hf_console on the Apple TV in the shack. It is a SwiftUI app for tvOS 17 and later. It is read only. It subscribes to the auto-op slot of 75auto (`muehle/hf/auto-op`) on the station broker and never publishes. So it holds no command key and cannot send a command to the station.
+hf_tv shows the 75AUTO page of hf_console on the Apple TV in the shack. It is a SwiftUI app for tvOS 17 and later. It subscribes to the auto-op slot of 75auto (`muehle/hf/auto-op`) on the station broker. It also sends three signed commands on the `/cmd` topic of the slot, as the 75AUTO page does: presence, Arm CQ, and the mode.
 
 The wire contract is `docs/interfaces/auto-op-mqtt-api.md` in the 75auto repository. The reference implementation is the 75AUTO page of hf_console (`../hf_console/lib/ui/auto/` and `../hf_console/lib/store/auto_op.dart`).
 
@@ -14,17 +14,30 @@ The layout follows the landscape 75AUTO page of hf_console, at twice its size fo
 - The band activity, the RX frequency list, and the DX card with the QSO stage chips, the callbook picture, name, and distance.
 - The action log, or the error line with the input faults.
 
-The controls of hf_console are left out: Target, Mode, Arm CQ, Stop TX, Approve, Reject, and Start. Without a session, the band activity column shows the session state.
+## Controls
 
-## Broker account
+Move the focus with the Siri Remote and press the touch surface to select:
 
-Use the read-only broker user `tv` (`../mqtt-broker/acl.conf.example`). It can read the four auto-op planes and write nothing. If the user is not on the scmino broker yet, add it there as the broker README describes.
+- The mode pill in the status strip sends presence (`touch`). In auto mode this restarts the presence time.
+- The Mode card sends `mode` with `observe`, `confirm`, or `auto`. A press on the active mode sends nothing.
+- Arm CQ sends `arm_cq`. The rules may then call CQ for 30 minutes. It is on only in auto mode, and it shows the time left.
 
-Press Play/Pause on the Siri Remote to open the settings: host (default `scmino`), port (default 1883), user, and password. The settings open by themselves while no login is stored. The password is in the Keychain of the Apple TV.
+A control is off while 75auto cannot take the command. The Mode card shows the reason: LINK DOWN, 75auto offline, DATA STALE, commands off at bwpc, stop only (replay or `commands = "stop"`), or no key. After a press it shows SENT, ACCEPTED, REFUSED with the reason, or NO ANSWER after 5 s without a result.
+
+The controls of hf_console that hf_tv leaves out are Target, Stop TX, Approve, Reject, the band request, and Start. Without a session, the band activity column shows the session state.
+
+## Settings
+
+Press Play/Pause on the Siri Remote to open the settings. The settings open by themselves while no login is stored.
+
+- Broker host (default `scmino`), port (default 1883), user (default `hf`), and password.
+- The 75auto command key: the 64 hex digits of the file of `remote.key_file` on bwpc. Without a key, the controls stay off. The screen never shows a stored key. Leave the field empty to keep it, or use Remove key.
+
+The broker password and the key are in the Keychain of the Apple TV.
 
 ## Build and install
 
-The core (MQTT client, parser, store, and text rules) is in `Shared/`. It is also a Swift package, so its tests run on the Mac:
+The core (MQTT client, parser, store, command signing, and text rules) is in `Shared/`. It is also a Swift package, so its tests run on the Mac:
 
 ```bash
 swift test
@@ -56,7 +69,13 @@ mosquitto -p 18830
 tool/fake_auto_op.sh 127.0.0.1 18830
 ```
 
-Set the hf_tv login to host 127.0.0.1, port 18830, and an empty user. The Simulator reaches the Mac at 127.0.0.1. Stop the script to see DATA STALE after 6 s.
+Set the hf_tv login to host 127.0.0.1, port 18830, and an empty user. The Simulator reaches the Mac at 127.0.0.1. Stop the script to see DATA STALE after 6 s. A Debug build stores a test key at launch from `SIMCTL_CHILD_HFTV_TEST_KEY=<64 hex>`. The script does not answer commands, so a press shows NO ANSWER after 5 s.
+
+To send real commands through the client to the local broker:
+
+```bash
+HFTV_BROKER_PORT=18830 swift test --filter BrokerIntegrationTests
+```
 
 ## License
 

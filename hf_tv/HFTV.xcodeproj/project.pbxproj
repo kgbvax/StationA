@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		184AC766A8AF2E66E59ABE09 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 106EBD85EFBAF48C0A65B2BA /* Controls.swift */; };
 		1EDD7973AD2928DEDD9EEA01 /* IBMPlexSans-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8EEA54CB62D12BAA05E0EE25 /* IBMPlexSans-Medium.ttf */; };
 		1F7486D38C53D223FCC6E5C1 /* DecodeList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E3B63F616370D5D3EBEA8A /* DecodeList.swift */; };
 		25CB2643EA9B7795C3537FD3 /* MQTTClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E7A3B8DC0C647DCB121D926 /* MQTTClient.swift */; };
@@ -15,6 +16,7 @@
 		511428647DFF852DFA75B4B5 /* SairaCondensed-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = FA175D32DE5384E2797BB23F /* SairaCondensed-Medium.ttf */; };
 		587F0D038EA5937CCCDD0E3E /* AutoOp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7ADBBCF05B1B8A97A13B096 /* AutoOp.swift */; };
 		6271E81DF0159EE1C6168E02 /* OFL-SairaCondensed.txt in Resources */ = {isa = PBXBuildFile; fileRef = BF86BDE4A5BCA9BBA91550DE /* OFL-SairaCondensed.txt */; };
+		633448980144BD71CD7B3311 /* AutoCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF6334F190A881F2222FCC75 /* AutoCommand.swift */; };
 		64384A8D3DBBA87AAD604799 /* IBMPlexMono-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 75DA1DDD48E94197B24C3CDC /* IBMPlexMono-SemiBold.ttf */; };
 		670BD259EA9435FF5B4266F4 /* IBMPlexSans-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6866995C63828E71A5BCA179 /* IBMPlexSans-SemiBold.ttf */; };
 		67C387C97C75B9DBF4D8B205 /* SairaCondensed-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B7BAD2BA08A60219F872227F /* SairaCondensed-SemiBold.ttf */; };
@@ -41,6 +43,7 @@
 
 /* Begin PBXFileReference section */
 		0C8907F22DA66D49AE0D6D65 /* DxCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DxCard.swift; sourceTree = "<group>"; };
+		106EBD85EFBAF48C0A65B2BA /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		16ABAB27536FCBFE2AA8027D /* Readouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Readouts.swift; sourceTree = "<group>"; };
 		1E7A3B8DC0C647DCB121D926 /* MQTTClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MQTTClient.swift; sourceTree = "<group>"; };
 		3820FF663B941862D7A251B2 /* AutoCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoCard.swift; sourceTree = "<group>"; };
@@ -72,6 +75,7 @@
 		F6C05DFB0EEE7710D1B16BC5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		F7ADBBCF05B1B8A97A13B096 /* AutoOp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoOp.swift; sourceTree = "<group>"; };
 		FA175D32DE5384E2797BB23F /* SairaCondensed-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SairaCondensed-Medium.ttf"; sourceTree = "<group>"; };
+		FF6334F190A881F2222FCC75 /* AutoCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoCommand.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -82,6 +86,7 @@
 				3820FF663B941862D7A251B2 /* AutoCard.swift */,
 				4F9D33D7C35709EB28AF405C /* AutoPage.swift */,
 				3BA51A8D199CDBA3572106C5 /* BandColumn.swift */,
+				106EBD85EFBAF48C0A65B2BA /* Controls.swift */,
 				56E3B63F616370D5D3EBEA8A /* DecodeList.swift */,
 				0C8907F22DA66D49AE0D6D65 /* DxCard.swift */,
 				16ABAB27536FCBFE2AA8027D /* Readouts.swift */,
@@ -102,6 +107,7 @@
 		4AC4200638CE4C77152F6CBA /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				FF6334F190A881F2222FCC75 /* AutoCommand.swift */,
 				F7ADBBCF05B1B8A97A13B096 /* AutoOp.swift */,
 				9FE4CCE243B9036FABB81790 /* AutoOpStore.swift */,
 				CA01CDC5C576AAB481E45DEA /* AutoText.swift */,
@@ -238,11 +244,13 @@
 			files = (
 				C9F5330259E0862698FD1CEA /* ActionLogStrip.swift in Sources */,
 				71B29D8D02826BCB98BA373A /* AutoCard.swift in Sources */,
+				633448980144BD71CD7B3311 /* AutoCommand.swift in Sources */,
 				587F0D038EA5937CCCDD0E3E /* AutoOp.swift in Sources */,
 				9C4B976DEB2FAA44229BCB3C /* AutoOpStore.swift in Sources */,
 				4C93F1B5101C5385B3EB4FCF /* AutoPage.swift in Sources */,
 				73B87C983A78AF67173913E6 /* AutoText.swift in Sources */,
 				C7F1DB8E7DB932C9EBB353D9 /* BandColumn.swift in Sources */,
+				184AC766A8AF2E66E59ABE09 /* Controls.swift in Sources */,
 				1F7486D38C53D223FCC6E5C1 /* DecodeList.swift in Sources */,
 				DE9DF8CA17D8BFC98E5BC727 /* DxCard.swift in Sources */,
 				B0D9A821ED7A6BC4FFBF2FA3 /* HFTVApp.swift in Sources */,

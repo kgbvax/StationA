@@ -1,13 +1,15 @@
 // The status strip of the 75AUTO page (`auto_top_bar.dart`): session,
-// REPLAY, mode with the presence countdown, and the age of the data. The
-// mode pill only shows: hf_tv sends no presence touch.
+// REPLAY, mode with the presence countdown, and the age of the data. A
+// press on the mode pill sends presence (`touch`) while the gate is open.
 import SwiftUI
 
 struct StatusStrip: View {
     let store: AutoOpStore
+    let commander: AutoCommander
     let live: AutoLive
 
     var body: some View {
+        let gate = autoOperateGate(store, live, keyStored: commander.keyStored)
         HStack(spacing: 6 * Theme.k) {
             Text(verbatim: "75AUTO")
                 .font(Theme.display(15, .bold))
@@ -18,7 +20,13 @@ struct StatusStrip: View {
             if store.view?.session?.source == "replay" {
                 PillView(pill: Pill(text: "REPLAY", tone: .amber, filled: true))
             }
-            PillView(pill: modePill(store.view, live))
+            Button {
+                commander.send(.presence)
+            } label: {
+                PillView(pill: modePill(store.view, live))
+            }
+            .buttonStyle(PresenceButtonStyle(problem: commander.problemControl(gate: gate, now: Date()) == .presence))
+            .disabled(gate != nil)
             Spacer(minLength: 0)
             Text(verbatim: "UTC " + utcHms(Date()))
                 .font(Theme.mono(13, .semibold))
@@ -49,5 +57,32 @@ struct PillView: View {
         .frame(height: 36 * Theme.k)
         .background(RoundedRectangle(cornerRadius: 4 * Theme.k).fill(pill.filled ? c : Theme.pane))
         .overlay(RoundedRectangle(cornerRadius: 4 * Theme.k).strokeBorder(blend(c, 0.7), lineWidth: 1))
+    }
+}
+
+/// The mode pill as the presence button: a white ring while focused.
+struct PresenceButtonStyle: ButtonStyle {
+    var problem = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        PresenceBody(configuration: configuration, problem: problem)
+    }
+
+    private struct PresenceBody: View {
+        let configuration: Configuration
+        let problem: Bool
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            configuration.label
+                .overlay {
+                    if focused || problem {
+                        RoundedRectangle(cornerRadius: 4 * Theme.k)
+                            .strokeBorder(focused ? Theme.txt : Theme.amber, lineWidth: (focused ? 2 : 1.4) * Theme.k)
+                    }
+                }
+                .scaleEffect(focused ? 1.04 : configuration.isPressed ? 0.97 : 1)
+                .animation(.easeOut(duration: 0.12), value: focused)
+        }
     }
 }

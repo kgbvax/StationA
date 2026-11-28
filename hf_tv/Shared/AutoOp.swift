@@ -1,7 +1,7 @@
 // The automatic digimode operator, the logic slot `muehle/hf/auto-op` of
 // 75auto on bwpc. Contract: `docs/interfaces/auto-op-mqtt-api.md` in the
 // 75auto repository. This is a port of `hf_console/lib/store/auto_op.dart`
-// without the command code: hf_tv is read only.
+// with the remote result; the signing is in AutoCommand.swift.
 //
 // Reading rules (the same as in hf_console):
 // - Each key is read with a type guard. A missing value or a value of the
@@ -272,9 +272,38 @@ struct AutoOpRig: Equatable {
     }
 }
 
-/// The whole `/state` document of the slot. `start` and `remote` are only
-/// checked for their structure: they serve the controls, which hf_tv
-/// leaves out.
+/// `remote.last_cmd`: the result of the latest command.
+struct AutoOpCmdResult: Equatable {
+    var cmdId, action: String?
+    /// `accepted` or `refused`.
+    var result, reason: String?
+    var atMs: Int?
+
+    init(cmdId: String? = nil, action: String? = nil, result: String? = nil, reason: String? = nil, atMs: Int? = nil) {
+        self.cmdId = cmdId; self.action = action; self.result = result; self.reason = reason; self.atMs = atMs
+    }
+
+    init(_ m: JSONObject) {
+        self.init(cmdId: jStr(m["cmd_id"]), action: jStr(m["action"]), result: jStr(m["result"]),
+                  reason: jStr(m["reason"]), atMs: jInt(m["at_ms"]))
+    }
+}
+
+/// `remote`: the state of the remote command path.
+struct AutoOpRemote: Equatable {
+    /// `none`, `stop`, or `operate`.
+    var commands: String?
+    var lastCmd: AutoOpCmdResult?
+
+    init(commands: String? = nil, lastCmd: AutoOpCmdResult? = nil) { self.commands = commands; self.lastCmd = lastCmd }
+
+    init(_ m: JSONObject) throws {
+        self.init(commands: jStr(m["commands"]), lastCmd: try jObj(m["last_cmd"]).map(AutoOpCmdResult.init))
+    }
+}
+
+/// The whole `/state` document of the slot. `start` is only checked for its
+/// structure: it serves the start panel, which hf_tv leaves out.
 struct AutoOpView: Equatable {
     /// RFC 3339 UTC time of the publish on bwpc. Show it, never compare it
     /// with the local clock.
@@ -297,6 +326,7 @@ struct AutoOpView: Equatable {
     var health: [AutoOpHealth]?
     var rig: AutoOpRig?
     var clockFailing: Bool?
+    var remote: AutoOpRemote?
     var error: String?
 
     init() {}
@@ -334,7 +364,7 @@ struct AutoOpView: Equatable {
             v.health = try jList(s["health"], AutoOpHealth.init)
             v.rig = try jObj(s["rig"]).map(AutoOpRig.init)
             v.clockFailing = jBool(s["clock_failing"])
-            if let remote = try jObj(s["remote"]) { _ = try jObj(remote["last_cmd"]) }
+            v.remote = try jObj(s["remote"]).map(AutoOpRemote.init)
             v.error = jStr(s["error"])
             return v
         } catch {
@@ -359,8 +389,13 @@ struct AutoOpBeat: Equatable {
     }
 }
 
+/// The values of `capabilities.commands` in `/meta`.
+let autoOpCommandLevels: Set<String> = ["none", "stop", "operate"]
+
 struct AutoOpMeta: Equatable {
     var host, location: String?
+    /// `none`, `stop`, or `operate`. Nil when missing or another value.
+    var commands: String?
     /// The bands of the band table, in dial order. Nil when missing.
     var bands: [String]?
 
@@ -368,6 +403,7 @@ struct AutoOpMeta: Equatable {
         let c = m["capabilities"] as? JSONObject ?? [:]
         host = jStr(m["host"])
         location = jStr(m["location"])
+        if let c = jStr(c["commands"]), autoOpCommandLevels.contains(c) { commands = c }
         if let a = c["bands"] as? [Any], a.allSatisfy({ $0 is String }) {
             bands = a.compactMap { $0 as? String }
         }

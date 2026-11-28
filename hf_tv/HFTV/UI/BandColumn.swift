@@ -1,4 +1,4 @@
-// The band column of the 75AUTO page (`band_selector.dart`), read only:
+// The band column of the 75AUTO page (`band_selector.dart`). It only shows:
 // the current band, a band change in progress, a better band (more than
 // 10 % more points), and the fixed HF bands outside the band table.
 import SwiftUI

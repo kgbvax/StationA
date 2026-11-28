@@ -85,7 +85,6 @@ Shack broker (`acl.conf.example`):
 | `bridge` | `muehle/+/+/state`, `/meta`, `/status`, `homeassistant/+/+/+/config` | `homeassistant/status`, `muehle/+/+/cmd`, `local/bridge-to-ha` |
 | `console`| `muehle/+/+/state`, `/meta`, `/status`                | `muehle/+/+/cmd` (narrow)                            |
 | `dial`   | `muehle/hf/rotator/state`, `/status`                  | `muehle/hf/rotator/cmd` (one slot only)              |
-| `tv`     | `muehle/hf/auto-op/state`, `/meta`, `/status`, `/beat` | nothing (read only)                                  |
 
 - **`hf`** is the shared account all station Go services (via `127.0.0.1`) and
   the **Shelly smart plugs** connect as. The Shelly plugs publish on their own
@@ -106,9 +105,6 @@ Shack broker (`acl.conf.example`):
   The broker deploy is seed-once, so on an already-deployed broker add this
   account by hand on scmino (`acl.conf` + `mosquitto_passwd`, then restart
   mosquitto).
-- **`tv`** is `hf_tv`, the 75AUTO page on the Apple TV (`../hf_tv/`). It reads
-  the auto-op slot of 75auto and writes nothing. Add it by hand on an
-  already-deployed broker, as for `dial`.
 
 HA broker (`.50`, configured in the HA Mosquitto add-on — **outside this
 repo**): a `stationa-bridge` account with read `homeassistant/status` +
@@ -119,14 +115,14 @@ repo**): a `stationa-bridge` account with read `homeassistant/status` +
 
 ```bash
 # From this directory — seeds config, ACL, and password db once on scmino.
-HF_MQTT_PASSWORD=... BRIDGE_MQTT_PASSWORD=... CONSOLE_MQTT_PASSWORD=... DIAL_MQTT_PASSWORD=... TV_MQTT_PASSWORD=... ./deploy.sh
+HF_MQTT_PASSWORD=... BRIDGE_MQTT_PASSWORD=... CONSOLE_MQTT_PASSWORD=... DIAL_MQTT_PASSWORD=... ./deploy.sh
 ```
 
 `deploy.sh` is seed-once (see `../docs/conventions/config-and-secrets.md`):
 - installs `mosquitto`/`mosquitto-clients` via apt if missing;
 - seeds `/etc/mosquitto/mosquitto.conf` (0600) and `acl.conf` only if absent;
 - seeds the password db `/etc/mosquitto/passwd` (0600) with
-  `hf`/`bridge`/`console`/`dial`/`tv` from the `*_MQTT_PASSWORD` env vars, only if
+  `hf`/`bridge`/`console`/`dial` from the `*_MQTT_PASSWORD` env vars, only if
   absent;
 - enables + restarts the `mosquitto` systemd unit.
 
@@ -142,10 +138,6 @@ settings (it would no-op):
 3. To add the `dial` account to a broker deployed before it existed: append
    the `dial` user block from `acl.conf.example` to `/etc/mosquitto/acl.conf`,
    `sudo mosquitto_passwd /etc/mosquitto/passwd dial`, then
-   `sudo systemctl restart mosquitto`.
-4. To add the `tv` account (hf_tv): append the `tv` user block from
-   `acl.conf.example` to `/etc/mosquitto/acl.conf`,
-   `sudo mosquitto_passwd /etc/mosquitto/passwd tv`, then
    `sudo systemctl restart mosquitto`.
 
 ### HA-side setup (outside the repo)
