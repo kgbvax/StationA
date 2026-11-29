@@ -295,7 +295,9 @@ func isBetterBand(_ value: Int?, _ current: Int?) -> Bool {
     return value * 10 > current * 11
 }
 
-enum BandRowState: Equatable { case current, pending, better, off, normal }
+/// `empty`: a band of the table without a value (a dash). It shows dimmed,
+/// as a band outside the table, but it stays selectable.
+enum BandRowState: Equatable { case current, pending, better, empty, off, normal }
 
 struct BandRow: Equatable {
     var band: String
@@ -335,6 +337,7 @@ func bandRows(_ view: AutoOpView?, metaBands: [String]?, requested: String? = ni
         else if band == requested { state = .pending }
         else if inTable && isBetterBand(b.value, currentValue) { state = .better }
         else if !inTable { state = .off }
+        else if b.value == nil { state = .empty }
         else { state = .normal }
         return BandRow(band: band, inTable: inTable, value: inTable ? b.value : nil, state: state)
     }

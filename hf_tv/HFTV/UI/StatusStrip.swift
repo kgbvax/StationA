@@ -24,7 +24,9 @@ struct StatusStrip: View {
             Button {
                 commander.send(.presence)
             } label: {
-                PillView(pill: modePill(store.view, live))
+                // A fixed width, so the pill does not move with its text
+                // (the countdown digits of the font are not all one width).
+                PillView(pill: modePill(store.view, live), width: 160 * Theme.k)
             }
             .buttonStyle(PresenceButtonStyle(problem: commander.problemControl(gate: gate, now: Date()) == .presence))
             .disabled(gate != nil)

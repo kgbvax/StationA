@@ -62,6 +62,8 @@ final class AutoTextTests: XCTestCase {
         XCTAssertEqual(state["40m"], .pending)
         XCTAssertEqual(state["17m"], .better)
         XCTAssertEqual(state["80m"], .off)
+        let empty = view(#"{"station":{"band":"10m"},"bands":[{"band":"160m","value":null},{"band":"10m","value":719}]}"#)
+        XCTAssertEqual(bandRows(empty, metaBands: nil).first { $0.band == "160m" }?.state, .empty)
         XCTAssertEqual(rows.first { $0.band == "17m" }?.label, "17")
         let asked = bandRows(v, metaBands: nil, requested: "17m")
         XCTAssertEqual(asked.first { $0.band == "17m" }?.state, .pending)
