@@ -102,6 +102,14 @@ To send real commands through the client to the local broker:
 HFTV_BROKER_PORT=18830 swift test --filter BrokerIntegrationTests
 ```
 
+## Icon
+
+The app icon and the top shelf images are the 75auto icon (`assets/icon/icon-1024.png` in the 75auto repository), in the layered 16:10 form that tvOS wants. To build them again after the 75auto icon changes (needs Pillow):
+
+```bash
+python3 tool/make_icon.py ~/dev/75auto/assets/icon/icon-1024.png HFTV/Assets.xcassets
+```
+
 ## License
 
 AGPL-3.0, as the rest of the repository. The fonts in `HFTV/Fonts` are IBM Plex and Saira Condensed under the SIL Open Font License (`OFL-*.txt`), the same files as in hf_console.
