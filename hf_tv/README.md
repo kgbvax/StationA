@@ -104,7 +104,7 @@ HFTV_BROKER_PORT=18830 swift test --filter BrokerIntegrationTests
 
 ## Icon
 
-The app icon and the top shelf images are the 75auto icon (`assets/icon/icon-1024.png` in the 75auto repository), in the layered 16:10 form that tvOS wants. To build them again after the 75auto icon changes (needs Pillow):
+The app icon is the 75auto icon (`assets/icon/icon-1024.png` in the 75auto repository), in the layered 16:10 form that tvOS wants. The top shelf images are a banner with a polar plot of the own station, the beam cone, DX paths, and the 75auto lettering. To build them again after the 75auto icon changes (needs Pillow):
 
 ```bash
 python3 tool/make_icon.py ~/dev/75auto/assets/icon/icon-1024.png HFTV/Assets.xcassets
