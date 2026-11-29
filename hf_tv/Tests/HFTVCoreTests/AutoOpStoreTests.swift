@@ -95,4 +95,18 @@ final class AutoOpStoreTests: XCTestCase {
         store.apply(topic: "\(autoOpSlot)/status", payload: Data("online".utf8), retained: true)
         XCTAssertEqual(store.inputFaultsNow, ["WSJT-X not reporting", "CLOCK failing"])
     }
+
+    func testRotatorAndAntennaState() {
+        let s = AutoOpStore()
+        XCTAssertTrue(AutoOpStore.topics.contains("muehle/hf/rotator/state"))
+        XCTAssertTrue(AutoOpStore.topics.contains("muehle/hf/ant-ctrl/state"))
+        s.apply(topic: "muehle/hf/rotator/state", payload: Data(#"{"az":123.5,"moving":false}"#.utf8), retained: true)
+        s.apply(topic: "muehle/hf/rotator/status", payload: Data("online".utf8), retained: true)
+        s.apply(topic: "muehle/hf/ant-ctrl/state", payload: Data(#"{"direction":"reverse"}"#.utf8), retained: true)
+        XCTAssertEqual(s.rotatorAz, 123.5)
+        XCTAssertEqual(s.rotatorStatus, "online")
+        XCTAssertEqual(s.antDirection, "reverse")
+        s.apply(topic: "muehle/hf/rotator/state", payload: Data(), retained: true)
+        XCTAssertNil(s.rotatorAz)
+    }
 }

@@ -149,4 +149,35 @@ final class StageChipTests: XCTestCase {
         XCTAssertEqual(states(nil, nil), Array(repeating: .dark, count: 5))
         XCTAssertEqual(states("XYZ", "me"), Array(repeating: .dark, count: 5))
     }
+
+    func testBeamCones() {
+        XCTAssertEqual(beamCones(az: 90, direction: "forward", band: "20m", rotatorOnline: true),
+                       [BeamCone(center: 90, half: 30, reverse: false)])
+        XCTAssertEqual(beamCones(az: 270, direction: "reverse", band: "6m", rotatorOnline: true),
+                       [BeamCone(center: 90, half: 30, reverse: true)])
+        XCTAssertEqual(beamCones(az: 10, direction: "bidirectional", band: "15m", rotatorOnline: true),
+                       [BeamCone(center: 10, half: 45, reverse: false), BeamCone(center: 190, half: 45, reverse: true)])
+        // No direction counts as forward.
+        XCTAssertEqual(beamCones(az: 0, direction: nil, band: "10m", rotatorOnline: true).first?.half, 30)
+        // Off the beam bands, offline, or without an azimuth: no cone.
+        XCTAssertEqual(beamCones(az: 90, direction: "forward", band: "40m", rotatorOnline: true), [])
+        XCTAssertEqual(beamCones(az: 90, direction: "forward", band: nil, rotatorOnline: true), [])
+        XCTAssertEqual(beamCones(az: 90, direction: "forward", band: "20m", rotatorOnline: false), [])
+        XCTAssertEqual(beamCones(az: nil, direction: "forward", band: "20m", rotatorOnline: true), [])
+    }
+
+    func testConeGeometry() {
+        // Due east from the equator along the equator.
+        let e = geoDestination(lat: 0, lon: 0, bearing: 90, km: 6371.0 * Double.pi / 2)
+        XCTAssertEqual(e.lat, 0, accuracy: 1e-6)
+        XCTAssertEqual(e.lon, 90, accuracy: 1e-6)
+        XCTAssertEqual(geoDistanceKm(0, 0, 0, 90), 6371.0 * Double.pi / 2, accuracy: 1e-3)
+        let poly = conePolygon(lat: 50, lon: 8, cone: BeamCone(center: 0, half: 30, reverse: false), km: 1000)
+        XCTAssertEqual(poly.first?.lat, 50)
+        // The apex, 9 points out along the left edge, 21 arc points (20 steps
+        // of 3°), and 9 points back along the right edge.
+        XCTAssertEqual(poly.count, 40)
+        for p in poly[10...30] { XCTAssertEqual(geoDistanceKm(50, 8, p.lat, p.lon), 1000, accuracy: 1e-6) }
+        XCTAssertEqual(geoDistanceKm(50, 8, poly[1].lat, poly[1].lon), 100, accuracy: 1e-6)
+    }
 }

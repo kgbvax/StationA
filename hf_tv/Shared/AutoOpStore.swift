@@ -50,6 +50,14 @@ final class AutoOpStore {
     private(set) var freshAt: Date?
     private(set) var malformedPayloads = 0
     /// Called with each new good view, for the results of sent commands.
+    /// The azimuth of the HF beam from `muehle/hf/rotator/state` (`az`).
+    private(set) var rotatorAz: Double?
+    /// The `/status` of the HF rotator bridge, for example `online`.
+    private(set) var rotatorStatus: String?
+    /// The radiation direction of the beam from `muehle/hf/ant-ctrl/state`
+    /// (`direction`): `forward`, `reverse`, or `bidirectional`.
+    private(set) var antDirection: String?
+
     @ObservationIgnored var onView: ((AutoOpView) -> Void)?
     @ObservationIgnored private var lastSeq: Int?
     @ObservationIgnored private let clock: () -> Date
@@ -58,7 +66,14 @@ final class AutoOpStore {
         self.clock = clock
     }
 
+    static let rotatorSlot = "muehle/hf/rotator"
+    static let antCtrlSlot = "muehle/hf/ant-ctrl"
+
+    /// The topics of the TV: the auto-op slot, and the HF rotator and
+    /// antenna control for the beam cone of the path map (as the compass of
+    /// the hf_console HF page).
     static let topics = ["state", "meta", "status", "beat"].map { "\(autoOpSlot)/\($0)" }
+        + ["\(rotatorSlot)/state", "\(rotatorSlot)/status", "\(antCtrlSlot)/state"]
 
     // --- Link --------------------------------------------------------------------
 
@@ -80,6 +95,20 @@ final class AutoOpStore {
     // --- Messages ----------------------------------------------------------------
 
     func apply(topic: String, payload: Data, retained: Bool) {
+        switch topic {
+        case "\(Self.rotatorSlot)/state":
+            rotatorAz = jsonObject(payload).flatMap { jDouble($0["az"]) }
+            return
+        case "\(Self.rotatorSlot)/status":
+            let s = String(decoding: payload, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            rotatorStatus = s.isEmpty ? nil : s
+            return
+        case "\(Self.antCtrlSlot)/state":
+            antDirection = jsonObject(payload).flatMap { jStr($0["direction"]) }
+            return
+        default:
+            break
+        }
         guard topic.hasPrefix(autoOpSlot + "/") else { return }
         let plane = String(topic.dropFirst(autoOpSlot.count + 1))
         if payload.isEmpty {
