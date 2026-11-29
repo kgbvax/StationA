@@ -86,10 +86,17 @@ struct BandRowView: View {
             Text(verbatim: row.label).font(Theme.mono(13, .bold)).foregroundStyle(label)
             Spacer(minLength: 0)
             if row.inTable {
-                if let v = row.value {
-                    Text(verbatim: String(v)).font(Theme.mono(12, .semibold)).foregroundStyle(valueColor)
-                } else {
-                    Text(verbatim: "–").font(Theme.mono(12, .semibold)).foregroundStyle(Theme.txtFaint)
+                // The value in extra light, and under it the beam sector of
+                // the needed stations of the band ("WSW").
+                VStack(alignment: .trailing, spacing: 0) {
+                    if let v = row.value {
+                        Text(verbatim: String(v)).font(Theme.mono(10, .extraLight)).foregroundStyle(valueColor)
+                    } else {
+                        Text(verbatim: "–").font(Theme.mono(10, .extraLight)).foregroundStyle(Theme.txtFaint)
+                    }
+                    if let beam = row.beam {
+                        Text(verbatim: beam).font(Theme.mono(8)).foregroundStyle(Theme.txtMute)
+                    }
                 }
             }
         }

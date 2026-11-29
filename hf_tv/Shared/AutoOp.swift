@@ -276,15 +276,21 @@ struct AutoOpBandCount: Equatable {
     var count, periodStartMs: Int?
     /// The points of the band from the last band survey, or nil.
     var value: Int?
+    /// The compass sector of the needed stations of the band from the same
+    /// survey, for example "WSW", or nil.
+    var beam: String?
 
-    init(band: String? = nil, dialHz: Int? = nil, seen: Bool? = nil, count: Int? = nil, periodStartMs: Int? = nil, value: Int? = nil) {
+    init(band: String? = nil, dialHz: Int? = nil, seen: Bool? = nil, count: Int? = nil, periodStartMs: Int? = nil,
+         value: Int? = nil, beam: String? = nil) {
         self.band = band; self.dialHz = dialHz; self.seen = seen; self.count = count
-        self.periodStartMs = periodStartMs; self.value = value
+        self.periodStartMs = periodStartMs; self.value = value; self.beam = beam
     }
 
     init(_ m: JSONObject) {
+        let beam = jStr(m["beam"])
         self.init(band: jStr(m["band"]), dialHz: jInt(m["dial_hz"]), seen: jBool(m["seen"]), count: jInt(m["count"]),
-                  periodStartMs: jInt(m["period_start_ms"]), value: jInt(m["value"]))
+                  periodStartMs: jInt(m["period_start_ms"]), value: jInt(m["value"]),
+                  beam: beam?.isEmpty == false ? beam : nil)
     }
 }
 

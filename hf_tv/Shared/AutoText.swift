@@ -304,6 +304,8 @@ struct BandRow: Equatable {
     /// The band is in the band table of 75auto.
     var inTable: Bool
     var value: Int?
+    /// The beam sector of the band, for example "WSW", or nil.
+    var beam: String? = nil
     var state: BandRowState
 
     /// The label without the trailing "m".
@@ -339,7 +341,8 @@ func bandRows(_ view: AutoOpView?, metaBands: [String]?, requested: String? = ni
         else if !inTable { state = .off }
         else if b.value == nil { state = .empty }
         else { state = .normal }
-        return BandRow(band: band, inTable: inTable, value: inTable ? b.value : nil, state: state)
+        return BandRow(band: band, inTable: inTable, value: inTable ? b.value : nil,
+                       beam: inTable ? b.beam : nil, state: state)
     }
 }
 

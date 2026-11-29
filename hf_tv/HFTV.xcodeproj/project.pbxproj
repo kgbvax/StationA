@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E1A0C0DE5EED0001A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E1A0C0DE5EED0002A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf */; };
 		A2EF7EB9963B6DEA66089831 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4A51694643DD7B03A1473D61 /* Assets.xcassets */; };
 		184AC766A8AF2E66E59ABE09 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 106EBD85EFBAF48C0A65B2BA /* Controls.swift */; };
 		1EDD7973AD2928DEDD9EEA01 /* IBMPlexSans-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8EEA54CB62D12BAA05E0EE25 /* IBMPlexSans-Medium.ttf */; };
@@ -44,6 +45,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		E1A0C0DE5EED0002A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-ExtraLight.ttf"; sourceTree = "<group>"; };
 		4A51694643DD7B03A1473D61 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0C8907F22DA66D49AE0D6D65 /* DxCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DxCard.swift; sourceTree = "<group>"; };
 		106EBD85EFBAF48C0A65B2BA /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
@@ -135,6 +137,7 @@
 			isa = PBXGroup;
 			children = (
 				3FB7B180CC573BE6671219DD /* IBMPlexMono-Bold.ttf */,
+				E1A0C0DE5EED0002A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf */,
 				57DC36279B9C82D79C99493A /* IBMPlexMono-Medium.ttf */,
 				CC611688385C1CE3A3FC04CB /* IBMPlexMono-Regular.ttf */,
 				75DA1DDD48E94197B24C3CDC /* IBMPlexMono-SemiBold.ttf */,
@@ -236,6 +239,7 @@
 			files = (
 				A2EF7EB9963B6DEA66089831 /* Assets.xcassets in Resources */,
 				C8C310F8B6A4001B6A9772E5 /* IBMPlexMono-Bold.ttf in Resources */,
+				E1A0C0DE5EED0001A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf in Resources */,
 				90F9BDB2D2D246DE237F7742 /* IBMPlexMono-Medium.ttf in Resources */,
 				AADF6D23EDACCF454D1CE6C2 /* IBMPlexMono-Regular.ttf in Resources */,
 				64384A8D3DBBA87AAD604799 /* IBMPlexMono-SemiBold.ttf in Resources */,
