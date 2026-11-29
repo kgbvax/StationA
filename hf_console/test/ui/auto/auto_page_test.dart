@@ -370,7 +370,7 @@ void main() {
     });
 
     testWidgets('stage LOG: the earlier chips are green, LOG is lit without an arrow', (tester) async {
-      await _pumpAuto(tester, doc: stageDoc('LOG', ''));
+      await _pumpAuto(tester, doc: stageDoc('LOG', 'me'));
       for (final s in ['CALL', 'RPT', 'R+RPT', 'RR73']) {
         expect(border(tester, s), AppTheme.green, reason: s);
       }

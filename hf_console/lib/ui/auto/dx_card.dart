@@ -266,7 +266,7 @@ class _StageChips extends StatelessWidget {
                 AutoStageChip(
                   qsoStages[i],
                   state: stateOf(i),
-                  arrow: i == now ? arrow : null,
+                  arrow: i == now && qsoStages[i] != 'LOG' ? arrow : null,
                 ),
                 const SizedBox(width: 3),
               ],

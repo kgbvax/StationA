@@ -134,6 +134,8 @@ final class StageChipTests: XCTestCase {
 
     func testNoCallOrNoStageLightsNothing() {
         XCTAssertEqual(states("RPT", "dx", call: nil), Array(repeating: .dark, count: 5))
+        XCTAssertEqual(states("RPT", "dx", call: ""), Array(repeating: .dark, count: 5))
+        XCTAssertEqual(states("NEXT", nil, call: ""), Array(repeating: .dark, count: 5))
         XCTAssertEqual(states(nil, nil), Array(repeating: .dark, count: 5))
         XCTAssertEqual(states("XYZ", "me"), Array(repeating: .dark, count: 5))
     }

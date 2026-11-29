@@ -124,8 +124,6 @@ final class AutoOpStore {
         status = s
     }
 
-    /// The seen stages of the DX call, reset when the call changes. A skipped
-    /// stage stays unseen.
     // --- Freshness ---------------------------------------------------------------
 
     func live(at now: Date) -> AutoLive {

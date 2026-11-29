@@ -420,7 +420,7 @@ struct StageChip: Equatable {
 /// no message yet) shows CALL as next. Without a DX call or a known stage,
 /// no chip is lit.
 func stageChips(stage: String?, from: String?, call: String?) -> [StageChip] {
-    guard call != nil, let stage else { return qsoStages.map { StageChip(name: $0, state: .dark) } }
+    guard let call, !call.isEmpty, let stage else { return qsoStages.map { StageChip(name: $0, state: .dark) } }
     if stage == "NEXT" {
         return qsoStages.enumerated().map { StageChip(name: $1, state: $0 == 0 ? .next : .dark) }
     }
