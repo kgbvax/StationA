@@ -507,3 +507,36 @@ func conePolygon(lat: Double, lon: Double, cone: BeamCone, km: Double) -> [(lat:
     for i in stride(from: 9, to: 0, by: -1) { out.append(geoDestination(lat: lat, lon: lon, bearing: a1, km: km * Double(i) / 10)) }
     return out
 }
+
+// --- Remote focus ---------------------------------------------------------------
+
+/// When the focus of the Siri Remote shows on the TV page. tvOS always
+/// keeps one control focused, but the page hides the focus look 10 s after
+/// the last input from the remote, so a TV left alone shows only the band
+/// and control states. The first input after that only brings the focus
+/// back: a press within 0.4 s of it sends nothing.
+struct FocusIdle: Equatable {
+    static let hideAfter: TimeInterval = 10
+    static let wakeGuard: TimeInterval = 0.4
+
+    private(set) var lastInput: Date
+    private(set) var revealedAt: Date?
+
+    init(now: Date) { lastInput = now }
+
+    func shown(at now: Date) -> Bool { now.timeIntervalSince(lastInput) < Self.hideAfter }
+
+    mutating func input(at now: Date) {
+        if !shown(at: now) { revealedAt = now }
+        lastInput = now
+    }
+
+    /// A press acts only while the focus shows, and not on the input that
+    /// brought it back. The press can reach the page before or after that
+    /// input, so both orders send nothing.
+    func pressAllowed(at now: Date) -> Bool {
+        guard shown(at: now) else { return false }
+        if let r = revealedAt, now >= r, now.timeIntervalSince(r) < Self.wakeGuard { return false }
+        return true
+    }
+}

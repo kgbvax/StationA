@@ -9,6 +9,9 @@ struct StatusStrip: View {
     let store: AutoOpStore
     let commander: AutoCommander
     let live: AutoLive
+    /// The page keeps the focus on the mode pill when the remote rests.
+    var pillFocus: FocusState<Bool>.Binding
+    @Environment(RemoteActivity.self) private var activity
 
     var body: some View {
         let gate = autoOperateGate(store, live, keyStored: commander.keyStored)
@@ -27,6 +30,7 @@ struct StatusStrip: View {
                 PillView(pill: Pill(text: "REPLAY", tone: .amber, filled: true))
             }
             Button {
+                guard activity.pressAllowed() else { return }
                 commander.send(.presence)
             } label: {
                 // A fixed width, so the pill does not move with its text
@@ -35,6 +39,7 @@ struct StatusStrip: View {
             }
             .buttonStyle(PresenceButtonStyle(problem: commander.problemControl(gate: gate, now: Date()) == .presence))
             .disabled(gate != nil)
+            .focused(pillFocus)
             // The transmit box moves faster than the page.
             TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
                 TransmitBox(store: store, live: store.live(at: ctx.date))
@@ -72,7 +77,7 @@ struct PillView: View {
     }
 }
 
-/// The mode pill as the presence button: a white ring while focused.
+/// The mode pill as the presence button, with the TV focus look.
 struct PresenceButtonStyle: ButtonStyle {
     var problem = false
 
@@ -88,13 +93,12 @@ struct PresenceButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .overlay {
-                    if focused || problem {
+                    if problem {
                         RoundedRectangle(cornerRadius: 4 * Theme.k)
-                            .strokeBorder(focused ? Theme.txt : Theme.amber, lineWidth: (focused ? 2 : 1.4) * Theme.k)
+                            .strokeBorder(Theme.amber, lineWidth: 1.4 * Theme.k)
                     }
                 }
-                .scaleEffect(focused ? 1.04 : configuration.isPressed ? 0.97 : 1)
-                .animation(.easeOut(duration: 0.12), value: focused)
+                .tvFocus(focused, pressed: configuration.isPressed)
         }
     }
 }

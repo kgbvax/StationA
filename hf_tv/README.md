@@ -18,7 +18,7 @@ The layout follows the landscape 75AUTO page of hf_console, at twice its size fo
 
 ## Controls
 
-Move the focus with the Siri Remote and press the touch surface to select:
+Move the focus with the Siri Remote and press the touch surface to select. The focused control grows and glows, without a frame line, because a frame line on a band or a button shows its state. The focus starts on the mode pill. 10 s after the last touch or press on the remote, the glow goes away and the focus goes back to the mode pill, so a TV left alone shows only the states. The first touch or press after that only brings the glow back: a press within 0.4 s of it sends nothing, except on Stop TX, which always acts.
 
 - The mode pill in the status strip sends presence (`touch`). In auto mode this restarts the presence time.
 - The Mode card sends `mode` with `observe`, `confirm`, or `auto`. A press on the active mode sends nothing.

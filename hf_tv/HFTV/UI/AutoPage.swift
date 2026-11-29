@@ -20,6 +20,11 @@ struct AutoPage: View {
     static let activityWidth = 213 * Theme.k
     static let readoutHeight = 50 * Theme.k
 
+    /// The mode pill has the focus: the resting place of the focus, because
+    /// a press there only sends presence.
+    @FocusState private var pillFocused: Bool
+    @Environment(RemoteActivity.self) private var activity
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
             let live = store.live(at: ctx.date)
@@ -29,7 +34,7 @@ struct AutoPage: View {
                 if !store.linkUp {
                     LinkDownBanner(reason: store.linkReason)
                 }
-                StatusStrip(store: store, commander: commander, live: live)
+                StatusStrip(store: store, commander: commander, live: live, pillFocus: $pillFocused)
                 HStack(spacing: gap) {
                     VStack(spacing: gap) {
                         ReadoutBox(label: "Mode", value: st?.band ?? "?", sub: st?.mode ?? "?")
@@ -75,6 +80,18 @@ struct AutoPage: View {
             }
         }
         .background(Theme.page)
+        // The focus starts on the mode pill, and goes back to it when the
+        // focus look fades, so a later press without looking only sends
+        // presence. The pill is off without data, so try again shortly.
+        .task {
+            for _ in 0..<20 where !pillFocused {
+                pillFocused = true
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+        .onChange(of: activity.shown) { _, shown in
+            if !shown { pillFocused = true }
+        }
     }
 
     /// hf_console shows the start panel while no session is open.
