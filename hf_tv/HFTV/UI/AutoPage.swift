@@ -30,7 +30,7 @@ struct AutoPage: View {
                 StatusStrip(store: store, commander: commander, live: live)
                 Readouts(store: store)
                 HStack(spacing: gap) {
-                    BandColumn(store: store).frame(width: Self.bandWidth)
+                    BandColumn(store: store, commander: commander, live: live).frame(width: Self.bandWidth)
                     VStack(spacing: gap) {
                         if sessionOpen {
                             BandActivity(store: store)

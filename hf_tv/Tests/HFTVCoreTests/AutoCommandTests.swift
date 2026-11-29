@@ -78,6 +78,23 @@ final class AutoCommandTests: XCTestCase {
         XCTAssertEqual(c.line(gate: "DATA STALE", now: now)?.text, "DATA STALE")
     }
 
+    func testBandRequest() {
+        let now = ts
+        var payloads: [String] = []
+        let c = AutoCommander(readKey: { key }, publish: { payloads.append($1); return true }, clock: { now })
+        XCTAssertNil(c.requestedBand(current: "20m"))
+        c.send(.band, .string("17m"))
+        XCTAssertTrue(payloads.first?.contains(#""action":"band","value":"17m""#) == true)
+        XCTAssertEqual(c.line(gate: nil, now: now)?.text, "BAND 17m SENT")
+        XCTAssertEqual(c.requestedBand(current: "20m"), "17m")
+        // The radio is on the band: the request is done.
+        XCTAssertNil(c.requestedBand(current: "17m"))
+        let id = c.last!.cmdId
+        c.take(AutoOpView.fromState(jsonObject(Data(#"{"remote":{"last_cmd":{"cmd_id":"\#(id)","result":"refused","reason":"busy"}}}"#.utf8))!)!)
+        XCTAssertEqual(c.line(gate: nil, now: now)?.text, "BAND 17m REFUSED · busy")
+        XCTAssertNil(c.requestedBand(current: "20m"))
+    }
+
     func testNoKey() {
         let c = AutoCommander(readKey: { nil }, publish: { _, _ in XCTFail(); return true })
         XCTAssertFalse(c.keyStored)
