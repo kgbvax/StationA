@@ -445,3 +445,65 @@ func stageChips(stage: String?, from: String?, call: String?) -> [StageChip] {
         return StageChip(name: name, state: .dark)
     }
 }
+
+// --- Beam cone ----------------------------------------------------------------------
+
+/// One radiation cone of the HF beam: its center bearing and half width in
+/// degrees. `reverse` is the back lobe (amber), as on the hf_console compass.
+struct BeamCone: Equatable {
+    var center: Double
+    var half: Double
+    var reverse: Bool
+}
+
+/// The bands of the HF beam (the Ultrabeam covers 6 m to 20 m).
+let beamBands: Set<String> = ["6m", "10m", "12m", "15m", "17m", "20m"]
+
+/// The radiation cones of the HF beam, as `_beams` of the hf_console compass:
+/// forward and reverse ±30°, bidirectional ±45° both ways. None without an
+/// online rotator with an azimuth, or with the radio off the bands of the
+/// beam. A missing direction counts as forward, as on the compass.
+func beamCones(az: Double?, direction: String?, band: String?, rotatorOnline: Bool) -> [BeamCone] {
+    guard rotatorOnline, let az, let band, beamBands.contains(band) else { return [] }
+    let back = (az + 180).truncatingRemainder(dividingBy: 360)
+    switch direction ?? "forward" {
+    case "reverse": return [BeamCone(center: back, half: 30, reverse: true)]
+    case "bidirectional": return [BeamCone(center: az, half: 45, reverse: false), BeamCone(center: back, half: 45, reverse: true)]
+    default: return [BeamCone(center: az, half: 30, reverse: false)]
+    }
+}
+
+/// The point at [km] along the great circle from (lat, lon) at [bearing].
+func geoDestination(lat: Double, lon: Double, bearing: Double, km: Double) -> (lat: Double, lon: Double) {
+    let r = Double.pi / 180
+    let d = km / 6371.0
+    let p1 = lat * r, l1 = lon * r, b = bearing * r
+    let p2 = asin(sin(p1) * cos(d) + cos(p1) * sin(d) * cos(b))
+    let l2 = l1 + atan2(sin(b) * sin(d) * cos(p1), cos(d) - sin(p1) * sin(p2))
+    var lonDeg = l2 / r
+    lonDeg = (lonDeg + 540).truncatingRemainder(dividingBy: 360) - 180
+    return (p2 / r, lonDeg)
+}
+
+/// The great-circle distance between two points, in km.
+func geoDistanceKm(_ lat1: Double, _ lon1: Double, _ lat2: Double, _ lon2: Double) -> Double {
+    let r = Double.pi / 180
+    let a = pow(sin((lat2 - lat1) * r / 2), 2) + cos(lat1 * r) * cos(lat2 * r) * pow(sin((lon2 - lon1) * r / 2), 2)
+    return 2 * 6371.0 * asin(min(1, sqrt(a)))
+}
+
+/// The outline of [cone] from (lat, lon) out to [km]: the apex, out along
+/// the left edge, the arc in steps of at most 3°, and back along the right
+/// edge. The edges are great circles, so they get 10 points each and bend
+/// on a flat map as a beam does.
+func conePolygon(lat: Double, lon: Double, cone: BeamCone, km: Double) -> [(lat: Double, lon: Double)] {
+    let a0 = cone.center - cone.half, a1 = cone.center + cone.half
+    let steps = max(2, Int((cone.half * 2 / 3).rounded(.up)))
+    var out = [(lat: lat, lon: lon)]
+    for i in 1..<10 { out.append(geoDestination(lat: lat, lon: lon, bearing: a0, km: km * Double(i) / 10)) }
+    for i in 0...steps {
+        out.append(geoDestination(lat: lat, lon: lon, bearing: a0 + (a1 - a0) * Double(i) / Double(steps), km: km))
+    }
+    for i in stride(from: 9, to: 0, by: -1) { out.append(geoDestination(lat: lat, lon: lon, bearing: a1, km: km * Double(i) / 10)) }
+    return out
+}
