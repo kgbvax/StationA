@@ -61,8 +61,19 @@ enum Theme {
 
     enum Weight { case regular, medium, semibold, bold }
 
+    /// The PostScript name of the bundled font file. A name that no file
+    /// has makes SwiftUI fall back to the system font without a warning.
+    /// The IBM Plex files use short names (`IBMPlexMono`, `-Medm`, `-SmBld`).
     private static func name(_ family: String, _ w: Weight) -> String {
-        switch w {
+        if family.hasPrefix("IBMPlex") {
+            return switch w {
+            case .regular: family
+            case .medium: "\(family)-Medm"
+            case .semibold: "\(family)-SmBld"
+            case .bold: "\(family)-Bold"
+            }
+        }
+        return switch w {
         case .regular: "\(family)-Regular"
         case .medium: "\(family)-Medium"
         case .semibold: "\(family)-SemiBold"
