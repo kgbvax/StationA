@@ -49,10 +49,6 @@ final class AutoOpStore {
     /// Local time of the last fresh message on this connection.
     private(set) var freshAt: Date?
     private(set) var malformedPayloads = 0
-    /// The QSO stages seen for [stagesCall], as indexes into [qsoStages].
-    private(set) var seenStages: Set<Int> = []
-    private(set) var stagesCall: String?
-
     /// Called with each new good view, for the results of sent commands.
     @ObservationIgnored var onView: ((AutoOpView) -> Void)?
     @ObservationIgnored private var lastSeq: Int?
@@ -89,7 +85,7 @@ final class AutoOpStore {
         if payload.isEmpty {
             // An empty retained payload clears the plane.
             switch plane {
-            case "state": view = nil; updateStages()
+            case "state": view = nil
             case "meta": meta = nil
             case "status": setStatus(nil)
             default: break
@@ -117,7 +113,6 @@ final class AutoOpStore {
                 if !retained && seq != lastSeq { freshAt = clock() }
                 lastSeq = seq
             }
-            updateStages()
             onView?(parsed)
         default:
             break
@@ -127,19 +122,6 @@ final class AutoOpStore {
     private func setStatus(_ s: String?) {
         if s != status { statusChangedAt = clock() }
         status = s
-    }
-
-    /// The seen stages of the DX call, reset when the call changes. A skipped
-    /// stage stays unseen.
-    private func updateStages() {
-        let call = view?.station?.dxCall
-        if call != stagesCall {
-            seenStages = []
-            stagesCall = call
-        }
-        if call != nil, let stage = view?.station?.qsoStage, let i = qsoStages.firstIndex(of: stage) {
-            seenStages.insert(i)
-        }
     }
 
     // --- Freshness ---------------------------------------------------------------

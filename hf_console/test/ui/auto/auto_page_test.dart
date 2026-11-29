@@ -305,19 +305,107 @@ void main() {
       return ((box.decoration as BoxDecoration).border as Border).top.color;
     }
 
-    testWidgets('a stage the QSO skips stays dark, the stages seen are green', (tester) async {
-      await _pumpAuto(tester);
-      // R+RPT is the stage now; CALL and RPT were not seen on this page.
-      expect(border(tester, 'CALL'), AppTheme.cardLineHi);
-      expect(border(tester, 'RPT'), AppTheme.cardLineHi);
+    Color? fill(WidgetTester tester, String label) {
+      final box = tester.widget<Container>(
+          find.ancestor(of: find.text(label), matching: find.byType(Container)).first);
+      return (box.decoration as BoxDecoration).color;
+    }
+
+    double borderWidth(WidgetTester tester, String label) {
+      final box = tester.widget<Container>(
+          find.ancestor(of: find.text(label), matching: find.byType(Container)).first);
+      return ((box.decoration as BoxDecoration).border as Border).top.width;
+    }
+
+    Map<String, dynamic> stageDoc(String stage, String? from) {
+      final doc = busyAutoOpDoc();
+      final st = doc['station'] as Map<String, dynamic>;
+      st['qso_stage'] = stage;
+      if (from == null) {
+        st.remove('qso_stage_from');
+      } else {
+        st['qso_stage_from'] = from;
+      }
+      return doc;
+    }
+
+    final now = find.byKey(const ValueKey('auto-stage-now'));
+    final arrow = find.byKey(const ValueKey('auto-stage-arrow'));
+
+    testWidgets('stage R+RPT from me: the chips before are green, R+RPT is lit with →', (tester) async {
+      await _pumpAuto(tester, doc: stageDoc('R+RPT', 'me'));
+      expect(border(tester, 'CALL'), AppTheme.green);
+      expect(border(tester, 'RPT'), AppTheme.green);
+      expect(find.descendant(of: now, matching: find.text('R+RPT')), findsOneWidget);
+      expect(find.descendant(of: now, matching: arrow), findsOneWidget);
+      expect(tester.widget<Text>(arrow).data, '→');
+      expect(border(tester, 'RR73'), AppTheme.cardLineHi);
+      expect(border(tester, 'LOG'), AppTheme.cardLineHi);
     });
 
-    testWidgets('the stage LOG shows green, not lit', (tester) async {
-      final doc = busyAutoOpDoc();
-      (doc['station'] as Map<String, dynamic>)['qso_stage'] = 'LOG';
+    testWidgets('the arrow has the font of the chip label', (tester) async {
+      await _pumpAuto(tester, doc: stageDoc('R+RPT', 'me'));
+      final label = tester.widget<Text>(find.descendant(of: now, matching: find.text('R+RPT')));
+      expect(tester.widget<Text>(arrow).style, label.style);
+    });
+
+    testWidgets('stage RPT from dx: the current chip shows ←', (tester) async {
+      await _pumpAuto(tester, doc: stageDoc('RPT', 'dx'));
+      expect(find.descendant(of: now, matching: find.text('RPT')), findsOneWidget);
+      expect(tester.widget<Text>(arrow).data, '←');
+      expect(border(tester, 'CALL'), AppTheme.green);
+      expect(border(tester, 'R+RPT'), AppTheme.cardLineHi);
+    });
+
+    testWidgets('stage NEXT: CALL has the accent border without fill, no chip is lit', (tester) async {
+      await _pumpAuto(tester, doc: stageDoc('NEXT', ''));
+      expect(now, findsNothing);
+      expect(arrow, findsNothing);
+      expect(border(tester, 'CALL'), AppTheme.accent);
+      expect(fill(tester, 'CALL'), isNull);
+      expect(borderWidth(tester, 'CALL'), 2 * borderWidth(tester, 'RPT'));
+      for (final s in ['RPT', 'R+RPT', 'RR73', 'LOG']) {
+        expect(border(tester, s), AppTheme.cardLineHi, reason: s);
+      }
+    });
+
+    testWidgets('stage LOG: the earlier chips are green, LOG is lit without an arrow', (tester) async {
+      await _pumpAuto(tester, doc: stageDoc('LOG', 'me'));
+      for (final s in ['CALL', 'RPT', 'R+RPT', 'RR73']) {
+        expect(border(tester, s), AppTheme.green, reason: s);
+      }
+      expect(find.descendant(of: now, matching: find.text('LOG')), findsOneWidget);
+      expect(arrow, findsNothing);
+    });
+
+    testWidgets('a document without qso_stage_from shows no arrow', (tester) async {
+      await _pumpAuto(tester, doc: stageDoc('R+RPT', null));
+      expect(find.descendant(of: now, matching: find.text('R+RPT')), findsOneWidget);
+      expect(arrow, findsNothing);
+    });
+
+    testWidgets('no DX call: no chip is lit', (tester) async {
+      final doc = stageDoc('R+RPT', 'me');
+      (doc['station'] as Map<String, dynamic>)['dx_call'] = '';
       await _pumpAuto(tester, doc: doc);
-      expect(find.byKey(const ValueKey('auto-stage-now')), findsNothing);
-      expect(border(tester, 'LOG'), AppTheme.green);
+      expect(now, findsNothing);
+      expect(arrow, findsNothing);
+    });
+
+    testWidgets('the chip row keeps its width for any stage and sender in the portrait DX summary', (tester) async {
+      Future<(Size, Rect)> row(String stage, String from) async {
+        await _pumpAuto(tester, device: _phonePortrait, doc: stageDoc(stage, from));
+        final f = find.descendant(
+            of: find.byKey(const ValueKey('auto-dx-summary')), matching: find.byKey(const ValueKey('auto-stage-row')));
+        return (tester.getSize(f), tester.getRect(f));
+      }
+
+      final a = await row('CALL', 'me');
+      final b = await row('R+RPT', 'dx');
+      final c = await row('NEXT', '');
+      expect(b.$1, a.$1);
+      expect(b.$2.width, a.$2.width);
+      expect(c.$1, a.$1);
     });
   });
 

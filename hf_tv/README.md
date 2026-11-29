@@ -12,6 +12,7 @@ The layout follows the landscape 75AUTO page of hf_console, at twice its size fo
 - The readouts: band and mode, the dial, and TX or RX with the slot bar.
 - The band column with the band values, the current band, a band change in progress, and better bands.
 - The band activity, the path map, and the DX card with the QSO stage chips, the callbook picture, name, and distance.
+- The QSO stage chips CALL, RPT, R+RPT, RR73 and LOG follow the newest message between the DX and this station, in either direction (`station.qso_stage`). The current chip is filled and carries an arrow: → for a message 75auto sent, ← for one the DX sent (`station.qso_stage_from`). The chips before it are green, the chips after it dark, so the row steps back when the DX repeats a message. Before the first message with a new target, CALL shows with a wide accent outline: 75auto is about to call.
 - The path map replaces the RX frequency list of hf_console. It draws the great circle (short path) from the own grid to the DX station on an Apple Maps map, with the bearing and the distance in its title. 75auto publishes both ends in `station.path`. Without them, the card shows "no position".
 - The action log, or the error line with the input faults.
 

@@ -175,8 +175,14 @@ class AutoOpStation {
   final int? decodeCount;
   final int? lastDecodeEndMs;
 
-  /// `CALL`, `RPT`, `R+RPT`, `RR73`, `LOG`, or empty.
+  /// `CALL`, `RPT`, `R+RPT`, `RR73`, `LOG`, `NEXT`, or empty. NEXT: a DX
+  /// call is set and no message has passed between it and us yet.
   final String? qsoStage;
+
+  /// The sender of the message that set [qsoStage]: `me` for ours, `dx` for
+  /// the DX's, empty for NEXT, LOG and no stage. Missing in a document of an
+  /// older 75auto.
+  final String? qsoStageFrom;
   final int? tryCount;
   final int? repeatCount;
 
@@ -202,6 +208,7 @@ class AutoOpStation {
     this.decodeCount,
     this.lastDecodeEndMs,
     this.qsoStage,
+    this.qsoStageFrom,
     this.tryCount,
     this.repeatCount,
     this.targetChoice,
@@ -228,6 +235,7 @@ class AutoOpStation {
       decodeCount: _int(m['decode_count']),
       lastDecodeEndMs: _int(m['last_decode_end_ms']),
       qsoStage: _str(m['qso_stage']),
+      qsoStageFrom: _str(m['qso_stage_from']),
       tryCount: _int(m['try_count']),
       repeatCount: _int(m['repeat_count']),
       targetChoice: _str(m['target_choice']),

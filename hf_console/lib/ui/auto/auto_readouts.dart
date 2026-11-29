@@ -129,31 +129,77 @@ class _Readout extends StatelessWidget {
   }
 }
 
-/// The DX station: call, entity, try or repeat count, and the QSO stage.
-/// One QSO stage chip: done green, current filled accent.
+/// The state of one QSO stage chip.
+enum AutoStageState {
+  /// After the current stage, or no stage known.
+  dark,
+
+  /// Before the current stage: green.
+  done,
+
+  /// The current stage: filled accent, key `auto-stage-now`.
+  current,
+
+  /// The CALL chip while the stage is NEXT: accent text and a double-width
+  /// accent border, no fill.
+  next,
+}
+
+/// One QSO stage chip. The current chip can show the sender arrow before
+/// the label: → for our message, ← for the DX's. Every chip keeps the space
+/// of the arrow, so the row has the same width whatever the stage and the
+/// sender.
 class AutoStageChip extends StatelessWidget {
   final String label;
-  final bool done;
-  final bool current;
+  final AutoStageState state;
 
-  const AutoStageChip(this.label, {super.key, required this.done, required this.current});
+  /// `→`, `←`, or null for no arrow.
+  final String? arrow;
+
+  const AutoStageChip(this.label, {super.key, required this.state, this.arrow});
+
+  static const _arrows = ['→', '←'];
 
   @override
   Widget build(BuildContext context) {
-    final color = current ? AppTheme.accent : (done ? AppTheme.green : AppTheme.cardLineHi);
+    final current = state == AutoStageState.current;
+    final next = state == AutoStageState.next;
+    final (Color line, Color text) = switch (state) {
+      AutoStageState.current => (AppTheme.accent, AppTheme.activeButtonText),
+      AutoStageState.next => (AppTheme.accent, AppTheme.accent),
+      AutoStageState.done => (AppTheme.green, AppTheme.green),
+      AutoStageState.dark => (AppTheme.cardLineHi, AppTheme.txtFaint),
+    };
+    final style = AppTheme.mono(10, color: text, weight: FontWeight.w600);
+    final shown = current && _arrows.contains(arrow) ? arrow : null;
     return Container(
       key: current ? const ValueKey('auto-stage-now') : null,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      // The double border of the next style takes 1 px of the padding, so
+      // the chip keeps its size.
+      padding: next
+          ? const EdgeInsets.symmetric(horizontal: 3, vertical: 0)
+          : const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
       decoration: BoxDecoration(
         color: current ? AppTheme.accent : null,
-        border: Border.all(color: color),
+        border: Border.all(color: line, width: next ? 2 : 1),
         borderRadius: BorderRadius.circular(3),
       ),
-      child: Text(
-        label,
-        style: AppTheme.mono(10,
-            color: current ? AppTheme.activeButtonText : (done ? AppTheme.green : AppTheme.txtFaint),
-            weight: FontWeight.w600),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Both arrows stay in the layout, invisible, so the space is the
+          // same on every chip.
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              for (final a in _arrows)
+                if (a != shown) Opacity(opacity: 0, child: Text(a, style: style)),
+              if (shown != null) Text(shown, key: const ValueKey('auto-stage-arrow'), style: style),
+            ],
+          ),
+          const SizedBox(width: 2),
+          Text(label, style: style),
+        ],
       ),
     );
   }
