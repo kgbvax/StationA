@@ -14,6 +14,7 @@ struct BandColumn: View {
     let store: AutoOpStore
     let commander: AutoCommander
     let live: AutoLive
+    @Environment(RemoteActivity.self) private var activity
 
     var body: some View {
         let current = store.view?.station?.band
@@ -28,6 +29,7 @@ struct BandColumn: View {
                         Group {
                             if on && r.inTable && r.state != .current {
                                 Button {
+                                    guard activity.pressAllowed() else { return }
                                     commander.send(.band, .string(r.band))
                                 } label: {
                                     BandRowView(row: r)
@@ -47,7 +49,7 @@ struct BandColumn: View {
     }
 }
 
-/// A band row as a button: the row look, with a clear focus ring for the TV.
+/// A band row as a button: the row look, with the TV focus look.
 struct BandButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         BandButtonBody(configuration: configuration)
@@ -59,9 +61,7 @@ struct BandButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .overlay(Rectangle().strokeBorder(Theme.txt, lineWidth: focused ? 2 * Theme.k : 0))
-                .scaleEffect(focused ? 1.04 : configuration.isPressed ? 0.97 : 1)
-                .animation(.easeOut(duration: 0.12), value: focused)
+                .tvFocus(focused, pressed: configuration.isPressed, corner: 0)
         }
     }
 }

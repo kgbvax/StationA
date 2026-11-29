@@ -19,6 +19,7 @@ struct HFTVApp: App {
 @Observable
 final class AppModel {
     let store = AutoOpStore()
+    let activity = RemoteActivity()
     let commander: AutoCommander
     private(set) var login = LoginStore.load()
     var showSettings: Bool
@@ -67,6 +68,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         AutoPage(store: model.store, commander: model.commander)
+            .environment(model.activity)
             .onPlayPauseCommand { model.showSettings = true }
             .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
