@@ -1,10 +1,13 @@
 /// The band selector of the 75AUTO page. Display only in this work: each
 /// band of the band table, with its value from the band survey of 75auto
 /// (the points of the band, as the Value column of the 75auto window). A band
-/// without a value shows a dimmed dash. The survey covers every band of the
+/// without a value shows a dash, and the whole pill is dimmed; a tap still
+/// requests it. The survey covers every band of the
 /// table, so a band that WSJT-X never tuned to in this session is not dimmed.
 /// A band whose value is more than 10 % above the value of the current band
-/// shows with a green border and a green value: a better band.
+/// shows with a thin green border and a green value: a better band. The
+/// border keeps the normal width, so it does not compete with the current
+/// band.
 /// The column always lists the HF bands from 160 m to 10 m. A band that is
 /// not in the band table of 75auto shows dimmed with no dial: 75auto does
 /// not change to it.
@@ -183,9 +186,10 @@ class _BandRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final band = entry.band!;
     final label = band.endsWith('m') && !band.endsWith('cm') ? band.substring(0, band.length - 1) : band;
-    // Only a band outside the band table is off. `seen` (a decode batch in
-    // this session) says nothing about the survey value.
-    final off = !inTable;
+    // A band outside the band table is off, and so is a band of the table
+    // without a value (a dash), which still stays tappable. `seen` (a decode
+    // batch in this session) says nothing about the survey value.
+    final off = !inTable || (entry.value == null && !current && !pending);
     final border = current
         ? AppTheme.accent
         : (pending ? AppTheme.amber : (better ? AppTheme.green : (off ? AppTheme.cardLine : AppTheme.cardLineHi)));
@@ -204,7 +208,7 @@ class _BandRow extends StatelessWidget {
       key: ValueKey('auto-band-$band'),
       decoration: BoxDecoration(
         color: current ? AppTheme.accentDim : AppTheme.pane,
-        border: Border.all(color: border, width: current || pending || better ? 1.4 : 1),
+        border: Border.all(color: border, width: current || pending ? 1.4 : 1),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Row(

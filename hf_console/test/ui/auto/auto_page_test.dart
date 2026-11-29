@@ -451,8 +451,12 @@ void main() {
       expect(_text(tester, 'auto-band-value-80m'), '23');
       expect(color('auto-band-value-80m'), AppTheme.txt);
       expect(color('auto-band-value-20m'), AppTheme.txt);
-      // A band without a value shows a dimmed dash.
+      // A band without a value shows a dimmed dash, and the pill is dimmed.
       expect(color('auto-band-value-10m'), AppTheme.txtFaint);
+      final pill = tester.widget<Container>(find.byKey(const ValueKey('auto-band-10m'))).decoration as BoxDecoration;
+      expect((pill.border as Border).top.color, AppTheme.cardLine);
+      final label = tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('auto-band-10m')), matching: find.text('10')));
+      expect(label.style?.color, AppTheme.txtFaint);
     });
 
     testWidgets('a band more than 10 % above the current band shows green', (tester) async {
@@ -471,6 +475,9 @@ void main() {
               .color;
       expect(value('40m'), AppTheme.green);
       expect(border('40m'), AppTheme.green);
+      // A thin line: the width of a normal pill, not of the current band.
+      final line = ((tester.widget<Container>(find.byKey(const ValueKey('auto-band-40m'))).decoration as BoxDecoration).border as Border).top;
+      expect(line.width, 1);
       // Exactly 10 % above is not more than 10 %.
       expect(value('30m'), AppTheme.txt);
       expect(border('30m'), isNot(AppTheme.green));
