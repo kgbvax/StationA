@@ -1,6 +1,6 @@
 # hf_tv
 
-hf_tv shows the 75AUTO page of hf_console on the Apple TV in the shack. It is a SwiftUI app for tvOS 17 and later. It subscribes to the auto-op slot of 75auto (`muehle/hf/auto-op`) on the station broker. It also sends four signed commands on the `/cmd` topic of the slot, as the 75AUTO page does: Stop TX, presence, Arm CQ, and the mode.
+hf_tv shows the 75AUTO page of hf_console on the Apple TV in the shack. It is a SwiftUI app for tvOS 17 and later. It subscribes to the auto-op slot of 75auto (`muehle/hf/auto-op`) on the station broker. It also sends five signed commands on the `/cmd` topic of the slot, as the 75AUTO page does: Stop TX, presence, Arm CQ, the mode, and the band request.
 
 The wire contract is `docs/interfaces/auto-op-mqtt-api.md` in the 75auto repository. The reference implementation is the 75AUTO page of hf_console (`../hf_console/lib/ui/auto/` and `../hf_console/lib/store/auto_op.dart`).
 
@@ -22,12 +22,13 @@ Move the focus with the Siri Remote and press the touch surface to select:
 
 - The mode pill in the status strip sends presence (`touch`). In auto mode this restarts the presence time.
 - The Mode card sends `mode` with `observe`, `confirm`, or `auto`. A press on the active mode sends nothing.
+- A band of the band column sends `band` with that band, for example `17m`. It is a request, not a QSY: the rules change band when no QSO runs. The band shows with an amber border until the radio is on it. The feedback line of the Mode card shows BAND 17m SENT, ACCEPTED, REFUSED, or NO ANSWER. The current band and the bands outside the band table of 75auto take no focus.
 - Arm CQ sends `arm_cq`. The rules may then call CQ for 30 minutes. It is on only in auto mode, and it shows the time left.
 - Stop TX sends `stop`: the operator stop, the latch and Halt Tx. It has a red border while 75auto transmits. It stays on with stale data and in a replay. Its own line shows STOP SENT, STOP NOT CONFIRMED after 3 s without a result, STOP REFUSED, WSJT-X STILL SENDING, or LATCHED. A latched stop ends only at the station, or with the end of the session.
 
 Stop TX is off only without the link, with 75auto offline, with the commands off at bwpc, or without a key. Every other control is also off while the data is stale or the session is a replay. The Mode card shows the reason: LINK DOWN, 75auto offline, DATA STALE, commands off at bwpc, stop only (replay or `commands = "stop"`), or no key. After a press it shows SENT, ACCEPTED, REFUSED with the reason, or NO ANSWER after 5 s without a result.
 
-The controls of hf_console that hf_tv leaves out are Target, Approve, Reject, the band request, and Start. Without a session, the band activity column shows the session state.
+The controls of hf_console that hf_tv leaves out are Target, Approve, Reject, and Start. Without a session, the band activity column shows the session state.
 
 ## Settings
 

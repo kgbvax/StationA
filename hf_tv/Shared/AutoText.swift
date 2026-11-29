@@ -309,8 +309,10 @@ struct BandRow: Equatable {
 }
 
 /// The rows of the band column: the band table of the view (else of /meta)
-/// and the fixed HF bands, in a fixed band order.
-func bandRows(_ view: AutoOpView?, metaBands: [String]?) -> [BandRow] {
+/// and the fixed HF bands, in a fixed band order. [requested] is the band of
+/// the open band request of this page; it shows as pending, as a band
+/// change in progress does.
+func bandRows(_ view: AutoOpView?, metaBands: [String]?, requested: String? = nil) -> [BandRow] {
     let table: [AutoOpBandCount]
     if let b = view?.bands, !b.isEmpty {
         table = b.filter { $0.band != nil }
@@ -330,6 +332,7 @@ func bandRows(_ view: AutoOpView?, metaBands: [String]?) -> [BandRow] {
         let state: BandRowState
         if band == current { state = .current }
         else if let pending, !pending.isEmpty, band == pending { state = .pending }
+        else if band == requested { state = .pending }
         else if inTable && isBetterBand(b.value, currentValue) { state = .better }
         else if !inTable { state = .off }
         else { state = .normal }

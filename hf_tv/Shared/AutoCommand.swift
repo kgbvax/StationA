@@ -1,5 +1,5 @@
 // The command path of hf_tv: it signs and sends the commands of the TV page
-// (Stop TX, presence, Arm CQ, and the mode) to `muehle/hf/auto-op/cmd`, and follows
+// (Stop TX, presence, Arm CQ, the mode, and the band request) to `muehle/hf/auto-op/cmd`, and follows
 // each sent command until its result comes back in
 // `/state.remote.last_cmd`. Port of `hf_console/lib/ui/auto/auto_commands.dart`
 // and the /cmd part of `hf_console/lib/store/auto_op.dart`.
@@ -72,7 +72,8 @@ func jsonString(_ s: String) -> String {
     return out + "\""
 }
 
-/// The value of a command. The TV sends no value, or one string (the mode).
+/// The value of a command. The TV sends no value, or one string (the mode
+/// or the band).
 enum AutoCmdValue: Equatable {
     case none
     case string(String)
@@ -82,6 +83,12 @@ enum AutoCmdValue: Equatable {
         case .none: "null"
         case .string(let s): jsonString(s)
         }
+    }
+
+    /// The string of the value, or nil for no value.
+    var text: String? {
+        if case .string(let s) = self { return s }
+        return nil
     }
 }
 
@@ -125,7 +132,7 @@ func autoOpCmd(action: String, value: AutoCmdValue, key: Data, now: Date, cmdId:
 
 /// The controls of the TV page that send a command.
 enum AutoControl: Equatable {
-    case stop, observe, confirm, auto, presence, armCq
+    case stop, observe, confirm, auto, presence, armCq, band
 
     /// The name of the control in the feedback line.
     var label: String {
@@ -136,6 +143,7 @@ enum AutoControl: Equatable {
         case .auto: "AUTO"
         case .presence: "PRESENCE"
         case .armCq: "ARM CQ"
+        case .band: "BAND"
         }
     }
 
@@ -146,6 +154,7 @@ enum AutoControl: Equatable {
         case .observe, .confirm, .auto: "mode"
         case .presence: "touch"
         case .armCq: "arm_cq"
+        case .band: "band"
         }
     }
 
@@ -206,6 +215,8 @@ func autoOperateGate(_ store: AutoOpStore, _ live: AutoLive, keyStored: Bool) ->
 /// One command that the page sent, and what came back.
 struct AutoSent: Equatable {
     var control: AutoControl
+    /// The value that went out, for example the band of a band request.
+    var value: String?
     var cmdId: String
     /// The local time of the press.
     var at: Date
@@ -275,10 +286,10 @@ final class AutoCommander {
             keyStored = true
             let payload = autoOpCmd(action: control.action, value: value, key: key, now: now, cmdId: id)
             let ok = publish(Self.topic, payload)
-            rec = AutoSent(control: control, cmdId: id, at: now, sent: ok, notSentWhy: ok ? nil : "link")
+            rec = AutoSent(control: control, value: value.text, cmdId: id, at: now, sent: ok, notSentWhy: ok ? nil : "link")
         } else {
             keyStored = false
-            rec = AutoSent(control: control, cmdId: id, at: now, sent: false, notSentWhy: "no key")
+            rec = AutoSent(control: control, value: value.text, cmdId: id, at: now, sent: false, notSentWhy: "no key")
         }
         if control == .stop { stopSent = rec } else { last = rec }
     }
@@ -305,7 +316,7 @@ final class AutoCommander {
         if let gate { return AutoLine(text: gate, tone: .mute) }
         guard let s = last else { return nil }
         let age = now.timeIntervalSince(s.at)
-        let name = s.control.label
+        let name = s.control == .band ? "BAND \(s.value ?? "?")" : s.control.label
         if !s.sent {
             if age >= autoProblemShowTime { return nil }
             return AutoLine(text: "\(name) NOT SENT\(s.notSentWhy == "no key" ? " · no key" : "")", tone: .amber,
@@ -324,6 +335,14 @@ final class AutoCommander {
             return AutoLine(text: "\(name) · NO ANSWER", tone: .amber, control: s.control, problem: true)
         }
         return AutoLine(text: "\(name) SENT", tone: .mute, control: s.control)
+    }
+
+    /// The band of the open band request of this page: sent, not refused,
+    /// and the radio not yet on it (the amber pill of hf_console). Nil
+    /// without one.
+    func requestedBand(current: String?) -> String? {
+        guard let s = last, s.control == .band, s.sent, !s.refused, let b = s.value, b != current else { return nil }
+        return b
     }
 
     /// The control whose last command was refused or got no answer.
