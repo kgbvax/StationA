@@ -40,6 +40,7 @@ targets:
           - IBMPlexMono-Medium.ttf
           - IBMPlexMono-SemiBold.ttf
           - IBMPlexMono-Bold.ttf
+          - IBMPlexMono-ExtraLight.ttf
           - IBMPlexSans-Regular.ttf
           - IBMPlexSans-Medium.ttf
           - IBMPlexSans-SemiBold.ttf
