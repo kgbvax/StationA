@@ -179,6 +179,7 @@ All shared docs are in `docs/` in this repo:
 | Station architecture diagram | `docs/architecture.svg` (source `docs/architecture.d2`) |
 | Chasing Stations domain architecture (target roles: clusters, bmrec, station-log (retired 2026-11-13, now the opsotter log database), chase-queue, chaseq-ui) | opsotter `operating/docs/chasing-stations-architecture.md` (moved 2026-11-13) |
 | Feature plans | `docs/plans/` |
+| Documented solutions to past problems (bugs, host and network fixes), one file per problem, by category, YAML frontmatter (`module`, `tags`, `problem_type`); relevant when debugging or changing a documented area | `docs/solutions/` |
 
 All components live as subdirectories of this one repo, so the shared docs path
 relative to any component is `../docs/` (e.g. `../docs/station-integration-model.md`
