@@ -8,8 +8,8 @@ The wire contract is `docs/interfaces/auto-op-mqtt-api.md` in the 75auto reposit
 
 The layout follows the landscape 75AUTO page of hf_console, at twice its size for reading across the room:
 
-- The status strip: session state or OFFLINE, REPLAY, the mode with the presence countdown, and the age of the data in a pill of fixed width (RETAINED, the host and age, or DATA STALE).
-- The readouts: band and mode, the dial, and TX or RX with the slot bar.
+- The status strip: the session state when the session does not run (OFFLINE, stopped, and so on), REPLAY, the mode with the presence countdown, TX or RX with the slot bar, and the age of the data in a pill of fixed width (RETAINED, the host and age, or DATA STALE).
+- The readouts band and mode, and the dial, above the band column and the band activity.
 - The band column with the band values, the current band, a band change in progress, and better bands (a thin green line). A band without a value shows a dash and is dimmed. Under the value, the beam sector of the needed stations of the band (`bands[].beam`, for example WSW), when 75auto has one.
 - The band activity, the path map, and the DX card with the QSO stage chips, the callbook picture, name, and distance.
 - The QSO stage chips CALL, RPT, R+RPT, RR73 and LOG follow the newest message between the DX and this station, in either direction (`station.qso_stage`). The current chip is filled and carries an arrow: → for a message 75auto sent, ← for one the DX sent (`station.qso_stage_from`). The chips before it are green, the chips after it dark, so the row steps back when the DX repeats a message. Before the first message with a new target, CALL shows with a wide accent outline: 75auto is about to call.
