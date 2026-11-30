@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'ant_mode.dart' show nudgeOverride;
 
 // Port→name map. Source of truth is antennaselect/config.example.toml [wiring_map].
-// port2 and port3 are not wired at Mühle, so they are omitted from the UI.
+// port2 is not wired at Mühle, so it is omitted from the UI. port3 carries the
+// passive 40 m Vertical.
 const antennaMap = {
   'off': 'GND',
   'port1': 'Dummy',
+  'port3': 'Vertical',
   'port4': 'Ultrabeam',
   'port5': 'Port 5',
   'port6': 'Fan dipole',
@@ -438,6 +440,14 @@ String tunerTunePayload(String mode) => cmdPayload('tune', mode);
 String antennaSelectPayload(String request) => jsonEncode({'request': request});
 
 String antennaSwitchPayload(String port) => jsonEncode({'select': port});
+
+/// The operator's antenna for [band] (antennaselect `band_choice`): one of the
+/// band's option ports. One-shot: publish NOT retained, although the
+/// antenna-select topic's retained message is the auto/manual steady state —
+/// antennaselect persists the choice itself.
+String antennaChoosePayload(String band, String port) => jsonEncode({
+      'choose': {'band': band, 'port': port},
+    });
 
 // --- Radio DVK + band ---------------------------------------------------------
 
