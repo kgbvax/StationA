@@ -11,8 +11,8 @@ and labels each spot with the antenna that was on the air in its slot.
 ## How it works
 
 - `run` sends the one-shot antenna-select band choice
-  `{"choose":{"band":"40m","port":…}}` on `muehle/hf/antenna-select/cmd`. A block of 4
-  slots (60 s) on antenna A follows a block of 4 slots on antenna B. The command goes out
+  `{"choose":{"band":"40m","port":…}}` on `muehle/hf/antenna-select/cmd`. A block of 20
+  slots (5 min) on antenna A follows a block of 20 slots on antenna B. The command goes out
   13.5 s into the last slot of a block, after the FT8 audio ends. antenna-select holds a
   port change while the radio transmits.
 - `run` records `ant-switch/state.selected` (the real port), the `radio/state.tx` edges and
@@ -53,13 +53,13 @@ and labels each spot with the antenna that was on the air in its slot.
    `tonight.hb9hit.json`. In "Comparison on common counterparts", set the reference to
    Vertical and the time tolerance to ±2 min.
 
-Flags: `-a port3:Vertical -b "port6:Fan dipole"` select the antennas, `-block 4` sets the
+Flags: `-a port3:Vertical -b "port6:Fan dipole"` select the antennas, `-block 20` sets the
 slots per antenna, and `-band 40m` sets the band. `run` stops with an error if the radio is
 not on the band, if antenna-select is not in `auto`, or if the band offers no such choice.
 
 ## Limits
 
-- The two antennas are not on the air at the same time. The one-minute alternation and a
+- The two antennas are not on the air at the same time. The 5-minute alternation and a
   long run average out the change in propagation. A split by time alone (for example 20
   minutes per antenna) showed a 3 dB difference in a test that came from propagation only.
 - A switch command counts as station activity, so the idle standby does not start during

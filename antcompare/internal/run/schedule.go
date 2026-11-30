@@ -11,7 +11,7 @@ const SlotSeconds = 15
 // after the FT8 audio (0.5 .. 13.14 s), before the next slot starts.
 const PublishOffset = 13500 * time.Millisecond
 
-// Schedule alternates two antennas in blocks of Block FT8 slots. Block 4 (60 s)
+// Schedule alternates two antennas in blocks of Block FT8 slots. Block 20 (5 min)
 // gives each antenna both an even and an odd slot per block, so neither antenna
 // only ever hears one slot parity.
 type Schedule struct {

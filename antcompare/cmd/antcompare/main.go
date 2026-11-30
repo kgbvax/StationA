@@ -91,7 +91,7 @@ func cmdRun(args []string, log *slog.Logger) error {
 	band := fs.String("band", "40m", "test band (must have an antenna-select band choice)")
 	a := fs.String("a", "port3:Vertical", "reference antenna port:label")
 	b := fs.String("b", "port6:Fan dipole", "compared antenna port:label")
-	block := fs.Int("block", 4, "FT8 slots per antenna before switching (even number keeps both slot parities)")
+	block := fs.Int("block", 20, "FT8 slots per antenna before switching, 20 = 5 min (even number keeps both slot parities)")
 	dur := fs.Duration("duration", 90*time.Minute, "run length")
 	out := fs.String("out", "antcompare-"+time.Now().UTC().Format("20060102-1504")+".jsonl", "session file (appended)")
 	_ = fs.Parse(args)

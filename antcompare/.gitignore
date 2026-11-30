@@ -1,2 +1,3 @@
 *.jsonl
 *.hb9hit.json
+/antcompare
