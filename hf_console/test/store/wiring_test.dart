@@ -265,4 +265,14 @@ void main() {
       expect(c(1), isNot(c(2)));
     });
   });
+
+  test('antennaChoosePayload carries band and port under choose', () {
+    expect(jsonDecode(antennaChoosePayload('40m', 'port6')), {
+      'choose': {'band': '40m', 'port': 'port6'},
+    });
+  });
+
+  test('antennaMap names port3 the Vertical', () {
+    expect(antennaMap['port3'], 'Vertical');
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hf_console/store/bus_store.dart';
@@ -23,11 +25,12 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
       await tester.pumpAndSettle();
 
-      // port2/port3 are not wired at Mühle and must not appear; port5 is
-      // not offered in the console either.
+      // port2 is not wired at Mühle and must not appear; port5 is not
+      // offered in the console either. port3 carries the 40 m Vertical.
       expect(find.textContaining('PORT 2'), findsNothing);
       expect(find.textContaining('PORT 3'), findsNothing);
       expect(find.textContaining('PORT 5'), findsNothing);
+      expect(find.widgetWithText(ElevatedButton, 'VERTICAL'), findsOneWidget);
     });
 
     testWidgets('publishes antenna-select request in auto mode', (tester) async {
@@ -247,6 +250,96 @@ void main() {
       // No header anymore: an unknown state must not paint Grounded red.
       // No header anymore; unknown state must not paint the GND button red.
       expect(buttonBg(tester, 'GND'), isNot(AppTheme.red));
+    });
+  });
+
+  group('AntennaPanel band choice', () {
+    void setChoice(BusStore store, {String mode = 'auto', bool selectOnline = true}) {
+      store.setAntenna(selected: 'port3', settled: true, mode: mode);
+      store.applyState('muehle/hf/antenna-select', {
+        'mode': mode,
+        'device_online': true,
+        'band_choice': {
+          'band': '40m',
+          'options': ['port3', 'port6'],
+          'selected': 'port3',
+        },
+      });
+      if (!selectOnline) store.applyStatus('muehle/hf/antenna-select', 'offline');
+    }
+
+    final row = find.byKey(const ValueKey('antenna-band-choice'));
+    Finder inRow(String label) => find.descendant(of: row, matching: find.widgetWithText(ElevatedButton, label));
+
+    testWidgets('shows the band row and sends an unretained choose', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      setChoice(store);
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(row, findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text('40M')), findsOneWidget);
+      expect(inRow('VERTICAL'), findsOneWidget);
+      expect(inRow('FAN DIPOLE'), findsOneWidget);
+
+      await tester.tap(inRow('FAN DIPOLE'));
+      await tester.pumpAndSettle();
+
+      expect(mqtt.publishes.length, 1);
+      expect(mqtt.publishes.first.topic, 'muehle/hf/antenna-select/cmd');
+      expect(mqtt.publishes.first.retain, isFalse);
+      expect(jsonDecode(mqtt.publishes.first.payload), {
+        'choose': {'band': '40m', 'port': 'port6'},
+      });
+    });
+
+    testWidgets('hidden in manual', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      setChoice(store, mode: 'manual');
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(row, findsNothing);
+    });
+
+    testWidgets('hidden without band_choice', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setAntenna(selected: 'port4', settled: true, mode: 'auto');
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(row, findsNothing);
+    });
+
+    testWidgets('disabled while antenna-select is offline', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      setChoice(store, selectOnline: false);
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<ElevatedButton>(inRow('FAN DIPOLE')).onPressed, isNull);
+    });
+
+    testWidgets('disabled under an ant-mode lock', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      setChoice(store);
+      store.setAntMode('storm');
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<ElevatedButton>(inRow('FAN DIPOLE')).onPressed, isNull);
+      await tester.tap(inRow('FAN DIPOLE'), warnIfMissed: false);
+      expect(mqtt.publishes, isEmpty);
     });
   });
 }

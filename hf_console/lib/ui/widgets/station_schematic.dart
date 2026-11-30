@@ -138,16 +138,15 @@ class _StationSchematicState extends State<StationSchematic> {
 
 /// Antenna-switch ports in drawing order: map key, label, wiper angle (°,
 /// 0 = right, clockwise), row of the antenna it feeds. Keys follow
-/// `antennaMap` in wiring.dart (a test holds the two together). Which port
-/// carries the Ultrabeam is still an open question — see the port-3/4 entry
-/// in docs/known-issues.md.
+/// `antennaMap` in wiring.dart (a test holds the two together).
 @visibleForTesting
 const schematicPorts = [
   (port: 'port4', name: 'Ultrabeam', ang: -62.0, row: 358.0),
-  (port: 'port6', name: 'Fan dipole', ang: -24.0, row: 398.0),
-  (port: 'port5', name: 'Port 5', ang: 10.0, row: 426.0),
-  (port: 'port1', name: 'Dummy load', ang: 42.0, row: 452.0),
-  (port: 'off', name: 'Ground', ang: 78.0, row: 480.0),
+  (port: 'port6', name: 'Fan dipole', ang: -32.0, row: 398.0),
+  (port: 'port3', name: 'Vertical', ang: -6.0, row: 424.0),
+  (port: 'port5', name: 'Port 5', ang: 18.0, row: 446.0),
+  (port: 'port1', name: 'Dummy load', ang: 44.0, row: 468.0),
+  (port: 'off', name: 'Ground', ang: 72.0, row: 492.0),
 ];
 const _sel = Offset(505, 388);
 const double _selR = 20, _selTerm = 31;
@@ -684,9 +683,10 @@ List<Widget> _antennaLabels(StationSchematicModel m) {
     _text(658, 355, 'Ultrabeam', name),
     _text(658, 371, sub, _mono(11.5, color: qU == SlotQuality.ok ? AppTheme.txtMute : AppTheme.txtFaint), width: 90),
     _text(658, 402, 'Fan dipole', name),
-    _text(658, 430, 'Port 5', _mono(12, color: AppTheme.txtFaint)),
-    _text(658, 456, 'Dummy load', name),
-    _text(658, 484, 'Ground', name),
+    _text(658, 428, 'Vertical', name),
+    _text(658, 450, 'Port 5', _mono(12, color: AppTheme.txtFaint)),
+    _text(658, 472, 'Dummy load', name),
+    _text(658, 496, 'Ground', name),
   ];
 }
 
@@ -1408,32 +1408,44 @@ class _SchematicPainter extends CustomPainter {
         ..close(),
       dip,
     );
+    // Vertical (40 m): a monopole radiator on two drooping radials.
+    final vert = ink(s.port == 'port3', 1.8);
+    c.drawPath(
+      Path()
+        ..moveTo(586, 424)
+        ..lineTo(596, 424)
+        ..lineTo(596, 405)
+        ..moveTo(588, 430)
+        ..lineTo(596, 424)
+        ..lineTo(604, 430),
+      vert,
+    );
     // Port 5: open terminal.
-    c.drawCircle(const Offset(590, 426), 3, ink(false, 1.4));
+    c.drawCircle(const Offset(590, 446), 3, ink(false, 1.4));
     // Dummy load: resistor to ground.
     c.drawPath(
       Path()
-        ..moveTo(586, 452)
-        ..lineTo(592, 452)
-        ..lineTo(595, 446)
-        ..lineTo(601, 458)
-        ..lineTo(607, 446)
-        ..lineTo(613, 458)
-        ..lineTo(616, 452)
-        ..lineTo(622, 452)
-        ..lineTo(622, 460),
+        ..moveTo(586, 468)
+        ..lineTo(592, 468)
+        ..lineTo(595, 462)
+        ..lineTo(601, 474)
+        ..lineTo(607, 462)
+        ..lineTo(613, 474)
+        ..lineTo(616, 468)
+        ..lineTo(622, 468)
+        ..lineTo(622, 474),
       ink(s.port == 'port1', 1.6),
     );
-    _ground(c, const Offset(622, 460), ink(s.port == 'port1', 1.6));
+    _ground(c, const Offset(622, 474), ink(s.port == 'port1', 1.6));
     // Ground position.
     c.drawPath(
       Path()
-        ..moveTo(586, 480)
-        ..lineTo(594, 480)
-        ..lineTo(594, 486),
+        ..moveTo(586, 492)
+        ..lineTo(594, 492)
+        ..lineTo(594, 497),
       ink(s.port == 'off', 1.6),
     );
-    _ground(c, const Offset(594, 486), ink(s.port == 'off', 1.6));
+    _ground(c, const Offset(594, 497), ink(s.port == 'off', 1.6));
 
     // X-Quad: the same Yagi taper (it beams along the az rotator, to the
     // right), each crossed element seen end-on as a dot.
