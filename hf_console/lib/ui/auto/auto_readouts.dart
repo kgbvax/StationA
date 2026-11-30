@@ -20,6 +20,88 @@ const autoReadoutRowHeight = 50.0;
 /// The QSO stages in order (contract §5.3, `station.qso_stage`).
 const qsoStages = ['CALL', 'RPT', 'R+RPT', 'RR73', 'LOG'];
 
+/// What the message of each QSO stage is, for the tooltips.
+const _stageMeaning = {
+  'CALL': 'the call with the locator',
+  'RPT': 'the signal report',
+  'R+RPT': 'the report back with R',
+  'RR73': 'RR73 or RRR, the end of the QSO',
+  'LOG': 'the QSO in the log',
+};
+
+/// The tooltip of the QSO stage chip [stage] in [state], from [view] now:
+/// what the stage is and where the QSO with the DX call is. The lit chip
+/// says who sent the message, quotes it when the view has it, and gives the
+/// try or the repeat count. [live] false adds that the data is not fresh.
+String qsoStageTip(String stage, AutoStageState state, AutoOpView? view, {bool live = true}) {
+  final st = view?.station;
+  final call = st?.dxCall ?? '';
+  final meaning = _stageMeaning[stage] ?? stage;
+  final head = '$stage ($meaning)';
+  final String body;
+  if (call.isEmpty) {
+    body = '$head: no DX call.';
+  } else {
+    switch (state) {
+      case AutoStageState.next:
+        body = '$head: next. No message passed with $call yet; 75auto is about to call or answer it.';
+      case AutoStageState.done:
+        body = '$head: done with $call.';
+      case AutoStageState.dark:
+        body = st?.qsoStage == 'NEXT' || (st?.qsoStage ?? '').isEmpty
+            ? '$head: not reached with $call.'
+            : '$head: not reached with $call. Now at ${st!.qsoStage}.';
+      case AutoStageState.current:
+        if (stage == 'LOG') {
+          body = '$head: the QSO with $call is in the log${st?.band == null ? '' : ' on ${st!.band}'}.';
+        } else {
+          final parts = <String>[];
+          switch (st?.qsoStageFrom) {
+            case 'me':
+              final text = _lastSent(view, call);
+              parts.add(text == null ? '75auto sent this to $call.' : '75auto sent "$text".');
+            case 'dx':
+              final d = _lastHeard(view, call);
+              final snr = d?.snr == null ? '' : ', ${d!.snr} dB';
+              parts.add(d?.text == null ? '$call sent this to us.' : '$call sent "${d!.text}"$snr.');
+            default:
+              parts.add('The newest message with $call.');
+          }
+          final rpt = st?.repeatCount ?? 0;
+          final tries = st?.tryCount ?? 0;
+          if (rpt > 0) {
+            parts.add('Repeat $rpt of the latest message.');
+          } else if (tries > 0) {
+            parts.add('Call $tries without an answer.');
+          }
+          body = '$head: ${parts.join(' ')}';
+        }
+    }
+  }
+  return live ? body : '$body The data is not fresh, so this can be an old stage.';
+}
+
+/// The text of the newest transmitted line to [call], or null.
+String? _lastSent(AutoOpView? view, String call) {
+  AutoOpTxLine? best;
+  for (final t in view?.txLines ?? const <AutoOpTxLine>[]) {
+    final text = t.text;
+    if (text == null || !text.split(' ').contains(call)) continue;
+    if (best == null || (t.periodStartMs ?? 0) >= (best.periodStartMs ?? 0)) best = t;
+  }
+  return best?.text;
+}
+
+/// The newest decode from [call] to this station, or null.
+AutoOpDecode? _lastHeard(AutoOpView? view, String call) {
+  AutoOpDecode? best;
+  for (final d in view?.decodes ?? const <AutoOpDecode>[]) {
+    if (d.call != call || !d.toMe || d.text == null) continue;
+    if (best == null || (d.periodStartMs ?? 0) >= (best.periodStartMs ?? 0)) best = d;
+  }
+  return best;
+}
+
 class AutoReadouts extends StatelessWidget {
   /// Two rows for a portrait phone instead of one row.
   final bool twoRows;

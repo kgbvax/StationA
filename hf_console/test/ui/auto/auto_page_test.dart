@@ -420,11 +420,16 @@ void main() {
       final doc = busyAutoOpDoc();
       // Out of order on purpose: the selector sorts by dial.
       doc['bands'] = [
-        {'band': '20m', 'dial_hz': 14074000, 'seen': true, 'count': 23, 'period_start_ms': busyNowMs - 10000, 'value': 42},
+        {'band': '20m', 'dial_hz': 14074000, 'seen': true, 'count': 23, 'period_start_ms': busyNowMs - 10000, 'value': 42, 'beam': 'WSW'},
         {'band': '10m', 'dial_hz': 28074000, 'seen': false, 'count': 0, 'period_start_ms': 0},
-        {'band': '40m', 'dial_hz': 7074000, 'seen': true, 'count': 12, 'period_start_ms': busyNowMs - 660000, 'value': 7},
+        {'band': '40m', 'dial_hz': 7074000, 'seen': true, 'count': 12, 'period_start_ms': busyNowMs - 660000, 'value': 7, 'beam': ''},
       ];
       await _pumpAuto(tester, doc: doc);
+      // The beam sector under the value; an empty one shows nothing.
+      expect(_text(tester, 'auto-band-beam-20m'), 'WSW');
+      expect(find.byKey(const ValueKey('auto-band-beam-40m')), findsNothing);
+      expect(find.byKey(const ValueKey('auto-band-beam-10m')), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('auto-band-value-20m'))).style?.fontWeight, FontWeight.w200);
       expect(_text(tester, 'auto-band-value-40m'), '7');
       expect(_text(tester, 'auto-band-value-20m'), '42');
       expect(_text(tester, 'auto-band-value-10m'), '–');

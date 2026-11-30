@@ -1,5 +1,5 @@
 /// The status part of the top bar of the 75AUTO page: the session pill
-/// (with REPLAY), the mode and presence chip, and the age of the
+/// (with REPLAY; no pill while the session runs and 75auto is online), the mode and presence chip, and the age of the
 /// data from bwpc. No clock: the room goes to the status.
 ///
 /// In landscape the strip sits in the one row of the console top bar. When
@@ -114,7 +114,9 @@ class AutoStatusStrip extends StatelessWidget {
           dot: AppTheme.red, key: const ValueKey('auto-session')));
     } else if (status == null && view == null) {
       items.add(_Item('session', '75AUTO ?', AppTheme.txtMute, key: const ValueKey('auto-session')));
-    } else {
+    } else if (view?.session?.state != 'running' || status != 'online') {
+      // A running session needs no pill: the page itself shows it runs.
+      // Offline, connecting, ended and unknown keep their pill.
       final state = view?.session?.state;
       final (text, color) = switch (state) {
         'running' => ('RUNNING', AppTheme.green),

@@ -30,6 +30,7 @@ import '../theme.dart';
 import 'auto_card.dart';
 import 'auto_live.dart';
 import 'auto_readouts.dart';
+import 'auto_tips.dart';
 import 'next_action_card.dart';
 
 class DxCard extends StatelessWidget {
@@ -104,7 +105,7 @@ class DxCard extends StatelessWidget {
                 ).copyWith(height: 1.25),
               ),
             const SizedBox(height: 3),
-            _StageChips(call: hasDx ? call : null, stage: st?.qsoStage, from: st?.qsoStageFrom),
+            _StageChips(call: hasDx ? call : null, view: view),
             const SizedBox(height: 6),
             Expanded(
               child: hasDx
@@ -197,7 +198,7 @@ class DxSummary extends StatelessWidget {
                   style: AppTheme.body(13, weight: FontWeight.w600).copyWith(height: 1.3),
                 ),
               const SizedBox(height: 3),
-              _StageChips(call: call, stage: st?.qsoStage, from: st?.qsoStageFrom),
+              _StageChips(call: call, view: view),
             ] else if (view?.latched != true && pending == null)
               Text(
                 call == null ? '?' : t.what,
@@ -228,14 +229,20 @@ class DxSummary extends StatelessWidget {
 /// is lit or done. Without a DX call, or with a missing or unknown stage, no
 /// chip is lit. The chips fade while the data is not fresh: a retained stage
 /// of a session that has stopped is not a live stage.
+///
+/// Each chip has a tooltip for its state now (`qsoStageTip`): done, not
+/// reached, or for the lit chip who sent what, with the message text and
+/// the try or repeat count.
 class _StageChips extends StatelessWidget {
   final String? call;
-  final String? stage;
+  final AutoOpView? view;
+
+  const _StageChips({required this.call, required this.view});
+
+  String? get stage => view?.station?.qsoStage;
 
   /// `me`, `dx`, or empty or null for no arrow.
-  final String? from;
-
-  const _StageChips({required this.call, required this.stage, required this.from});
+  String? get from => view?.station?.qsoStageFrom;
 
   @override
   Widget build(BuildContext context) {
@@ -263,10 +270,13 @@ class _StageChips extends StatelessWidget {
             key: const ValueKey('auto-stage-row'),
             children: [
               for (var i = 0; i < qsoStages.length; i++) ...[
-                AutoStageChip(
-                  qsoStages[i],
-                  state: stateOf(i),
-                  arrow: i == now && qsoStages[i] != 'LOG' ? arrow : null,
+                autoTip(
+                  qsoStageTip(qsoStages[i], stateOf(i), view, live: live.live),
+                  AutoStageChip(
+                    qsoStages[i],
+                    state: stateOf(i),
+                    arrow: i == now && qsoStages[i] != 'LOG' ? arrow : null,
+                  ),
                 ),
                 const SizedBox(width: 3),
               ],
