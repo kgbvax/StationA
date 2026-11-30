@@ -1,8 +1,11 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hf_console/mqtt/mqtt_service.dart';
 import 'package:hf_console/store/bus_store.dart';
+
+import '../support/fake_mqtt_service.dart';
 
 // Ingestion-batch semantics (review T2): the `updates` listener is
 // broker-bound, so the batch path is exercised through the ingest test seam.
@@ -30,5 +33,58 @@ void main() {
 
     expect(store.slots['muehle/hf/pa']?.state, isNull);
     expect(store.malformedPayloads, 1);
+  });
+
+  group('a lost /state of 75auto', () {
+    const beat = 'muehle/hf/auto-op/beat';
+    const state = 'muehle/hf/auto-op/state';
+    List<int> doc(int seq) => utf8.encode(jsonEncode({'seq': seq, 'ts': '2026-11-30T09:00:00Z'}));
+    List<int> beatOf(int seq) => utf8.encode(jsonEncode({'state_seq': seq}));
+
+    test('a beat with a higher state_seq fetches the retained /state once per interval', () {
+      var now = DateTime.utc(2026, 11, 30, 9);
+      withClock(Clock(() => now), () {
+        final store = BusStore();
+        final svc = FakeMqttService(store);
+        svc.ingest(state, doc(811));
+        svc.ingest(beat, beatOf(811));
+        expect(svc.briefSubscriptions, isEmpty);
+        // /state 812 is lost; the beats name it.
+        svc.ingest(beat, beatOf(812));
+        expect(svc.briefSubscriptions, [state]);
+        now = now.add(const Duration(seconds: 2));
+        svc.ingest(beat, beatOf(812));
+        expect(svc.briefSubscriptions, hasLength(1), reason: 'one fetch per interval');
+        // The retained copy brings 812; the beats agree again.
+        svc.ingest(state, doc(812), retained: true);
+        expect(store.autoOp?.seq, 812);
+        now = now.add(MqttService.refetchInterval);
+        svc.ingest(beat, beatOf(812));
+        expect(svc.briefSubscriptions, hasLength(1));
+      });
+    });
+
+    test('no fetch without a /state, and a down link fetches later', () {
+      final store = BusStore();
+      final svc = FakeMqttService(store);
+      svc.ingest(beat, beatOf(5));
+      expect(svc.briefSubscriptions, isEmpty, reason: 'no view to be behind');
+      svc.ingest(state, doc(4));
+      svc.linkUp = false;
+      svc.ingest(beat, beatOf(5));
+      expect(svc.briefSubscriptions, isEmpty);
+      svc.linkUp = true;
+      svc.ingest(beat, beatOf(5));
+      expect(svc.briefSubscriptions, [state]);
+    });
+
+    test('a lower state_seq after a 75auto restart fetches too', () {
+      final store = BusStore();
+      final svc = FakeMqttService(store);
+      svc.ingest(state, doc(5000));
+      // 75auto restarted; its /state seq 1 is lost.
+      svc.ingest(beat, beatOf(1));
+      expect(svc.briefSubscriptions, [state]);
+    });
   });
 }

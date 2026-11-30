@@ -28,6 +28,19 @@ class FakeMqttService extends MqttService {
   void dispose() {}
 
   void resetPublishes() => publishes.clear();
+
+  /// The topics of [subscribeBriefly], in order.
+  final List<String> briefSubscriptions = [];
+
+  /// False: the link is down, nothing is subscribed.
+  bool linkUp = true;
+
+  @override
+  bool subscribeBriefly(String topic, Duration hold) {
+    if (!linkUp) return false;
+    briefSubscriptions.add(topic);
+    return true;
+  }
 }
 
 class PublishRecord {

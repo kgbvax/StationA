@@ -244,10 +244,23 @@ class BusStore extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (addr == autoOpSlot) _autoOpBeat = AutoOpBeat.fromBeat(value);
+    if (addr == autoOpSlot) {
+      final beat = _autoOpBeat = AutoOpBeat.fromBeat(value);
+      // A /beat names the seq of the latest /state. Another seq than the
+      // one of the view here: a /state did not arrive, and the view is
+      // behind until the next change of 75auto (often a whole period). A
+      // lower seq counts too: 75auto starts again at 1 after a restart.
+      final have = _freshness[addr]?.seq;
+      final want = beat.stateSeq;
+      if (want != null && have != null && want != have) onStateLost?.call(addr);
+    }
     _markFresh(addr);
     notifyListeners();
   }
+
+  /// Called with the slot address when a /beat shows a lost /state. The MQTT
+  /// service then fetches the retained /state again.
+  void Function(String addr)? onStateLost;
 
   UnmodifiableMapView<String, Slot> get slots => UnmodifiableMapView(_slots);
   UnmodifiableListView<FaultRecord> get faultHistory => UnmodifiableListView(_faultHistory);

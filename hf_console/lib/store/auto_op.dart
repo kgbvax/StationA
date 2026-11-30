@@ -620,8 +620,9 @@ class AutoOpView {
 class AutoOpBeat {
   final String? ts;
 
-  /// The `seq` of the latest `/state`. A value above the `seq` that the page
-  /// has tells that a `/state` was lost.
+  /// The `seq` of the latest `/state`. Another value than the `seq` that
+  /// the page has tells that a `/state` was lost (lower after a restart of
+  /// 75auto, which starts again at 1).
   final int? stateSeq;
   final int? nowMs;
   final int? slotOffsetMs;

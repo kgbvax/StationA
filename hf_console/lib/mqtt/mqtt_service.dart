@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mqtt_client/mqtt_client.dart';
 import 'package:typed_data/typed_data.dart';
@@ -48,7 +49,75 @@ class MqttService {
   // this window (one keep-alive cycle plus the pong watchdog).
   static const _livenessWindow = Duration(seconds: _keepAlive + _noResponsePeriod);
 
-  MqttService(this.store);
+  MqttService(this.store) {
+    store.onStateLost = refetchState;
+  }
+
+  /// When [refetchState] last fetched a /state, by slot address.
+  final Map<String, DateTime> _refetchAt = {};
+
+  /// At most one fetch of a lost /state per slot in this time. A /beat comes
+  /// every 2 s; a retained /state that is still behind (75auto spent a seq
+  /// without a /state) must not start a fetch on every beat.
+  static const refetchInterval = Duration(seconds: 10);
+
+  /// How long the extra subscription of a fetch stays. The broker sends the
+  /// retained copy right after the SUBACK.
+  static const _refetchHold = Duration(seconds: 3);
+
+  /// Fetches the retained /state of [addr] again after a /beat showed that
+  /// a /state was lost: a subscription to the state topic makes the broker
+  /// send its retained copy, which is the latest /state. The subscription
+  /// goes again after [_refetchHold]; until then a /state can arrive twice,
+  /// which changes nothing (same seq).
+  void refetchState(String addr) {
+    final now = clock.now();
+    final last = _refetchAt[addr];
+    if (last != null && now.difference(last) < refetchInterval) return;
+    if (!subscribeBriefly('$addr/state', _refetchHold)) return;
+    _refetchAt[addr] = now;
+  }
+
+  /// Subscribes to [topic] at QoS 1 for [hold], for the retained copy.
+  /// Returns false when the link is down.
+  @protected
+  bool subscribeBriefly(String topic, Duration hold) {
+    final client = _client;
+    if (client == null || client.connectionStatus?.state != MqttConnectionState.connected) return false;
+    switch (client.getSubscriptionsStatus(topic)) {
+      case MqttSubscriptionStatus.pending:
+        // A SUBSCRIBE of the topic is out; its SUBACK brings the retained
+        // copy. A second subscribe would send nothing.
+        return false;
+      case MqttSubscriptionStatus.active:
+        // A leftover of an earlier fetch. The library sends no SUBSCRIBE
+        // for a topic that it holds, so drop it first (the library removes
+        // it at once); the broker takes the UNSUBSCRIBE before the new
+        // SUBSCRIBE.
+        client.unsubscribe(topic);
+      case MqttSubscriptionStatus.doesNotExist:
+        break;
+    }
+    client.subscribe(topic, MqttQos.atLeastOnce);
+    _releaseLater(client, topic, hold, 10);
+    return true;
+  }
+
+  /// Unsubscribes [topic] after [after]. The library unsubscribes only a
+  /// confirmed subscription, so while the SUBACK is not in (slow link, or a
+  /// resubscribe after a reconnect) it tries again each second, [tries]
+  /// times.
+  void _releaseLater(MqttClient client, String topic, Duration after, int tries) {
+    Timer(after, () {
+      if (_disposed || !identical(_client, client)) return;
+      final status = client.getSubscriptionsStatus(topic);
+      if (status == MqttSubscriptionStatus.active) {
+        client.unsubscribe(topic);
+      } else if (status == MqttSubscriptionStatus.pending && tries > 0) {
+        _releaseLater(client, topic, const Duration(seconds: 1), tries - 1);
+      }
+    });
+  }
 
   bool get _hasParams =>
       _host != null && _port != null && _username != null && _password != null;
@@ -185,7 +254,9 @@ class MqttService {
       store.markConnected();
       // Fires on every CONNACK, auto-reconnects included; subscribing is
       // idempotent in the library.
-      client.subscribe('muehle/#', MqttQos.atMostOnce);
+      // QoS 1: the broker resends what the link did not acknowledge, so a
+      // /state of 75auto (QoS 1 from its side) is not lost on this leg.
+      client.subscribe('muehle/#', MqttQos.atLeastOnce);
     };
     client.onDisconnected = () {
       if (_disposed) return;
