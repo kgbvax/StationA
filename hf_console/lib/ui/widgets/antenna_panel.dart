@@ -64,8 +64,22 @@ class AntennaPanel extends StatelessWidget {
     // Only a confirmed state may claim it; unknown must not.
     final grounded = selectedRaw == 'off';
 
+    // Per-band antenna choice (antennaselect `band_choice`): present only
+    // while the current band has more than one antenna (40 m: Vertical or
+    // Fan dipole). In auto, a tap on one of those port keys is the band
+    // choice, not an operator hold: antennaselect keeps the choice for that
+    // band only, so leaving 40 m does not drag the antenna along.
+    final choice = _BandChoice.parse(store.stateValueAs<Map>('muehle/hf/antenna-select', 'band_choice'));
+    bool isChoice(String port) => choice != null && mode == 'auto' && selectOnline && choice.options.contains(port);
+
     void selectPort(String port) {
       if (!switchOnline || locked) return;
+      if (isChoice(port)) {
+        // One-shot: antennaselect persists the choice itself, so a retained
+        // copy must never sit on the topic that carries the auto/manual mode.
+        mqtt.publish(cmdTopic('hf/antenna-select'), antennaChoosePayload(choice!.band, port), retain: false);
+        return;
+      }
       // In manual mode the operator drives the switch directly. In auto mode,
       // send a request to antenna-select if it is online; otherwise fall back
       // to driving the switch directly.
@@ -90,20 +104,6 @@ class AntennaPanel extends StatelessWidget {
           retain: cmdRetain['muehle/hf/ant-switch']!,
         );
       }
-    }
-
-    // Per-band antenna choice (antennaselect `band_choice`): present only
-    // while the current band has more than one antenna. Auto mode only — in
-    // manual the operator picks the port directly.
-    final choice = _BandChoice.parse(store.stateValueAs<Map>('muehle/hf/antenna-select', 'band_choice'));
-    final showChoice = choice != null && mode == 'auto';
-    final choiceEnabled = selectOnline && !locked;
-
-    void choose(String port) {
-      if (!choiceEnabled || choice == null) return;
-      // One-shot: antennaselect persists the choice itself, so a retained
-      // copy must never sit on the topic that carries the auto/manual mode.
-      mqtt.publish(cmdTopic('hf/antenna-select'), antennaChoosePayload(choice.band, port), retain: false);
     }
 
     void setMode(String newMode) {
@@ -134,70 +134,41 @@ class AntennaPanel extends StatelessWidget {
           Padding(
             // Top padding clears the corner-overlaid status pill.
             padding: const EdgeInsets.fromLTRB(12, 26, 12, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ..._ports.map((port) {
-                      final label = antennaMap[port] ?? port;
-                      final isActive = port == selected;
-                      final direct = isManual || !selectOnline;
-                      return ElevatedButton(
-                        // Exactly selectPort's guard: direct-drive moves the port
-                        // only with RF inhibited and RX confirmed (fail closed).
-                        onPressed: switchOnline && !locked && (!direct || rfSafe) ? () => selectPort(port) : null,
-                        // Grounded is the one selection that prevents operation,
-                        // so even while active it renders in solid red, not accent.
-                        style: AppTheme.actionButton(
-                          dangerActive: isActive && grounded,
-                          active: isActive && !grounded,
-                        ),
-                        child: Text(label.toUpperCase()),
-                      );
-                    }),
-                    const SizedBox(width: 20),
-                    ElevatedButton(
-                      onPressed: selectOnline ? () => setMode('auto') : null,
-                      style: AppTheme.actionButton(active: managed && mode == 'auto'),
-                      child: const Text('AUTO'),
+                ..._ports.map((port) {
+                  final label = antennaMap[port] ?? port;
+                  final isActive = port == selected;
+                  final direct = isManual || !selectOnline;
+                  return ElevatedButton(
+                    // Exactly selectPort's guard: direct-drive moves the port
+                    // only with RF inhibited and RX confirmed (fail closed).
+                    onPressed: switchOnline && !locked && (!direct || rfSafe) ? () => selectPort(port) : null,
+                    // Grounded is the one selection that prevents operation,
+                    // so even while active it renders in solid red, not accent.
+                    style: AppTheme.actionButton(
+                      dangerActive: isActive && grounded,
+                      active: isActive && !grounded,
                     ),
-                    // Manual routing overrides the reconciler — amber pulse while
-                    // engaged: an operator hold, not a fault (unlike the grounded
-                    // port buttons, which stay red).
-                    PulsingAmberButton(
-                      onPressed: selectOnline ? () => setMode('manual') : null,
-                      engaged: isManual,
-                      child: const Text('MANUAL'),
-                    ),
-                  ],
+                    child: Text(label.toUpperCase()),
+                  );
+                }),
+                const SizedBox(width: 20),
+                ElevatedButton(
+                  onPressed: selectOnline ? () => setMode('auto') : null,
+                  style: AppTheme.actionButton(active: managed && mode == 'auto'),
+                  child: const Text('AUTO'),
                 ),
-                if (showChoice) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    key: const ValueKey('antenna-band-choice'),
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 44,
-                        child: Text(
-                          choice.band.toUpperCase(),
-                          style: AppTheme.mono(12, color: AppTheme.txtMute, weight: FontWeight.w700),
-                        ),
-                      ),
-                      ...choice.options.map((port) => ElevatedButton(
-                            onPressed: choiceEnabled ? () => choose(port) : null,
-                            style: AppTheme.actionButton(active: port == choice.selected),
-                            child: Text((antennaMap[port] ?? port).toUpperCase()),
-                          )),
-                    ],
-                  ),
-                ],
+                // Manual routing overrides the reconciler — amber pulse while
+                // engaged: an operator hold, not a fault (unlike the grounded
+                // port buttons, which stay red).
+                PulsingAmberButton(
+                  onPressed: selectOnline ? () => setMode('manual') : null,
+                  engaged: isManual,
+                  child: const Text('MANUAL'),
+                ),
               ],
             ),
           ),
@@ -235,13 +206,12 @@ class AntennaPanel extends StatelessWidget {
   }
 }
 
-/// antenna-select `/state.band_choice`: the current band's antenna options
-/// and the one in use. Null unless it is a map with a band and options.
+/// antenna-select `/state.band_choice`: the current band and its antenna
+/// options. Null unless it is a map with a band and options.
 class _BandChoice {
   final String band;
   final List<String> options;
-  final String? selected;
-  const _BandChoice(this.band, this.options, this.selected);
+  const _BandChoice(this.band, this.options);
 
   static _BandChoice? parse(Map? m) {
     if (m == null) return null;
@@ -250,7 +220,6 @@ class _BandChoice {
     if (band is! String || band.isEmpty || opts is! List) return null;
     final options = opts.whereType<String>().toList();
     if (options.isEmpty) return null;
-    final sel = m['selected'];
-    return _BandChoice(band, options, sel is String ? sel : null);
+    return _BandChoice(band, options);
   }
 }

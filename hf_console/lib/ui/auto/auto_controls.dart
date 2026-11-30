@@ -36,9 +36,13 @@ import 'auto_commands.dart';
 import 'auto_live.dart';
 import 'auto_tips.dart';
 
-/// The height of the buttons of the TARGET and MODE cards, and of Stop TX.
+/// The height of the buttons of the TARGET and MODE cards. Arm CQ and
+/// Stop TX have the same height and label size.
 const autoButtonRowHeight = 48.0;
-const autoStopHeight = 60.0;
+const autoStopHeight = autoButtonRowHeight;
+
+/// The label size of all the buttons of the control block.
+const _labelSize = 13.0;
 
 /// The title strip of the TARGET and MODE cards.
 const autoRowTitleHeight = 16.0;
@@ -212,7 +216,7 @@ class _RowButton extends StatelessWidget {
           Text(
             control.label,
             maxLines: 1,
-            style: AppTheme.display(13, color: text, weight: FontWeight.w600, letterSpacing: 0.04),
+            style: AppTheme.display(_labelSize, color: text, weight: FontWeight.w600, letterSpacing: 0.04),
           ),
         ]),
       ),
@@ -296,11 +300,13 @@ class _ArmCq extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(top,
                 key: const ValueKey('auto-arm-cq-label'),
-                style: AppTheme.display(15, color: text, weight: FontWeight.w700, letterSpacing: 0.06)),
+                style: AppTheme.display(_labelSize, color: text, weight: FontWeight.w600, letterSpacing: 0.04)
+                    .copyWith(height: 1.15)),
             if (sub != null)
               Text(sub,
                   key: const ValueKey('auto-arm-cq-sub'),
-                  style: AppTheme.mono(11, color: armed ? text : AppTheme.txtMute, weight: FontWeight.w600)),
+                  style: AppTheme.mono(10, color: armed ? text : AppTheme.txtMute, weight: FontWeight.w600)
+                      .copyWith(height: 1.2)),
           ]),
         ),
       ));
@@ -339,10 +345,10 @@ class _StopTx extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 13, height: 13, color: label),
-              const SizedBox(width: 8),
+              Container(width: 9, height: 9, color: label),
+              const SizedBox(width: 6),
               Text('STOP TX',
-                  style: AppTheme.display(19, color: label, weight: FontWeight.w700, letterSpacing: 0.08)
+                  style: AppTheme.display(_labelSize, color: label, weight: FontWeight.w600, letterSpacing: 0.04)
                       .copyWith(height: 1.15)),
             ]),
             // Only with text, so a plain STOP TX sits in the middle.

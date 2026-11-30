@@ -268,10 +268,9 @@ void main() {
       if (!selectOnline) store.applyStatus('muehle/hf/antenna-select', 'offline');
     }
 
-    final row = find.byKey(const ValueKey('antenna-band-choice'));
-    Finder inRow(String label) => find.descendant(of: row, matching: find.widgetWithText(ElevatedButton, label));
+    Finder key(String label) => find.widgetWithText(ElevatedButton, label);
 
-    testWidgets('shows the band row and sends an unretained choose', (tester) async {
+    testWidgets('no second row: the port keys carry the choice', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       setChoice(store);
@@ -279,12 +278,20 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
       await tester.pumpAndSettle();
 
-      expect(row, findsOneWidget);
-      expect(find.descendant(of: row, matching: find.text('40M')), findsOneWidget);
-      expect(inRow('VERTICAL'), findsOneWidget);
-      expect(inRow('FAN DIPOLE'), findsOneWidget);
+      expect(key('VERTICAL'), findsOneWidget);
+      expect(key('FAN DIPOLE'), findsOneWidget);
+      expect(find.text('40M'), findsNothing);
+    });
 
-      await tester.tap(inRow('FAN DIPOLE'));
+    testWidgets('an option key sends an unretained choose, not a hold', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      setChoice(store);
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(key('FAN DIPOLE'));
       await tester.pumpAndSettle();
 
       expect(mqtt.publishes.length, 1);
@@ -295,37 +302,35 @@ void main() {
       });
     });
 
-    testWidgets('hidden in manual', (tester) async {
+    testWidgets('a key outside the options is still a hold', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      setChoice(store);
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(key('ULTRABEAM'));
+      await tester.pumpAndSettle();
+
+      expect(mqtt.publishes.length, 1);
+      expect(jsonDecode(mqtt.publishes.first.payload), {'request': 'port4'});
+    });
+
+    testWidgets('in manual an option key drives the switch directly', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       setChoice(store, mode: 'manual');
+      store.setRadio();
 
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
       await tester.pumpAndSettle();
 
-      expect(row, findsNothing);
-    });
-
-    testWidgets('hidden without band_choice', (tester) async {
-      final store = BusStore();
-      final mqtt = FakeMqttService(store);
-      store.setAntenna(selected: 'port4', settled: true, mode: 'auto');
-
-      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.tap(key('FAN DIPOLE'));
       await tester.pumpAndSettle();
 
-      expect(row, findsNothing);
-    });
-
-    testWidgets('disabled while antenna-select is offline', (tester) async {
-      final store = BusStore();
-      final mqtt = FakeMqttService(store);
-      setChoice(store, selectOnline: false);
-
-      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
-      await tester.pumpAndSettle();
-
-      expect(tester.widget<ElevatedButton>(inRow('FAN DIPOLE')).onPressed, isNull);
+      expect(mqtt.publishes.length, 1);
+      expect(mqtt.publishes.first.topic, 'muehle/hf/ant-switch/cmd');
     });
 
     testWidgets('disabled under an ant-mode lock', (tester) async {
@@ -337,8 +342,8 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
       await tester.pumpAndSettle();
 
-      expect(tester.widget<ElevatedButton>(inRow('FAN DIPOLE')).onPressed, isNull);
-      await tester.tap(inRow('FAN DIPOLE'), warnIfMissed: false);
+      expect(tester.widget<ElevatedButton>(key('FAN DIPOLE')).onPressed, isNull);
+      await tester.tap(key('FAN DIPOLE'), warnIfMissed: false);
       expect(mqtt.publishes, isEmpty);
     });
   });
