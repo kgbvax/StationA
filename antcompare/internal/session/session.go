@@ -1,0 +1,100 @@
+// Package session is the on-disk record of one antenna A/B run: a JSONL file with
+// one event per line, written by `antcompare run` and read by `antcompare export`.
+package session
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"sync"
+	"time"
+)
+
+// Event kinds.
+const (
+	KindStart = "start" // run parameters (Band, A, B, Restore, Block)
+	KindPort  = "port"  // ant-switch/state.selected changed (Port)
+	KindTX    = "tx"    // radio/state.tx changed (TX: "tx" | "rx")
+	KindFreq  = "freq"  // radio/state.freq_hz changed (FreqHz)
+	KindCmd   = "cmd"   // a choose command was sent (Port)
+	KindEnd   = "end"   // run finished
+)
+
+// Antenna is one side of the comparison: a switch port and a display label.
+type Antenna struct {
+	Port  string `json:"port"`
+	Label string `json:"label"`
+}
+
+// Event is one JSONL line. T is the local receive (or send) time.
+type Event struct {
+	T       time.Time `json:"t"`
+	Kind    string    `json:"kind"`
+	Port    string    `json:"port,omitempty"`
+	TX      string    `json:"tx,omitempty"`
+	FreqHz  int64     `json:"freq_hz,omitempty"`
+	Band    string    `json:"band,omitempty"`
+	A       *Antenna  `json:"a,omitempty"`
+	B       *Antenna  `json:"b,omitempty"`
+	Restore string    `json:"restore,omitempty"`
+	Block   int       `json:"block,omitempty"`
+}
+
+// Writer appends events to a JSONL file; safe for concurrent use.
+type Writer struct {
+	mu sync.Mutex
+	f  *os.File
+}
+
+// Create opens path for appending (0644).
+func Create(path string) (*Writer, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	return &Writer{f: f}, nil
+}
+
+// Write appends one event and syncs it, so a crash loses nothing already seen.
+func (w *Writer) Write(e Event) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, err := w.f.Write(append(b, '\n')); err != nil {
+		return err
+	}
+	return w.f.Sync()
+}
+
+// Close closes the file.
+func (w *Writer) Close() error { return w.f.Close() }
+
+// Read parses a JSONL session, sorted by time.
+func Read(r io.Reader) ([]Event, error) {
+	var out []Event
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	line := 0
+	for sc.Scan() {
+		line++
+		if len(sc.Bytes()) == 0 {
+			continue
+		}
+		var e Event
+		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
+			return nil, fmt.Errorf("line %d: %w", line, err)
+		}
+		out = append(out, e)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].T.Before(out[j].T) })
+	return out, nil
+}

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+module antcompare
+
+go 1.26.5
+
+replace codeberg.org/kgbvax/stationa/shared => ../shared
+
+require (
+	codeberg.org/kgbvax/stationa/shared v0.0.0
+	github.com/eclipse/paho.mqtt.golang v1.5.1
+)
+
+require (
+	github.com/gorilla/websocket v1.5.3 // indirect
+	golang.org/x/net v0.58.0 // indirect
+	golang.org/x/sync v0.22.0 // indirect
+)
