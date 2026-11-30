@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hf_console/store/auto_op.dart';
 import 'package:hf_console/store/bus_store.dart';
 import 'package:hf_console/ui/auto/auto_tips.dart';
+import 'package:hf_console/ui/auto/band_selector.dart';
 import 'package:hf_console/ui/screens/console_screen.dart';
 import 'package:hf_console/ui/theme.dart';
 import 'package:mqtt_client/mqtt_client.dart';
@@ -375,6 +376,39 @@ void main() {
   });
 
   group('mode, target, presence', () {
+    testWidgets('a tap on the current band aims the HF rotator at its beam sector', (tester) async {
+      // The busy document: the radio is on 20m, its beam sector is SW.
+      final (_, mqtt) = await _pump(tester);
+      await tester.tap(_k('auto-band-20m'), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final p = mqtt.publishes.single;
+      expect(p.topic, 'muehle/hf/rotator/cmd');
+      expect(p.retain, isFalse);
+      expect(jsonDecode(p.payload), {'action': 'set_az', 'az': 225.0});
+      expect(find.text('Rotator to SW · 225°'), findsOneWidget);
+    });
+
+    testWidgets('under a storm lock the current band moves nothing and says why', (tester) async {
+      final (store, mqtt) = await _pump(tester);
+      store.setAntMode('storm');
+      await tester.pump();
+      await tester.tap(_k('auto-band-20m'), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(mqtt.publishes, isEmpty);
+      expect(tester.widget<Text>(_k('auto-band-aim-message')).data, startsWith('Rotator not moved: '));
+    });
+
+    test('the middle of each compass sector', () {
+      expect(BandSelector.beamAzimuth('N'), 0);
+      expect(BandSelector.beamAzimuth('WSW'), 247.5);
+      expect(BandSelector.beamAzimuth('nnw'), 337.5);
+      expect(BandSelector.beamAzimuth(''), isNull);
+      expect(BandSelector.beamAzimuth('X'), isNull);
+      expect(BandSelector.beamAzimuth(null), isNull);
+    });
+
     testWidgets('a tap on a band pill sends a band request, and the band shows amber', (tester) async {
       final doc = busyAutoOpDoc();
       doc['bands'] = [
@@ -584,7 +618,7 @@ void main() {
       }
       expect(tipOf(tester, 'auto-skip'), contains('60 minutes'));
       expect(tipOf(tester, 'auto-band-17m'), startsWith('17m: Ask 75auto'));
-      expect(tipOf(tester, 'auto-band-20m'), '20m: the band of the radio now.');
+      expect(tipOf(tester, 'auto-band-20m'), '20m: the band of the radio now. Tap to turn the rotator to SW.');
       expect(tipOf(tester, 'auto-band-160m'), contains('not in the band table'));
     });
 

@@ -14,7 +14,14 @@
 /// not in the band table of 75auto shows dimmed with no dial: 75auto does
 /// not change to it.
 ///
-/// A tap on a band of the table sends a signed `band` request to 75auto.
+/// A tap on the current band aims the HF rotator at its beam sector: the
+/// middle of the sector (WSW = 247.5°), through the same path as a tap on
+/// the compass (`publishAim`: beamsteer while its AUTO is live, else the
+/// rotator). It needs no 75auto key, only the link. Under a storm or
+/// maintenance lock nothing is sent. A short message says what happened.
+/// Without a beam sector the current band does nothing.
+///
+/// A tap on another band of the table sends a signed `band` request to 75auto.
 /// The rules change band when no QSO runs, so the tap is a request, not a
 /// QSY: the requested band shows with an amber border until the radio is
 /// on it. The tap needs the same gate as the other commands of the page.
@@ -23,8 +30,11 @@ library;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../mqtt/mqtt_service.dart';
+import '../../store/aim.dart';
 import '../../store/auto_op.dart';
 import '../../store/bus_store.dart';
+import '../../store/wiring.dart';
 import '../theme.dart';
 import 'auto_card.dart';
 import 'auto_commands.dart';
@@ -71,7 +81,9 @@ class BandSelector extends StatelessWidget {
               ((pending != null && pending.isNotEmpty && e.band == pending) || e.band == requested),
           better: inTable && e.band != current && isBetterBand(e.value, currentValue),
           horizontal: horizontal,
-          onTap: on && inTable && e.band != current ? () => cmd.send(AutoControl.band, e.band) : null,
+          onTap: e.band == current
+              ? (beamAzimuth(e.beam) != null && store.linkUp ? () => _aim(context, e.beam!) : null)
+              : (on && inTable ? () => cmd.send(AutoControl.band, e.band) : null),
         ),
     ];
     if (horizontal) {
@@ -100,6 +112,32 @@ class BandSelector extends StatelessWidget {
         }),
       ),
     );
+  }
+
+  /// Aims the HF rotator at the middle of the sector [beam] and says so.
+  static void _aim(BuildContext context, String beam) {
+    final store = context.read<BusStore>();
+    final deg = beamAzimuth(beam)!;
+    final sent = publishAim(context.read<MqttService>(), store, hfRotator, deg);
+    final text = sent
+        ? 'Rotator to $beam · ${deg.round()}°'
+        : 'Rotator not moved: ${store.antMode.lockReason}';
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(text, key: const ValueKey('auto-band-aim-message')),
+        duration: const Duration(seconds: 3),
+      ));
+  }
+
+  /// The 16 compass sectors from N, each 22.5° wide.
+  static const _sectors = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+
+  /// The middle of the compass sector [beam] in degrees true, or null for
+  /// no sector or an unknown name.
+  static double? beamAzimuth(String? beam) {
+    final i = _sectors.indexOf((beam ?? '').trim().toUpperCase());
+    return i < 0 ? null : i * 22.5;
   }
 
   /// Whether a band with [value] is better than the current band with
@@ -197,7 +235,9 @@ class _BandRow extends StatelessWidget {
         : (pending ? AppTheme.amber : (better ? AppTheme.green : (off ? AppTheme.cardLine : AppTheme.cardLineHi)));
     final text = current ? AppTheme.accent : (pending ? AppTheme.amber : (off ? AppTheme.txtFaint : AppTheme.txt));
     final tip = current
-        ? '$band: the band of the radio now.'
+        ? (entry.beam == null
+            ? '$band: the band of the radio now.'
+            : '$band: the band of the radio now. Tap to turn the rotator to ${entry.beam}.')
         : inTable
             ? (better
                 ? '$band: value more than 10 % above the current band. ${AutoControl.band.tip}'
