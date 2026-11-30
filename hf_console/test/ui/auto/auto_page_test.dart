@@ -572,6 +572,17 @@ void main() {
       expect(image.height, greaterThanOrEqualTo(32));
     });
 
+    testWidgets('the tall portrait layout shows no QRZ picture, only the name', (tester) async {
+      final doc = busyAutoOpDoc();
+      doc['pending'] = null;
+      final st = doc['station'] as Map<String, dynamic>;
+      st['dx_name'] = 'Ana Example';
+      st['dx_image'] = 'https://example.org/vk9xq.jpg';
+      await _pumpAuto(tester, doc: doc, device: (const Size(1200, 2001), 1.5));
+      expect(find.byKey(const ValueKey('auto-dx-image')), findsNothing);
+      expect(_text(tester, 'auto-dx-name'), 'Ana Example');
+    });
+
     testWidgets('a pending proposal shows as a strip under the station', (tester) async {
       await _pumpAuto(tester);
       expect(_text(tester, 'auto-dx-call'), 'VK9XQ');

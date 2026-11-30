@@ -15,6 +15,8 @@
 ///
 /// The picture is a network image from the URL that 75auto has from the
 /// callbook. While it loads, or when it fails, the place stays empty. The
+/// card shows no picture when the place for it is wider than 2:1, as in
+/// the tall portrait layout. The
 /// web build shows it as an <img> element when the host sends no CORS
 /// headers.
 library;
@@ -335,19 +337,22 @@ class _Station extends StatelessWidget {
       builder: (context, c) {
         // The picture takes the width of the card, the name and the distance
         // go under it. Its height is what is left above them, at most 3/4 of
-        // the width. Below 32 dp the card shows no picture.
+        // the width. Below 32 dp, or when the place is wider than 2:1 (the
+        // tall portrait layout, where the card spans the page but is short),
+        // the card shows no picture: a thin strip of a face shows nothing.
         final textHeight =
             ((name ?? '').isNotEmpty ? 18.0 : 0) +
             (kmText != null ? 17.0 : 0) +
             4;
         final h = (c.maxHeight - textHeight).clamp(0.0, c.maxWidth * 0.75);
+        final showImage = hasImage && h >= 32 && h * 2 >= c.maxWidth;
         return SingleChildScrollView(
           // Clipped, not overflowing, when a banner leaves little height.
           physics: const NeverScrollableScrollPhysics(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (hasImage && h >= 32) ...[
+              if (showImage) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(3),
                   child: SizedBox(
