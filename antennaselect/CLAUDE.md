@@ -32,7 +32,7 @@ go run ./cmd/antennaselect -broker tcp://192.168.1.178:1883    # broker via flag
 | Path | Purpose |
 |---|---|
 | `cmd/antennaselect/main.go` | entry point: config load + flag overrides, connect, run |
-| `internal/config` | TOML config (`[mqtt]` incl. `ant_mode_slot`, `[wiring_map]`, `[band_policy]`, `[band_follow]`, `[pa_follow]`, `[tuner_follow]`) + `Validate()` |
+| `internal/config` | TOML config (`state_dir`, `[mqtt]` incl. `ant_mode_slot`, `[wiring_map]`, `[band_policy]` incl. `alternates`, `[band_follow]`, `[pa_follow]`, `[tuner_follow]`) + `Validate()` |
 | `internal/reconcile` | **the heart** — priority ladder (§5), cold-switch sequencing (§6), band-follow + PA/tuner bindings (§7); pure logic, fully unit-tested |
 | `internal/mqtt` | thin bus layer: subscribes to inputs (§8), feeds the reconciler, emits its actions |
 | `docs/antenna-select-mqtt-api.md` | **authoritative** slot contract + decision logic |
@@ -96,6 +96,11 @@ The seed config bakes the Mühle wiring map and band policy (matching
 - **Idle overrides operator** (§10): station-inactive beats an operator port hold
   (walk-away safety). Documented, deliberate. The `manual` stand-down is the one
   exception (tier 0 > tier 1): idle grounding is itself an automatic move.
+- **Band choice** (`[band_policy.alternates]`, `internal/mqtt/choice.go`): 40m defaults to
+  the vertical (port3); the operator may choose the fan dipole (port6) with the one-shot
+  `/cmd` `{"choose": {"band", "port"}}` (hf_console). Auto tier only, that band only;
+  stored in `/var/lib/antenna-select/band-choice.json` (`StateDirectory=`), so it survives
+  band changes and restarts. `/state.band_choice` shows it while on that band.
 - **Unmatched bands** (incl. 160m, `gen`) → `fallback` (fan-dipole via ATU; §11 item #1).
   `""` and `unknown` are flexbridge's no-information states (reconnect, 0 Hz) — they
   hold the last selection and emit no PA/tuner follow; resolving `unknown` to the

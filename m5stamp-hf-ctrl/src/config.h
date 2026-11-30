@@ -113,9 +113,8 @@ static const int BAND_EDGES_COUNT = sizeof(BAND_EDGES) / sizeof(BAND_EDGES[0]);
 
 // --- Ultrabeam (hf/ant-ctrl) --------------------------------------------------
 // The switch port the Ultrabeam is wired to. Ultrabeam gates apply only while
-// ant-switch/state.selected == this port. port4 matches the live antennaselect
-// wiring map (17m → target port4, followed by ant-ctrl); the station docs still
-// say port 3 (known issue O14) — confirm on site before changing.
+// ant-switch/state.selected == this port. port4 matches the antennaselect wiring
+// map; port 3 is the 40 m vertical since 2026-11-30.
 #define ULTRABEAM_PORT "port4"
 // ultrabridge retunes when |requested kHz − current kHz| >= 25 (integer kHz,
 // ultrabridge controller.go freqDeadbandKHz). The PLC uses the SAME arithmetic:

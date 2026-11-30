@@ -157,6 +157,7 @@ trap 'rm -f "$SEED_CONFIG" "${UNIT_FILE:-}"' EXIT
   echo ""
   echo "[wiring_map]"
   echo "port1 = \"dummy-load\""
+  echo "port3 = \"vertical\"       # 40 m vertical (passive)"
   echo "port4 = \"ultrabeam\"      # Ultrabeam -- controlled by the ant-ctrl slot"
   echo "port6 = \"fan-dipole\"     # 80/40 fan dipole on the HF mast (passive)"
   echo "off   = \"grounded\""
@@ -169,7 +170,13 @@ trap 'rm -f "$SEED_CONFIG" "${UNIT_FILE:-}"' EXIT
   echo ""
   echo "[band_policy.bands]"
   echo "ultrabeam  = [\"6m\", \"10m\", \"12m\", \"15m\", \"17m\", \"20m\"]"
-  echo "fan-dipole = [\"30m\", \"40m\", \"60m\", \"80m\"]"
+  echo "vertical   = [\"40m\"]           # the 40 m default"
+  echo "fan-dipole = [\"30m\", \"60m\", \"80m\"]"
+  echo ""
+  echo "[band_policy.alternates]"
+  echo "# band -> other resources the operator may choose for that band (hf_console);"
+  echo "# the choice is stored in /var/lib/antenna-select/band-choice.json."
+  echo "40m = [\"fan-dipole\"]"
   echo ""
   echo "[band_follow]"
   echo "# Controller map (model §4): drive slot to track radio freq while resource is"
@@ -233,6 +240,9 @@ User=${SERVICE_USER}
 Group=${SERVICE_USER}
 # systemd manages /etc/antenna-select (created 0755, owned by the service user).
 ConfigurationDirectory=${SERVICE_NAME}
+# systemd manages /var/lib/antenna-select (the operator's per-band antenna choice,
+# band-choice.json; config state_dir).
+StateDirectory=${SERVICE_NAME}
 # Hardening. No serial/USB devices and no HTTP server, so no DeviceAllow /
 # SupplementaryGroups / port binding is needed.
 NoNewPrivileges=true

@@ -33,7 +33,7 @@ func holdStateMsg(held bool, until time.Time) fakeMessage {
 	return fakeMessage{topic: "muehle/hf/recorder/state", payload: b}
 }
 
-// heldClient is an idle client on 20m (port3 selected) with hold slot
+// heldClient is an idle client on 20m (port4 selected) with hold slot
 // "recorder", its idle clock already 2 h stale.
 func heldClient(t *testing.T) (c *Client, lastSelect func() string, drain func(), cancel func()) {
 	t.Helper()
@@ -55,8 +55,8 @@ func heldClient(t *testing.T) (c *Client, lastSelect func() string, drain func()
 		}
 		return p.Select
 	}
-	if got := lastSelect(); got != "port3" {
-		t.Fatalf("setup: select = %q, want port3", got)
+	if got := lastSelect(); got != "port4" {
+		t.Fatalf("setup: select = %q, want port4", got)
 	}
 	return c, lastSelect, drain, cancel
 }
@@ -81,8 +81,8 @@ func TestStationHoldKeepsAntennaUngrounded(t *testing.T) {
 	c.onHoldState("recorder")(nil, holdStateMsg(true, time.Now().Add(time.Minute)))
 	drain()
 	staleIdle(c, drain)
-	if got := lastSelect(); got != "port3" {
-		t.Errorf("select = %q while held, want port3 (no grounding)", got)
+	if got := lastSelect(); got != "port4" {
+		t.Errorf("select = %q while held, want port4 (no grounding)", got)
 	}
 	if c.in.StationActivity != "active" {
 		t.Errorf("StationActivity = %q while held, want active", c.in.StationActivity)
@@ -165,8 +165,8 @@ func TestStationHoldEndStartsTheTimeout(t *testing.T) {
 	drain()
 	c.checkIdle()
 	drain()
-	if got := lastSelect(); got != "port3" {
-		t.Errorf("select = %q right after the release, want port3 (timeout not yet run)", got)
+	if got := lastSelect(); got != "port4" {
+		t.Errorf("select = %q right after the release, want port4 (timeout not yet run)", got)
 	}
 	staleIdle(c, drain)
 	if got := lastSelect(); got != reconcile.PortOff {
@@ -186,8 +186,8 @@ func TestStationHoldOnGroundedStationReselects(t *testing.T) {
 	c.onHoldStatus("recorder")(nil, holdStatusMsg(true))
 	c.onHoldState("recorder")(nil, holdStateMsg(true, time.Now().Add(time.Minute)))
 	drain()
-	if got := lastSelect(); got != "port3" {
-		t.Errorf("select = %q after the hold, want port3", got)
+	if got := lastSelect(); got != "port4" {
+		t.Errorf("select = %q after the hold, want port4", got)
 	}
 	var st statePayload
 	for _, m := range lastIdleRecord() {

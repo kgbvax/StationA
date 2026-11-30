@@ -788,16 +788,18 @@ subscribes: hf/ant-mode/state (lock), radio.{band,tx,freq_hz,device_online}, rad
             an idle timeout with none of them marks inactive)
 emits:      ant-switch.select; <controller>.cmd frequency (freq follow, per band_follow;
             retained); pa.set_band (pa_follow); tuner.set_inline (tuner_follow)
-config:     wiring_map  { port1: dummy-load, port4: ultrabeam, port6: fan-dipole, off: grounded }
-                        # port4 as seeded (antennaselect config/deploy, PLC ULTRABEAM_PORT,
-                        # console); on-device confirmation still open — docs/known-issues.md
+config:     wiring_map  { port1: dummy-load, port3: vertical, port4: ultrabeam, port6: fan-dipole,
+                          off: grounded }
             band_follow { resource: ultrabeam, slot: ant-ctrl }   # resource → controller slot
             band_policy { 6,10,12,15,17,20m: ultrabeam;
-                          30,40,60,80m:     fan-dipole }   # 30/60/80/160m require the ATU
+                          40m:              vertical;
+                          30,60,80m:        fan-dipole }   # 30/60/80/160m require the ATU
+                        alternates { 40m: fan-dipole }     # operator band choice (/cmd choose)
             priority   { L lock (hf/ant-mode storm|maintenance), 0 manual-standdown,
                          1 idle, 2 operator, 3 auto }
 state:      mode {auto|manual}; target {off|port1..port6|""}; source {lock|idle|operator|auto};
-            activity {active|inactive}; last_activity (RFC 3339, absent until the first activity)
+            activity {active|inactive}; last_activity (RFC 3339, absent until the first activity);
+            band_choice {band, options, selected} (only on a band with alternates)
             # target "" = no target: hold the last selection (manual stand-down, radio offline
             #   or unknown band, a lock not yet grounded)
 ```
@@ -903,8 +905,8 @@ emits:      <discovery_prefix>/...  (Home Assistant discovery config; no /cmd, n
 host:       scmino
 ```
 
-**Passive resources:** `ant/ultrabeam` (port 4 as seeded; on-device confirmation still
-open, see `docs/known-issues.md`), `ant/fan-dipole` 80/40 (port 6),
+**Passive resources:** `ant/ultrabeam` (port 4), `ant/vertical` 40 m (port 3),
+`ant/fan-dipole` 80/40 (port 6),
 `ant/dummy-load` (port 1), `ant/k9ay-loop` (RX, via rx-loop-ctrl), `mast/ta16-hf`.
 
 **Adapters:** all HF bridges run on host `scmino`: `radio` (flexbridge), `tuner`, HF

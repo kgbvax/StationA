@@ -30,6 +30,10 @@ live file is `/etc/antenna-select/config.toml` on scmino. Ultrabeam: port 4 as s
 (`config.example.toml`, `deploy.sh`); on-site confirmation open. The reconcile unit
 tests still use `port3`.
 
+Resolved 2026-11-30: a 40 m vertical is now on port 3, so the Ultrabeam is on port 4.
+The config, the deploy seed and the unit tests all say `port3 = vertical`,
+`port4 = ultrabeam`, `port6 = fan-dipole`.
+
 ## [decision] `device_online` field form (PRD §18.2)
 
 The integration model says the `device_online` state field is "omitted when true"; the

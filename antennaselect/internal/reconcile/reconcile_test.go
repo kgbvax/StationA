@@ -13,7 +13,7 @@ func testConfig() config.Config {
 		MQTT:     config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
 		WiringMap: map[string]string{
 			"port1": "dummy-load",
-			"port3": "ultrabeam",
+			"port4": "ultrabeam",
 			"port6": "fan-dipole",
 			"off":   "grounded",
 		},
@@ -34,9 +34,9 @@ func TestResolveAutoBandPolicy(t *testing.T) {
 		band string
 		want string
 	}{
-		{"20m", "port3"}, // ultrabeam
-		{"17m", "port3"},
-		{"6m", "port3"},
+		{"20m", "port4"}, // ultrabeam
+		{"17m", "port4"},
+		{"6m", "port4"},
 		{"40m", "port6"}, // fan-dipole
 		{"80m", "port6"},
 		{"160m", "port6"}, // unmatched -> fallback fan-dipole
@@ -56,22 +56,22 @@ func TestResolveAutoBandPolicy(t *testing.T) {
 
 func TestResolveOperatorHold(t *testing.T) {
 	r := New(testConfig())
-	// An operator hold on port1 wins over the auto band policy (which would pick port3 for 20m).
+	// An operator hold on port1 wins over the auto band policy (which would pick port4 for 20m).
 	d := r.Resolve(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", OperatorRequest: "port1"})
 	if d.Target != "port1" || d.Source != SourceOperator || d.Mode != ModeManual {
 		t.Errorf("operator hold: got %+v, want target=port1 source=operator mode=manual", d)
 	}
 	// "auto" releases the hold and returns to band policy.
 	d = r.Resolve(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", OperatorRequest: "auto"})
-	if d.Target != "port3" || d.Source != SourceAuto || d.Mode != ModeAuto {
-		t.Errorf("hold released: got %+v, want target=port3 source=auto mode=auto", d)
+	if d.Target != "port4" || d.Source != SourceAuto || d.Mode != ModeAuto {
+		t.Errorf("hold released: got %+v, want target=port4 source=auto mode=auto", d)
 	}
 }
 
 func TestResolveIdleOverridesOperator(t *testing.T) {
 	r := New(testConfig())
 	// Station inactive forces off and overrides an operator hold (walk-away safety, §10).
-	d := r.Resolve(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "inactive", OperatorRequest: "port3"})
+	d := r.Resolve(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "inactive", OperatorRequest: "port4"})
 	if d.Target != PortOff || d.Source != SourceIdle {
 		t.Errorf("idle override: got %+v, want target=off source=idle", d)
 	}
@@ -85,7 +85,7 @@ func TestResolveManualStandDown(t *testing.T) {
 	r := New(testConfig())
 	// "manual" is a stand-down, not a port: the reconciler resolves nothing and
 	// holds — even when the radio is online with a known band that the auto tier
-	// would happily serve (20m -> port3).
+	// would happily serve (20m -> port4).
 	d := r.Resolve(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", OperatorRequest: RequestManual})
 	if d.Target != "" || d.Source != SourceOperator || d.Mode != ModeManual {
 		t.Errorf("manual stand-down: got %+v, want target=\"\" source=operator mode=manual", d)
@@ -108,7 +108,7 @@ func TestResolveIdleStillOverridesPortHold(t *testing.T) {
 	r := New(testConfig())
 	// The manual carve-out must not weaken walk-away safety for plain port
 	// holds: idle still forces off over an operator port hold (§10).
-	d := r.Resolve(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "inactive", OperatorRequest: "port3"})
+	d := r.Resolve(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "inactive", OperatorRequest: "port4"})
 	if d.Target != PortOff || d.Source != SourceIdle {
 		t.Errorf("idle over port hold: got %+v, want target=off source=idle", d)
 	}
@@ -169,8 +169,8 @@ func TestResolveEmptyBandHoldsNotFallback(t *testing.T) {
 func TestNextEmitsSelectInRX(t *testing.T) {
 	r := New(testConfig())
 	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port1"})
-	if act.SelectPort != "port3" {
-		t.Errorf("expected select port3 in RX, got %q", act.SelectPort)
+	if act.SelectPort != "port4" {
+		t.Errorf("expected select port4 in RX, got %q", act.SelectPort)
 	}
 	if act.DeferredForTX {
 		t.Error("should not be deferred in RX")
@@ -190,7 +190,7 @@ func TestNextDefersSelectDuringTX(t *testing.T) {
 
 func TestNextNoSelectWhenAlreadyOnTarget(t *testing.T) {
 	r := New(testConfig())
-	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port3"})
+	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.SelectPort != "" {
 		t.Errorf("no select expected when already on target, got %q", act.SelectPort)
 	}
@@ -199,12 +199,12 @@ func TestNextNoSelectWhenAlreadyOnTarget(t *testing.T) {
 func TestNextNoSelectOnFrequencyChangeWithinBand(t *testing.T) {
 	r := New(testConfig())
 	// Switch already on the resolved target for 20m.
-	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", RadioFreqHz: 14_000_000, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port3"})
+	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", RadioFreqHz: 14_000_000, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.SelectPort != "" {
 		t.Fatalf("baseline: already on target, got select %q", act.SelectPort)
 	}
 	// Same band, different frequency: still should not command a port change.
-	act = r.Next(Inputs{RadioOnline: true, RadioBand: "20m", RadioFreqHz: 14_200_000, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port3"})
+	act = r.Next(Inputs{RadioOnline: true, RadioBand: "20m", RadioFreqHz: 14_200_000, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.SelectPort != "" {
 		t.Errorf("frequency change within same band should not emit select, got %q", act.SelectPort)
 	}
@@ -212,8 +212,8 @@ func TestNextNoSelectOnFrequencyChangeWithinBand(t *testing.T) {
 
 func TestNextBandFollowOnlyWhenFollowedResourceSelected(t *testing.T) {
 	r := New(testConfig())
-	// Followed resource (ultrabeam, 20m -> port3) selected: band-follow pushes the frequency.
-	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", RadioFreqHz: 14175000, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port3"})
+	// Followed resource (ultrabeam, 20m -> port4) selected: band-follow pushes the frequency.
+	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", RadioFreqHz: 14175000, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.FollowFreqHz != 14175000 {
 		t.Errorf("expected band-follow freq 14175000, got %d", act.FollowFreqHz)
 	}
@@ -228,7 +228,7 @@ func TestNextBandFollowDisabledWhenNoResourceConfigured(t *testing.T) {
 	cfg := testConfig()
 	cfg.BandFollow = config.BandFollow{Slot: "ant-ctrl"} // no resource -> disabled
 	r := New(cfg)
-	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", RadioFreqHz: 14175000, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port3"})
+	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", RadioFreqHz: 14175000, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.FollowFreqHz != 0 {
 		t.Errorf("band-follow disabled: expected no follow, got %d", act.FollowFreqHz)
 	}
@@ -254,7 +254,7 @@ func TestNextPAFollowEmitsBandWhenRadioOnline(t *testing.T) {
 	r := New(paFollowCfg())
 	// PA follow is NOT gated on antenna selection: it fires for any selected port (here
 	// the fan-dipole on port6, not the followed ultrabeam) while the radio is online + band known.
-	for _, selected := range []string{"port1", "port3", "port6", "off"} {
+	for _, selected := range []string{"port1", "port4", "port6", "off"} {
 		act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active",
 			RadioTX: TXReceive, SwitchSelected: selected})
 		if act.SetBand != "20m" {
@@ -266,7 +266,7 @@ func TestNextPAFollowEmitsBandWhenRadioOnline(t *testing.T) {
 func TestNextPAFollowGatesOnRadioOnline(t *testing.T) {
 	r := New(paFollowCfg())
 	// Radio offline: never trust radio state (§10) — no SetBand, even with a band present.
-	act := r.Next(Inputs{RadioOnline: false, RadioBand: "20m", StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port3"})
+	act := r.Next(Inputs{RadioOnline: false, RadioBand: "20m", StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.SetBand != "" {
 		t.Errorf("radio offline: expected no SetBand, got %q", act.SetBand)
 	}
@@ -277,7 +277,7 @@ func TestNextPAFollowGatesOnBandKnown(t *testing.T) {
 	// Band empty/unknown: nothing to push. "gen" neither — the amp has no such band and
 	// rejects it (acom logged `unknown band "unknown"` on every radio reconnect).
 	for _, band := range []string{"", "unknown", "gen"} {
-		act := r.Next(Inputs{RadioOnline: true, RadioBand: band, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port3"})
+		act := r.Next(Inputs{RadioOnline: true, RadioBand: band, StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port4"})
 		if act.SetBand != "" {
 			t.Errorf("band %q: expected no SetBand, got %q", band, act.SetBand)
 		}
@@ -287,7 +287,7 @@ func TestNextPAFollowGatesOnBandKnown(t *testing.T) {
 func TestNextPAFollowDisabled(t *testing.T) {
 	// testConfig leaves PAFollow disabled — the default. No SetBand even when online + known.
 	r := New(testConfig())
-	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port3"})
+	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.SetBand != "" {
 		t.Errorf("PAFollow disabled: expected no SetBand, got %q", act.SetBand)
 	}
@@ -297,7 +297,7 @@ func TestNextPAFollowNoTXGate(t *testing.T) {
 	r := New(paFollowCfg())
 	// PA band-follow has NO TX gate (hot-switch protection is hardware): it still emits
 	// during TX, unlike the ant-switch SelectPort which defers (cold-switch, §6). The
-	// switch is off port3 (the 20m target) so a select IS pending and defers; the PA band
+	// switch is off port4 (the 20m target) so a select IS pending and defers; the PA band
 	// emits regardless.
 	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", RadioTX: TXTransmit, SwitchSelected: "port1"})
 	if act.SetBand != "20m" {
@@ -332,7 +332,7 @@ func TestNextManualStandDownSuppressesAllBindings(t *testing.T) {
 	r := New(manualCfg())
 	base := Inputs{
 		RadioOnline:     true,
-		RadioBand:       "20m", // ultrabeam: auto target port3, band-follow fires
+		RadioBand:       "20m", // ultrabeam: auto target port4, band-follow fires
 		RadioFreqHz:     14261050,
 		RadioTX:         TXReceive,
 		StationActivity: "active",
@@ -342,8 +342,8 @@ func TestNextManualStandDownSuppressesAllBindings(t *testing.T) {
 	// Contrast: without the stand-down, every action fires (SetInline is a
 	// bypass emit on a resonant band — still an emit).
 	act := r.Next(base)
-	if act.SelectPort != "port3" || act.FollowFreqHz != base.RadioFreqHz || act.SetBand != "20m" || act.SetInline == nil || *act.SetInline {
-		t.Errorf("contrast (no hold): expected select=port3 follow=%d setband=20m setinline=false, got %+v", base.RadioFreqHz, act)
+	if act.SelectPort != "port4" || act.FollowFreqHz != base.RadioFreqHz || act.SetBand != "20m" || act.SetInline == nil || *act.SetInline {
+		t.Errorf("contrast (no hold): expected select=port4 follow=%d setband=20m setinline=false, got %+v", base.RadioFreqHz, act)
 	}
 
 	// With the stand-down: the reconciler is silent.
@@ -395,17 +395,17 @@ func TestNextTunerFollowBypassesOnResonantBand(t *testing.T) {
 
 func TestNextTunerFollowBypassesWhenOtherResourceSelected(t *testing.T) {
 	r := New(tunerFollowCfg())
-	// Ultrabeam (port3) selected on 20m — not the tuner's resource. ATU must drop out of line
+	// Ultrabeam (port4) selected on 20m — not the tuner's resource. ATU must drop out of line
 	// (bypass), so leaving a non-resonant band doesn't leave the ATU engaged.
 	act := r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active",
-		RadioTX: TXReceive, SwitchSelected: "port3"})
+		RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.SetInline == nil || *act.SetInline != false {
 		t.Errorf("ultrabeam selected: expected SetInline=false (bypass), got %v", act.SetInline)
 	}
 	// Even a non-resonant band routes to the fallback fan-dipole when unmatched — but the
 	// ultrabeam is the selected resource here, so the ATU stays bypassed.
 	act = r.Next(Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active",
-		RadioTX: TXReceive, SwitchSelected: "port3"})
+		RadioTX: TXReceive, SwitchSelected: "port4"})
 	if act.SetInline == nil || *act.SetInline != false {
 		t.Errorf("ultrabeam selected on resonant band: expected bypass, got %v", act.SetInline)
 	}
@@ -477,7 +477,7 @@ func TestResolveLockTier(t *testing.T) {
 		{"manual stand-down", Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", OperatorRequest: RequestManual}, ModeManual},
 		{"idle", Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "inactive"}, ModeAuto},
 		{"idle and manual", Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "inactive", OperatorRequest: RequestManual}, ModeManual},
-		{"port hold", Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", OperatorRequest: "port3"}, ModeManual},
+		{"port hold", Inputs{RadioOnline: true, RadioBand: "20m", StationActivity: "active", OperatorRequest: "port4"}, ModeManual},
 		{"radio offline", Inputs{RadioOnline: false, StationActivity: "active"}, ModeAuto},
 	}
 	for _, tc := range cases {
@@ -516,7 +516,7 @@ func TestNextLockSuppressesFollow(t *testing.T) {
 		RadioFreqHz:     14261050,
 		RadioTX:         TXReceive,
 		StationActivity: "active",
-		SwitchSelected:  "port3",
+		SwitchSelected:  "port4",
 		Locked:          true,
 		LockGround:      true,
 	}
@@ -579,8 +579,8 @@ func TestNextUnlockResumesLadder(t *testing.T) {
 		StationActivity: "active", SwitchSelected: PortOff,
 	}
 	act := r.Next(in)
-	if act.SelectPort != "port3" || act.FollowFreqHz != 14261050 || act.Decision.Source != SourceAuto || act.SetInline == nil {
-		t.Errorf("unlocked auto: want select=port3 follow + tuner emit source=auto, got %+v", act)
+	if act.SelectPort != "port4" || act.FollowFreqHz != 14261050 || act.Decision.Source != SourceAuto || act.SetInline == nil {
+		t.Errorf("unlocked auto: want select=port4 follow + tuner emit source=auto, got %+v", act)
 	}
 	in.OperatorRequest = RequestManual
 	act = r.Next(in)
@@ -591,5 +591,77 @@ func TestNextUnlockResumesLadder(t *testing.T) {
 	in.StationActivity = "inactive"
 	if act := r.Next(in); act.Decision.Source != SourceIdle || act.FollowFreqHz != 0 {
 		t.Errorf("unlocked idle: want source=idle no follow, got %+v", act)
+	}
+}
+
+// verticalConfig is the Mühle layout since the 40 m vertical arrived: port3 is the
+// vertical (40 m default), the fan-dipole on port6 is the 40 m alternate.
+func verticalConfig() config.Config {
+	cfg := testConfig()
+	cfg.WiringMap["port3"] = "vertical"
+	cfg.BandPolicy.Bands = map[string][]string{
+		"ultrabeam":  {"6m", "10m", "12m", "15m", "17m", "20m"},
+		"vertical":   {"40m"},
+		"fan-dipole": {"30m", "60m", "80m"},
+	}
+	cfg.BandPolicy.Alternates = map[string][]string{"40m": {"fan-dipole"}}
+	return cfg
+}
+
+func TestOptions(t *testing.T) {
+	r := New(verticalConfig())
+	if got := r.Options("40m"); len(got) != 2 || got[0] != "port3" || got[1] != "port6" {
+		t.Errorf("Options(40m) = %v, want [port3 port6]", got)
+	}
+	for _, band := range []string{"20m", "80m", "", "unknown"} {
+		if got := r.Options(band); got != nil {
+			t.Errorf("Options(%q) = %v, want nil", band, got)
+		}
+	}
+	// An alternate that resolves to the default port is no choice.
+	cfg := verticalConfig()
+	cfg.BandPolicy.Alternates = map[string][]string{"40m": {"vertical"}}
+	if got := New(cfg).Options("40m"); got != nil {
+		t.Errorf("Options with self-alternate = %v, want nil", got)
+	}
+}
+
+func TestResolveBandChoice(t *testing.T) {
+	r := New(verticalConfig())
+	choice := map[string]string{"40m": "port6"}
+	cases := []struct {
+		band   string
+		choice map[string]string
+		want   string
+	}{
+		{"40m", nil, "port3"},                               // default: vertical
+		{"40m", choice, "port6"},                            // operator chose the fan dipole
+		{"20m", choice, "port4"},                            // the 40 m choice never leaks to 20 m
+		{"80m", choice, "port6"},                            // fan dipole by policy
+		{"40m", map[string]string{"40m": "port4"}, "port3"}, // not an option -> default
+		{"40m", map[string]string{"40m": "port3"}, "port3"},
+	}
+	for _, tc := range cases {
+		d := r.Resolve(Inputs{RadioOnline: true, RadioBand: tc.band, StationActivity: "active", BandChoice: tc.choice})
+		if d.Target != tc.want || d.Source != SourceAuto {
+			t.Errorf("band %q choice %v: target=%q source=%q, want %q auto", tc.band, tc.choice, d.Target, d.Source, tc.want)
+		}
+	}
+	// A port hold still outranks the choice.
+	d := r.Resolve(Inputs{RadioOnline: true, RadioBand: "40m", StationActivity: "active", BandChoice: choice, OperatorRequest: "port1"})
+	if d.Target != "port1" || d.Source != SourceOperator {
+		t.Errorf("hold vs choice: got %+v, want port1 operator", d)
+	}
+}
+
+func TestNextTunerBypassOnVertical(t *testing.T) {
+	cfg := verticalConfig()
+	cfg.TunerFollow = config.TunerFollow{Enabled: true, Slot: "tuner", Resource: "fan-dipole", ATUBands: []string{"30m", "60m", "80m", "160m"}}
+	r := New(cfg)
+	for _, choice := range []map[string]string{nil, {"40m": "port6"}} {
+		act := r.Next(Inputs{RadioOnline: true, RadioBand: "40m", RadioFreqHz: 7074000, RadioTX: TXReceive, StationActivity: "active", BandChoice: choice})
+		if act.SetInline == nil || *act.SetInline {
+			t.Errorf("40m choice %v: SetInline = %v, want bypass", choice, act.SetInline)
+		}
 	}
 }

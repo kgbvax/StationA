@@ -102,6 +102,7 @@ activity flips, or `last_activity` first appears (not on every VFO step).
 | `target` | string | the port the reconciler currently wants: `off` \| `port1`..`port6`. **Empty under a `manual` stand-down** — the reconciler resolves nothing while the operator owns the switch (§4). |
 | `source` | string | *why* the target is what it is: `lock` \| `idle` \| `operator` \| `auto` (model §5). Published so the live config documents the reason, not just the value. `lock` = the `hf/ant-mode` storm/maintenance lock (§5.1). |
 | `activity` | string | `active` \| `inactive` — the station activity the idle tier uses (`inactive` after `[idle].timeout_minutes` with no VFO change, TX or operator hold). powerseq keys its idle standby (antenna power off, shack PC to sleep) on it. |
+| `band_choice` | object | Present only while the radio is online on a band with `[band_policy.alternates]` (40m at Mühle). `band`: that band. `options`: the ports the operator may choose, the default first (`["port3", "port6"]`). `selected`: the port the auto tier uses on that band (the stored choice, else the default). Absent on every other band. |
 | `last_activity` | string | RFC 3339 (nano) time of the last real activity seen by this process. **Absent until the first one**: the retained `radio/state` replay at start is the baseline, not activity, so a restart never reads as fresh activity (powerseq wakes from standby only on a `last_activity` newer than its standby entry). |
 
 `target` is what the reconciler *wants*; the switch's own `selected`/`settled` report what
@@ -137,6 +138,26 @@ one exception**: idle grounding is itself an automatic move, and the manual requ
 ("the antenna is never moved automatically while in manual") has no walk-away exception.
 An operator who wants the station grounded while in manual requests `off` explicitly.
 
+### 4.1 Band choice (`choose`)
+
+A band with `[band_policy.alternates]` has more than one antenna. The operator picks one
+for that band with a **one-shot, not retained** message on the same topic:
+
+```json
+{ "choose": { "band": "40m", "port": "port6" } }
+```
+
+- `port` must be one of the band's options (`/state.band_choice.options`); any other band
+  or port is rejected with a `Warn`.
+- The choice changes only the auto tier (tier 3) on that band. It is not a hold: `mode`
+  stays `auto`, and a lock, the manual stand-down, idle or a port hold still win.
+- A message with `choose` never touches the retained hold: it is not read as a `request`
+  (an absent `request` is otherwise a release). Publish it **not retained**, so the
+  retained hold on this topic stays as it is.
+- The reconciler stores the choices in `state_dir/band-choice.json`
+  (`/var/lib/antenna-select`), so a choice survives band changes and restarts.
+- A choice is presence, like a hold: it resets the idle clock.
+
 ---
 
 ## 5. Resolution ladder (model §5)
@@ -149,6 +170,7 @@ L  lock:      ant-mode locked (storm|maint.)  →  target = off (lock.ground) | 
 1  idle:      station.activity == inactive   →  target = off,  source = idle
 2  operator:  hold present (/cmd != auto)     →  target = request, source = operator
 3  auto:      band_policy(radio.band)          →  target = port,  source = auto
+              (the band choice, §4.1, when the band has alternates)
 ```
 
 - **Lock tier** (§5.1) outranks everything, the manual stand-down included.

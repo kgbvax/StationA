@@ -159,7 +159,7 @@ func TestPABandFollowPublishesSetBandNotRetained(t *testing.T) {
 		Location: "bauwagen", Host: "shari",
 		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
 		WiringMap: map[string]string{
-			"port1": "dummy-load", "port3": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
 		},
 		BandPolicy: config.BandPolicy{
 			Bands:    map[string][]string{"ultrabeam": {"20m"}, "fan-dipole": {"40m"}},
@@ -252,7 +252,7 @@ func TestPABandFollowPublishesSetBandNotRetained(t *testing.T) {
 	}
 
 	// Contrast: the ant-switch select emit (and any frequency emit) IS retained. The
-	// first update resolved target port3 against an unknown switch selection, so a select
+	// first update resolved target port4 against an unknown switch selection, so a select
 	// was published retained to ant-switch/cmd.
 	mu.Lock()
 	var antSwitch *recordedMsg
@@ -284,7 +284,7 @@ func TestTunerFollowPublishesSetInlineNotRetained(t *testing.T) {
 		Location: "bauwagen", Host: "shari",
 		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
 		WiringMap: map[string]string{
-			"port1": "dummy-load", "port3": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
 		},
 		BandPolicy: config.BandPolicy{
 			Bands:    map[string][]string{"ultrabeam": {"20m"}, "fan-dipole": {"30m", "40m"}},
@@ -401,7 +401,7 @@ func TestTunerFollowDisabledEmitsNothing(t *testing.T) {
 		Location: "bauwagen", Host: "shari",
 		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
 		WiringMap: map[string]string{
-			"port1": "dummy-load", "port3": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
 		},
 		BandPolicy: config.BandPolicy{
 			Bands:    map[string][]string{"fan-dipole": {"30m", "40m"}},
@@ -452,7 +452,7 @@ func TestNoAntSwitchCmdOnFrequencyChangeWithinSameBand(t *testing.T) {
 		Location: "bauwagen", Host: "shari",
 		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
 		WiringMap: map[string]string{
-			"port1": "dummy-load", "port3": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
 		},
 		BandPolicy: config.BandPolicy{
 			Bands:    map[string][]string{"ultrabeam": {"20m"}, "fan-dipole": {"40m"}},
@@ -472,14 +472,14 @@ func TestNoAntSwitchCmdOnFrequencyChangeWithinSameBand(t *testing.T) {
 		jobs: make(chan func(), 256),
 	}
 
-	// Radio on 20m and switch already reports port3 (ultrabeam).
+	// Radio on 20m and switch already reports port4 (ultrabeam).
 	c.update(func(in *reconcile.Inputs) {
 		in.RadioOnline = true
 		in.RadioBand = "20m"
 		in.RadioFreqHz = 14_000_000
 		in.RadioTX = reconcile.TXReceive
 		in.StationActivity = "active"
-		in.SwitchSelected = "port3"
+		in.SwitchSelected = "port4"
 	})
 	mu.Lock()
 	baseline := len(record)
@@ -511,7 +511,7 @@ func TestReassertionAfterManualOverride(t *testing.T) {
 		Location: "bauwagen", Host: "shari",
 		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
 		WiringMap: map[string]string{
-			"port1": "dummy-load", "port3": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
 		},
 		BandPolicy: config.BandPolicy{
 			Bands:    map[string][]string{"ultrabeam": {"20m"}, "fan-dipole": {"40m"}},
@@ -543,7 +543,7 @@ func TestReassertionAfterManualOverride(t *testing.T) {
 		return out
 	}
 
-	// 1. Startup: target port3, switch reports port1 -> emit select port3.
+	// 1. Startup: target port4, switch reports port1 -> emit select port4.
 	c.update(func(in *reconcile.Inputs) {
 		in.RadioOnline = true
 		in.RadioBand = "20m"
@@ -556,15 +556,15 @@ func TestReassertionAfterManualOverride(t *testing.T) {
 		t.Fatalf("expected initial select, got %d cmds", len(got))
 	}
 
-	// 2. Switch now reports port3 (command took effect).
+	// 2. Switch now reports port4 (command took effect).
 	c.update(func(in *reconcile.Inputs) {
-		in.SwitchSelected = "port3"
+		in.SwitchSelected = "port4"
 	})
 	if got := antSwitchCmds(); len(got) != 1 {
 		t.Fatalf("expected no new cmd when switch reaches target, got %d", len(got))
 	}
 
-	// 3. Manual override: switch moved back to port1 while target is still port3.
+	// 3. Manual override: switch moved back to port1 while target is still port4.
 	c.update(func(in *reconcile.Inputs) {
 		in.SwitchSelected = "port1"
 	})
@@ -596,7 +596,7 @@ func radioOnlineClient(t *testing.T) (c *Client, antSwitchCmds func() []recorded
 		Location: "bauwagen", Host: "shari",
 		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
 		WiringMap: map[string]string{
-			"port1": "dummy-load", "port3": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
 		},
 		BandPolicy: config.BandPolicy{
 			Bands:    map[string][]string{"ultrabeam": {"20m"}, "fan-dipole": {"40m"}},
@@ -692,7 +692,7 @@ func TestRadioOnlineRequiresDeviceOnline(t *testing.T) {
 		drain()
 		got := antSwitchCmds()
 		if len(got) != 1 {
-			t.Fatalf("bridge up + radio up: expected 1 ant-switch select (20m->port3), got %d", len(got))
+			t.Fatalf("bridge up + radio up: expected 1 ant-switch select (20m->port4), got %d", len(got))
 		}
 		var p struct {
 			Select string `json:"select"`
@@ -700,8 +700,8 @@ func TestRadioOnlineRequiresDeviceOnline(t *testing.T) {
 		if err := json.Unmarshal(got[0].payload, &p); err != nil {
 			t.Fatalf("unmarshal: %v", err)
 		}
-		if p.Select != "port3" {
-			t.Errorf("select=%q, want port3", p.Select)
+		if p.Select != "port4" {
+			t.Errorf("select=%q, want port4", p.Select)
 		}
 	})
 
@@ -761,7 +761,7 @@ func TestRadioOnlineRequiresDeviceOnline(t *testing.T) {
 		if got := antSwitchCmds(); len(got) != 1 {
 			t.Fatalf("setup: expected 1 select, got %d", len(got))
 		}
-		// Radio link drops; switch still on port3 (matches last target), band unchanged.
+		// Radio link drops; switch still on port4 (matches last target), band unchanged.
 		c.onRadioState(nil, radioStateMsg(false, "20m"))
 		drain()
 		if got := antSwitchCmds(); len(got) != 1 {
@@ -785,7 +785,7 @@ func idleClient(t *testing.T, timeout time.Duration) (c *Client, antSwitchCmds f
 		Location: "bauwagen", Host: "shari",
 		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
 		WiringMap: map[string]string{
-			"port1": "dummy-load", "port3": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
 		},
 		BandPolicy: config.BandPolicy{
 			Bands:    map[string][]string{"ultrabeam": {"20m"}, "fan-dipole": {"40m"}},
@@ -848,7 +848,7 @@ func radioStateMsgFreq(deviceOnline bool, band string, freqHz int64) fakeMessage
 func TestIdleTimeoutGroundsAntenna(t *testing.T) {
 	c, antSwitchCmds, drain, cancel := idleClient(t, time.Hour)
 	defer cancel()
-	// Radio online on 20m -> selects port3.
+	// Radio online on 20m -> selects port4.
 	c.onRadioStatus(nil, radioStatusMsg(true))
 	c.onRadioState(nil, radioStateMsg(true, "20m"))
 	drain()
@@ -861,7 +861,7 @@ func TestIdleTimeoutGroundsAntenna(t *testing.T) {
 	drain()
 	cmds := antSwitchCmds()
 	if len(cmds) != 2 {
-		t.Fatalf("expected 2 selects (port3 then off), got %d", len(cmds))
+		t.Fatalf("expected 2 selects (port4 then off), got %d", len(cmds))
 	}
 	var p struct {
 		Select string `json:"select"`
@@ -946,12 +946,12 @@ func TestActivityAfterIdleReselects(t *testing.T) {
 	c.lastActivity = time.Now().Add(-2 * time.Hour)
 	c.checkIdle()
 	drain()
-	// Activity (VFO change) -> re-select port3.
+	// Activity (VFO change) -> re-select port4.
 	c.onRadioState(nil, radioStateMsgFreq(true, "20m", 14100000))
 	drain()
 	cmds := antSwitchCmds()
 	if len(cmds) < 3 {
-		t.Fatalf("expected at least 3 selects (port3, off, port3), got %d", len(cmds))
+		t.Fatalf("expected at least 3 selects (port4, off, port4), got %d", len(cmds))
 	}
 	var p struct {
 		Select string `json:"select"`
@@ -959,8 +959,8 @@ func TestActivityAfterIdleReselects(t *testing.T) {
 	if err := json.Unmarshal(cmds[len(cmds)-1].payload, &p); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if p.Select != "port3" {
-		t.Errorf("last select=%q, want port3", p.Select)
+	if p.Select != "port4" {
+		t.Errorf("last select=%q, want port4", p.Select)
 	}
 }
 
@@ -981,7 +981,7 @@ func operatorHoldMsg(request string) fakeMessage {
 func TestOperatorHoldMarksActiveAndReselects(t *testing.T) {
 	c, antSwitchCmds, drain, cancel := idleClient(t, time.Hour)
 	defer cancel()
-	// Ground first: radio on 20m selects port3, then the idle timeout fires.
+	// Ground first: radio on 20m selects port4, then the idle timeout fires.
 	c.onRadioStatus(nil, radioStatusMsg(true))
 	c.onRadioState(nil, radioStateMsg(true, "20m"))
 	drain()
@@ -989,7 +989,7 @@ func TestOperatorHoldMarksActiveAndReselects(t *testing.T) {
 	c.checkIdle()
 	drain()
 	if got := antSwitchCmds(); len(got) != 2 {
-		t.Fatalf("setup: expected 2 selects (port3, off), got %d", len(got))
+		t.Fatalf("setup: expected 2 selects (port4, off), got %d", len(got))
 	}
 	// Radio bridge drops — the only other activity source is now dead.
 	c.onRadioStatus(nil, radioStatusMsg(false))
@@ -1252,7 +1252,7 @@ func lockClient(t *testing.T) (c *Client, sent func(topic string) []recordedMsg,
 		Location: "bauwagen", Host: "shari",
 		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select", AntModeSlot: "ant-mode"},
 		WiringMap: map[string]string{
-			"port1": "dummy-load", "port3": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
 		},
 		BandPolicy: config.BandPolicy{
 			Bands:    map[string][]string{"ultrabeam": {"20m"}, "fan-dipole": {"40m", "80m"}},
@@ -1355,7 +1355,7 @@ func TestAntModeLockGroundsAndUnlockRefollows(t *testing.T) {
 	defer cancel()
 	c.onRadioStatus(nil, radioStatusMsg(true))
 	c.onRadioState(nil, radioStateMsgFreq(true, "20m", 14074000))
-	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port3","settled":true}`)})
+	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port4","settled":true}`)})
 	drain()
 	if got := sent(topicAntCtrlCmd); len(got) != 1 {
 		t.Fatalf("setup: expected 1 band-follow, got %d", len(got))
@@ -1384,12 +1384,12 @@ func TestAntModeLockGroundsAndUnlockRefollows(t *testing.T) {
 		t.Errorf("locked: tuner follow emitted (%d → %d)", tunerBefore, got)
 	}
 
-	// Unlock on the unchanged frequency: select back to port3 AND re-send the
+	// Unlock on the unchanged frequency: select back to port4 AND re-send the
 	// same frequency (the dedup would otherwise swallow it).
 	c.onAntModeState(nil, antModeMsg(normalState))
 	drain()
-	if got := lastSelect(t, sent(topicAntSwitchCmd)); got != "port3" {
-		t.Errorf("unlocked: last select=%q, want port3", got)
+	if got := lastSelect(t, sent(topicAntSwitchCmd)); got != "port4" {
+		t.Errorf("unlocked: last select=%q, want port4", got)
 	}
 	got := sent(topicAntCtrlCmd)
 	if len(got) != 2 {
@@ -1579,7 +1579,7 @@ func TestUnlockReextendSurvivesControllerOffline(t *testing.T) {
 	defer cancel()
 	c.onRadioStatus(nil, radioStatusMsg(true))
 	c.onRadioState(nil, radioStateMsgFreq(true, "20m", 14074000))
-	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port3","settled":true}`)})
+	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port4","settled":true}`)})
 	c.onFollowState(nil, antCtrlStateMsg(true, false))
 	drain()
 
@@ -1639,7 +1639,7 @@ func TestControllerBackOnlineWithoutUnlockSendsNothing(t *testing.T) {
 	defer cancel()
 	c.onRadioStatus(nil, radioStatusMsg(true))
 	c.onRadioState(nil, radioStateMsgFreq(true, "20m", 14074000))
-	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port3","settled":true}`)})
+	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port4","settled":true}`)})
 	c.onFollowState(nil, antCtrlStateMsg(true, true))
 	c.onFollowState(nil, antCtrlStateMsg(false, true))
 	c.onFollowState(nil, antCtrlStateMsg(true, true))
@@ -1687,7 +1687,7 @@ func stormRetractedOnline(t *testing.T) (c *Client, sent func(string) []recorded
 	c, sent, drain, cancel = lockClient(t)
 	c.onRadioStatus(nil, radioStatusMsg(true))
 	c.onRadioState(nil, radioStateMsgFreq(true, "20m", 14074000))
-	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port3","settled":true}`)})
+	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port4","settled":true}`)})
 	c.onFollowState(nil, antCtrlLockedStateMsg(true, false, ""))
 	drain()
 	c.onAntModeState(nil, antModeMsg(stormLocked))
@@ -1726,7 +1726,7 @@ func TestUnlockReextendRefusedUnderStaleLockIsResent(t *testing.T) {
 	defer cancel()
 
 	c.onAntModeState(nil, antModeMsg(normalState))
-	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port3","settled":true}`)})
+	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port4","settled":true}`)})
 	drain()
 	before := len(sent(topicAntCtrlCmd))
 	if got := followFreqs(t, sent(topicAntCtrlCmd)); got[len(got)-1] != 14074000 || before != 2 {
@@ -1763,7 +1763,7 @@ func TestUnlockReextendAcceptedNoStallResend(t *testing.T) {
 	defer cancel()
 
 	c.onAntModeState(nil, antModeMsg(normalState))
-	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port3","settled":true}`)})
+	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port4","settled":true}`)})
 	c.onFollowState(nil, antCtrlLockedStateMsg(true, true, ""))
 	c.onFollowState(nil, antCtrlLockedStateMsg(true, false, ""))
 	drain()
@@ -1782,7 +1782,7 @@ func TestUnlockReextendNoResendWhileControllerLocked(t *testing.T) {
 	defer cancel()
 
 	c.onAntModeState(nil, antModeMsg(normalState))
-	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port3","settled":true}`)})
+	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port4","settled":true}`)})
 	drain()
 	before := len(sent(topicAntCtrlCmd))
 	c.onFollowState(nil, antCtrlLockedStateMsg(true, true, "storm"))
@@ -1810,7 +1810,7 @@ func TestRetractedWithoutUnlockNoStallResend(t *testing.T) {
 	defer cancel()
 	c.onRadioStatus(nil, radioStatusMsg(true))
 	c.onRadioState(nil, radioStateMsgFreq(true, "20m", 14074000))
-	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port3","settled":true}`)})
+	c.onAntSwitchState(nil, fakeMessage{topic: "muehle/hf/ant-switch/state", payload: []byte(`{"selected":"port4","settled":true}`)})
 	c.onFollowState(nil, antCtrlLockedStateMsg(true, true, ""))
 	drain()
 	before := len(sent(topicAntCtrlCmd))

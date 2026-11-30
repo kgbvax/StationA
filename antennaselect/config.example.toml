@@ -9,6 +9,10 @@
 location = "bauwagen"     # building
 host     = "shari"        # compute node this service runs on
 
+# Persistent reconciler state (the operator's per-band antenna choice). systemd
+# creates it (StateDirectory=antenna-select). Default shown.
+# state_dir = "/var/lib/antenna-select"
+
 # --- MQTT -------------------------------------------------------------------
 [mqtt]
 broker    = "tcp://127.0.0.1:1883"
@@ -29,8 +33,9 @@ ant_mode_slot = "ant-mode"
 # Maps switch ports to named PASSIVE resources. Devices never contain this.
 [wiring_map]
 port1 = "dummy-load"
+port3 = "vertical"      # 40 m vertical (passive)
 port4 = "ultrabeam"     # Ultrabeam — controlled by the ant-ctrl slot (see [band_follow])
-# port2, port3, port5 unused for now
+# port2, port5 unused for now
 port6 = "fan-dipole"    # 80/40 fan dipole on the HF mast (passive)
 off   = "grounded"
 
@@ -46,7 +51,15 @@ fallback = "fan-dipole"
 
 [band_policy.bands]
 ultrabeam  = ["6m", "10m", "12m", "15m", "17m", "20m"]
-fan-dipole = ["30m", "40m", "60m", "80m"]
+vertical   = ["40m"]           # the 40 m default
+fan-dipole = ["30m", "60m", "80m"]
+
+# Band -> other resources the operator may choose for that band instead of its
+# default (hf_console shows the choice; /cmd {"choose": {"band", "port"}}). The
+# choice applies to that band only and is stored in state_dir/band-choice.json,
+# so it survives band changes and restarts.
+[band_policy.alternates]
+40m = ["fan-dipole"]
 
 # --- Priority ladder --------------------------------------------------------
 # Fixed order (integration model §5); listed here for documentation only — the code

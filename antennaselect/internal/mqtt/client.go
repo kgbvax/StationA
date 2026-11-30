@@ -114,6 +114,8 @@ type Client struct {
 	// in manual mode the decision never changes) and when last_activity first appears.
 	pubActivity string
 	pubHasLast  bool
+	// pubChoice is "<band>=<port>" of the band_choice in the last /state ("" = none).
+	pubChoice string
 
 	// holds are the [idle].hold_slots consumers' station holds (see hold.go);
 	// held is whether one was live at the last evaluation (transition logs).
@@ -172,6 +174,10 @@ func New(ctx context.Context, cfg config.Config, rec *reconcile.Reconciler) (*Cl
 	}
 	c.ctx, c.cancel = context.WithCancel(ctx)
 	c.lastActivity = time.Now()
+	c.in.BandChoice = loadChoices(cfg.StateDir)
+	if len(c.in.BandChoice) > 0 {
+		slog.Info("[choice] stored band choices loaded", "choices", c.in.BandChoice)
+	}
 	go sharedmqtt.RunJobs(c.ctx, c.jobs)
 	go c.idleLoop()
 
@@ -363,9 +369,24 @@ func (c *Client) onOperatorCmd(_ paho.Client, msg paho.Message) {
 	}
 	var cmd struct {
 		Request string `json:"request"`
+		Choose  *struct {
+			Band string `json:"band"`
+			Port string `json:"port"`
+		} `json:"choose"`
 	}
 	if err := json.Unmarshal(msg.Payload(), &cmd); err != nil {
 		slog.Error("[mqtt] bad operator cmd; dropping message", "err", err)
+		return
+	}
+	if cmd.Choose != nil {
+		// A band choice, never a hold or a release: it must not reach the request
+		// path below, where a missing request reads as a release.
+		band, port := strings.TrimSpace(cmd.Choose.Band), strings.TrimSpace(cmd.Choose.Port)
+		if !contains(c.rec.Options(band), port) {
+			slog.Warn("[mqtt] band choice is not an option for that band; dropping cmd", "band", band, "port", port, "options", c.rec.Options(band))
+			return
+		}
+		sharedmqtt.Enqueue(c.jobs, func() { c.chooseBand(band, port) })
 		return
 	}
 	req := strings.TrimSpace(cmd.Request)
@@ -543,6 +564,51 @@ func (c *Client) applyOperatorHold(in *reconcile.Inputs, req string) {
 	c.markActive(in)
 }
 
+// chooseBand records the operator's antenna choice for band (already validated
+// against the options), persists it, and re-resolves. A choice is presence, like
+// a hold. Runs on the jobs worker.
+func (c *Client) chooseBand(band, port string) {
+	var snapshot map[string]string
+	c.update(func(in *reconcile.Inputs) {
+		next := make(map[string]string, len(in.BandChoice)+1)
+		for k, v := range in.BandChoice {
+			next[k] = v
+		}
+		next[band] = port
+		in.BandChoice = next
+		snapshot = next
+		c.markActive(in)
+	})
+	slog.Info("[choice] band choice set", "band", band, "port", port)
+	if err := saveChoices(c.cfg.StateDir, snapshot); err != nil {
+		slog.Error("[choice] cannot store the band choice; it is lost on restart", "dir", c.cfg.StateDir, "err", err)
+	}
+}
+
+// bandChoiceFor is /state.band_choice for the current input, nil when the band
+// has no alternates or the radio band is not trusted.
+func (c *Client) bandChoiceFor(in reconcile.Inputs) *bandChoiceState {
+	if !in.RadioOnline {
+		return nil
+	}
+	opts := c.rec.Options(in.RadioBand)
+	if opts == nil {
+		return nil
+	}
+	sel, _ := c.rec.ChosenPort(in.RadioBand, in.BandChoice)
+	return &bandChoiceState{Band: in.RadioBand, Options: opts, Selected: sel}
+}
+
+// contains reports whether s lists v.
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
 // markActive records real station activity now (caller holds c.mu via update).
 func (c *Client) markActive(in *reconcile.Inputs) {
 	c.lastActivity = time.Now()
@@ -577,18 +643,25 @@ func (c *Client) update(mutate func(*reconcile.Inputs)) {
 	)
 
 	activity := activityLabel(c.in.StationActivity)
+	choice := c.bandChoiceFor(c.in)
+	choiceKey := ""
+	if choice != nil {
+		choiceKey = choice.Band + "=" + choice.Selected
+	}
 	if !c.haveDecision || act.Decision != c.lastDecision ||
-		activity != c.pubActivity || (c.activitySeen && !c.pubHasLast) {
+		activity != c.pubActivity || (c.activitySeen && !c.pubHasLast) || choiceKey != c.pubChoice {
 		c.lastDecision = act.Decision
 		c.haveDecision = true
 		c.pubActivity = activity
 		c.pubHasLast = c.activitySeen
+		c.pubChoice = choiceKey
 		pubState = &statePayload{
-			TS:       time.Now().UTC().Format(time.RFC3339),
-			Mode:     act.Decision.Mode,
-			Target:   act.Decision.Target,
-			Source:   act.Decision.Source,
-			Activity: activity,
+			TS:         time.Now().UTC().Format(time.RFC3339),
+			Mode:       act.Decision.Mode,
+			Target:     act.Decision.Target,
+			Source:     act.Decision.Source,
+			Activity:   activity,
+			BandChoice: choice,
 		}
 		if c.activitySeen {
 			pubState.LastActivity = c.lastActivity.UTC().Format(time.RFC3339Nano)
@@ -682,6 +755,10 @@ type statePayload struct {
 	// reads as fresh activity). Re-published on every activity flip, not on every
 	// VFO step.
 	LastActivity string `json:"last_activity,omitempty"`
+	// BandChoice is the operator's antenna choice for the current band, present only
+	// when that band has band_policy.alternates (and the radio is online). Options
+	// lists the ports, the default first; Selected is the port the auto tier uses.
+	BandChoice *bandChoiceState `json:"band_choice,omitempty"`
 }
 
 func (c *Client) publishMeta() {

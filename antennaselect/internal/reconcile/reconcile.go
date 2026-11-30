@@ -67,6 +67,11 @@ type Inputs struct {
 	// The lock is not activity — it never touches StationActivity.
 	Locked     bool
 	LockGround bool
+
+	// BandChoice is the operator's antenna choice per band (band -> port), for
+	// bands with band_policy.alternates. The auto tier uses it only when the port
+	// is one of Options(band); anything else falls back to the band's default.
+	BandChoice map[string]string
 }
 
 // Decision is the resolved intent: which port the reconciler wants and why.
@@ -196,12 +201,45 @@ func (r *Reconciler) Resolve(in Inputs) Decision {
 	// selection instead — only a known-but-unmatched band (160m, gen, …) reaches the
 	// fallback via portForBand.
 	if in.RadioOnline && knownBand(in.RadioBand) {
-		if port, ok := r.portForBand(in.RadioBand); ok {
+		if port, ok := r.ChosenPort(in.RadioBand, in.BandChoice); ok {
 			return Decision{Mode: mode, Target: port, Source: SourceAuto}
 		}
 	}
 	// Unresolvable: keep the last selection (empty target = no change).
 	return Decision{Mode: mode, Target: "", Source: SourceAuto}
+}
+
+// Options lists the ports the operator may choose between on band: the band's default
+// port first, then its band_policy.alternates in config order (duplicates and unwired
+// resources dropped). Nil when the band has no alternates — there is no choice.
+func (r *Reconciler) Options(band string) []string {
+	alts := r.cfg.BandPolicy.Alternates[band]
+	if !knownBand(band) || len(alts) == 0 {
+		return nil
+	}
+	def, ok := r.portForBand(band)
+	if !ok {
+		return nil
+	}
+	out := []string{def}
+	for _, resource := range alts {
+		if port, ok := r.resourceToPort[resource]; ok && !contains(out, port) {
+			out = append(out, port)
+		}
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
+}
+
+// ChosenPort is the auto-tier port for band: the operator's choice when it is one of
+// Options(band), else the band's default (portForBand).
+func (r *Reconciler) ChosenPort(band string, choice map[string]string) (string, bool) {
+	if p, ok := choice[band]; ok && contains(r.Options(band), p) {
+		return p, true
+	}
+	return r.portForBand(band)
 }
 
 // portForBand maps a band name to a port via the band policy and wiring map. Unmatched

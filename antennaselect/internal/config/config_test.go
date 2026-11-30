@@ -28,7 +28,7 @@ station = "hf"
 
 [wiring_map]
 port1 = "dummy-load"
-port3 = "ultrabeam"
+port4 = "ultrabeam"
 port6 = "fan-dipole"
 off   = "grounded"
 
@@ -63,8 +63,8 @@ resource = "ultrabeam"
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("valid config rejected: %v", err)
 	}
-	if got := cfg.ResourceToPort()["ultrabeam"]; got != "port3" {
-		t.Errorf("ResourceToPort[ultrabeam] = %q, want port3", got)
+	if got := cfg.ResourceToPort()["ultrabeam"]; got != "port4" {
+		t.Errorf("ResourceToPort[ultrabeam] = %q, want port4", got)
 	}
 	if _, ok := cfg.ResourceToPort()["grounded"]; ok {
 		t.Error("off/grounded should be excluded from ResourceToPort")
@@ -90,7 +90,7 @@ station = "hf"
 
 [wiring_map]
 port1 = "dummy-load"
-port3 = "ultrabeam"
+port4 = "ultrabeam"
 port6 = "fan-dipole"
 off   = "grounded"
 
@@ -199,7 +199,7 @@ func TestValidateOverlappingBandsToDifferentPorts(t *testing.T) {
 		MQTT:     MQTT{Site: "muehle", Station: "hf"},
 		WiringMap: map[string]string{
 			"port1": "dummy-load",
-			"port3": "ultrabeam",
+			"port4": "ultrabeam",
 			"port6": "fan-dipole",
 			"off":   "grounded",
 		},
@@ -218,5 +218,44 @@ func TestValidateOverlappingBandsToDifferentPorts(t *testing.T) {
 	want := `band "20m" maps to multiple switch ports`
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("expected error to contain %q, got %q", want, err.Error())
+	}
+}
+
+func TestValidateAlternates(t *testing.T) {
+	cfg := Config{
+		Location: "bauwagen", Host: "scmino",
+		MQTT:      MQTT{Site: "muehle", Station: "hf"},
+		WiringMap: map[string]string{"port3": "vertical", "port6": "fan-dipole"},
+		BandPolicy: BandPolicy{
+			Bands:      map[string][]string{"vertical": {"40m"}, "fan-dipole": {"80m"}},
+			Fallback:   "fan-dipole",
+			Alternates: map[string][]string{"40m": {"fan-dipole"}},
+		},
+		Idle: Idle{TimeoutMinutes: 30},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid alternates rejected: %v", err)
+	}
+	cfg.BandPolicy.Alternates["40m"] = []string{"longwire"}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "longwire") {
+		t.Errorf("unwired alternate: err = %v, want a longwire problem", err)
+	}
+}
+
+// TestExampleConfigValid keeps config.example.toml loadable and valid, including the
+// 40m alternates table (a bare key starting with a digit).
+func TestExampleConfigValid(t *testing.T) {
+	cfg, err := Load("../../config.example.toml")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if got := cfg.BandPolicy.Alternates["40m"]; len(got) != 1 || got[0] != "fan-dipole" {
+		t.Errorf("alternates[40m] = %v, want [fan-dipole]", got)
+	}
+	if cfg.StateDir != "/var/lib/antenna-select" {
+		t.Errorf("StateDir = %q", cfg.StateDir)
 	}
 }

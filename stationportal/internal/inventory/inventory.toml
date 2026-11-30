@@ -698,7 +698,12 @@ host  = "bwpc"
 [[resource]]
 name = "Ultrabeam"
 kind = "antenna"
-note = "HF yagi on antenna-switch port 4 as seeded (on-site confirmation open); tuned by ant-ctrl"
+note = "HF yagi on antenna-switch port 4; tuned by ant-ctrl"
+
+[[resource]]
+name = "Vertical 40m"
+kind = "antenna"
+note = "Antenna-switch port 3; the 40 m default (fan dipole selectable on 40 m)"
 
 [[resource]]
 name = "Fan dipole 80/40"

@@ -105,12 +105,9 @@ workspace.
 **Antennas are not slots.** `ant-ctrl` is the *controller* that tunes the Ultrabeam
 (canonical role `ant-ctrl`; the device name Ultrabeam RCU-06 lives in `/meta.device`,
 never in the address), not "the antenna." The physical antennas are **passive
-resources** — `ant/ultrabeam` (port 4 as seeded: antennaselect `config.example.toml`/`deploy.sh`,
-PLC #1 `ULTRABEAM_PORT`, hf_console `antennaMap`; on-site confirmation open, see
-`docs/known-issues.md` "Ultrabeam antenna-switch port: 3 or 4"; the live
-`/etc/antenna-select/config.toml` on scmino is authoritative; the antennaselect reconcile
-test fixtures and the portal `[[resource]]` Ultrabeam note still say port 3), `ant/fan-dipole`
-80/40 (port 6), `ant/dummy-load` (port 1) — with no MQTT presence; they are defined in the
+resources** — `ant/ultrabeam` (port 4; also PLC #1 `ULTRABEAM_PORT`), `ant/vertical`
+40 m (port 3, the 40 m default; the operator may choose the fan dipole on 40 m in hf_console,
+`[band_policy.alternates]`), `ant/fan-dipole` 80/40 (port 6), `ant/dummy-load` (port 1) — with no MQTT presence; they are defined in the
 `antennaselect` wiring map (also hard-coded in hf_console `antennaMap`). Routing among them is `ant-switch` (actuator) driven by
 `antenna-select` (policy). See the integration model §2–§4, §7.1.
 

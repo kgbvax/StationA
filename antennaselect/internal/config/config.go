@@ -36,9 +36,15 @@ type MQTT struct {
 // BandPolicy maps antenna resources to the band names they serve (auto tier). Bands is
 // resource-name -> band-name list; Fallback is the resource used for any band not listed
 // (including 160m). Resource names must appear as values in the wiring map.
+//
+// Alternates is band-name -> other resources the operator may choose for that band
+// instead of its default resource (the one Bands or Fallback resolves). The auto tier
+// uses the operator's choice for that band only; every other band is unaffected. At
+// Mühle: 40m defaults to the vertical, the fan-dipole is the alternate.
 type BandPolicy struct {
-	Bands    map[string][]string `toml:"bands"`
-	Fallback string              `toml:"fallback"`
+	Bands      map[string][]string `toml:"bands"`
+	Fallback   string              `toml:"fallback"`
+	Alternates map[string][]string `toml:"alternates"`
 }
 
 // BandFollow is the controller-map binding (integration model §4): it makes the antenna
@@ -114,6 +120,10 @@ type Config struct {
 	PAFollow    PAFollow          `toml:"pa_follow"`
 	TunerFollow TunerFollow       `toml:"tuner_follow"`
 	Idle        Idle              `toml:"idle"`
+
+	// StateDir holds the reconciler's own persistent state (the operator's per-band
+	// antenna choices, band-choice.json). systemd creates it (StateDirectory=).
+	StateDir string `toml:"state_dir"`
 }
 
 // Default returns the built-in defaults. Maps are left nil; a usable deployment must
@@ -130,6 +140,7 @@ func Default() Config {
 		PAFollow:    PAFollow{Slot: "pa"},
 		TunerFollow: TunerFollow{Slot: "tuner"},
 		Idle:        Idle{TimeoutMinutes: 30},
+		StateDir:    "/var/lib/antenna-select",
 	}
 }
 
@@ -193,6 +204,21 @@ func (c Config) Validate() error {
 		}
 		sort.Strings(missing)
 		problems = append(problems, fmt.Sprintf("band_policy references resources not in wiring_map: %s", strings.Join(missing, ", ")))
+	}
+	bands := make([]string, 0, len(c.BandPolicy.Alternates))
+	for band := range c.BandPolicy.Alternates {
+		bands = append(bands, band)
+	}
+	sort.Strings(bands)
+	for _, band := range bands {
+		if band == "" || band == "unknown" {
+			problems = append(problems, fmt.Sprintf("band_policy.alternates: %q is not a band", band))
+		}
+		for _, resource := range c.BandPolicy.Alternates[band] {
+			if _, ok := r2p[resource]; !ok {
+				problems = append(problems, fmt.Sprintf("band_policy.alternates.%s: resource %q is not in wiring_map", band, resource))
+			}
+		}
 	}
 	if overlaps := c.bandOverlaps(r2p); len(overlaps) > 0 {
 		problems = append(problems, overlaps...)
