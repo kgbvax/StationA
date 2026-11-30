@@ -31,8 +31,10 @@ and labels each spot with the antenna that was on the air in its slot.
 1. Put the radio on 40 m. The antenna-select source must be `auto`, so release any
    operator hold or manual stand-down first.
 2. Start WSJT-X as usual and call CQ. Enable PSK Reporter spotting (File → Settings →
-   Reporting), or there is no RX comparison. Transmit on one slot parity only. Do not run
-   "Tx every slot".
+   Reporting), or there is no RX comparison. Set "Tx even/1st" and keep it. A block always
+   ends with an odd slot (:15/:45), so every switch then falls at the end of a receive slot,
+   about 2 s before your next transmission. If you transmit in the odd slots, `run` warns
+   `switch comes right after your own TX`.
 3. Start the run. The MQTT password comes from `MQTT_PASSWORD` or from
    `~/.config/stationa/mqtt-password`.
 

@@ -31,3 +31,22 @@ func TestNextDecision(t *testing.T) {
 		t.Fatalf("late: at %v slot %v", at.Sub(base), slot.Sub(base))
 	}
 }
+
+func TestSwitchFollowsOwnTX(t *testing.T) {
+	slot := time.Unix(1_796_000_415, 0) // an odd slot (:15)
+	cases := []struct {
+		name string
+		tx   time.Time
+		want bool
+	}{
+		{"no TX yet", time.Time{}, false},
+		{"TX in this slot", slot.Add(300 * time.Millisecond), true},
+		{"PTT just before the boundary", slot.Add(-500 * time.Millisecond), true},
+		{"TX in the slot before (even parity)", slot.Add(-15 * time.Second), false},
+	}
+	for _, c := range cases {
+		if got := SwitchFollowsOwnTX(c.tx, slot); got != c.want {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}

@@ -33,6 +33,7 @@ type bus struct {
 	radioOK   bool
 	band      string
 	tx        string
+	txStart   time.Time // last rx->tx edge
 	freq      int64
 	port      string
 	selSource string
@@ -81,6 +82,9 @@ func (b *bus) onRadio(payload []byte) {
 	b.radioOK = s.DeviceOnline
 	b.band = s.Band
 	if s.TX != "" && s.TX != b.tx {
+		if s.TX == "tx" {
+			b.txStart = now
+		}
 		b.tx = s.TX
 		b.record(session.Event{T: now, Kind: session.KindTX, TX: s.TX})
 	}
@@ -125,6 +129,7 @@ func (b *bus) onSelect(payload []byte) {
 type snapshot struct {
 	radioOK   bool
 	band, tx  string
+	txStart   time.Time
 	port      string
 	selSource string
 	choice    *bandChoice
@@ -134,7 +139,7 @@ type snapshot struct {
 func (b *bus) snap() snapshot {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return snapshot{b.radioOK, b.band, b.tx, b.port, b.selSource, b.choice,
+	return snapshot{b.radioOK, b.band, b.tx, b.txStart, b.port, b.selSource, b.choice,
 		b.seen["radio"] && b.seen["switch"] && b.seen["select"]}
 }
 
@@ -204,6 +209,7 @@ func Run(ctx context.Context, client pahomqtt.Client, cfg Config, w *session.Wri
 	sched := Schedule{Block: cfg.Block}
 	end := time.Now().Add(cfg.Duration)
 	last := ""
+	afterTX := 0
 	var verify time.Time
 	var verifyPort string
 	for {
@@ -235,6 +241,13 @@ func Run(ctx context.Context, client pahomqtt.Client, cfg Config, w *session.Wri
 		}
 		if want == last && s.port == want {
 			continue
+		}
+		if SwitchFollowsOwnTX(s.txStart, slot.Add(-SlotSeconds*time.Second)) {
+			afterTX++
+			if afterTX == 1 || afterTX%10 == 0 {
+				log.Warn("switch comes right after your own TX: WSJT-X transmits in the slot that ends a block; set WSJT-X to Tx even/1st",
+					"count", afterTX, "block_slots", cfg.Block)
+			}
 		}
 		if s.tx == "tx" {
 			log.Warn("still transmitting at the switch moment; antenna-select defers the change", "port", want)

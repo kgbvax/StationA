@@ -40,3 +40,16 @@ func NextDecision(now time.Time) (at, slot time.Time) {
 	}
 	return at, s.Add(SlotSeconds * time.Second)
 }
+
+// txLead allows for PTT going high slightly before the slot boundary (clock offset,
+// bus latency) and still counts it as a transmission of that slot.
+const txLead = 2 * time.Second
+
+// SwitchFollowsOwnTX reports whether a switch at the end of closingSlot comes
+// straight after the station's own transmission in that slot. That happens when
+// WSJT-X transmits on the slot parity that ends a block (odd slots for an even
+// block). antenna-select still defers the change under TX, but the margin between
+// TX end (about 13.1 s) and the switch (13.5 s) is small.
+func SwitchFollowsOwnTX(lastTXStart, closingSlot time.Time) bool {
+	return !lastTXStart.IsZero() && !lastTXStart.Before(closingSlot.Add(-txLead))
+}
