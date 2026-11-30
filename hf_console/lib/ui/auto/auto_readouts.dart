@@ -398,8 +398,8 @@ class AutoTransmitBox extends StatelessWidget {
   if (v == null) return ('?', 'no data yet');
   final minutes = v.covered.inMinutes;
   final time = v.covered >= autoRateWindow ? '${autoRateWindow.inMinutes} min' : '$minutes min';
-  if (v.rate == null) return ('–', '/h · ${v.band} · $time');
-  return ('${v.rate!.round()}', '/h · ${v.band} · $time');
+  if (v.rate == null) return ('–', '/h · $time');
+  return ('${v.rate!.round()}', '/h · $time');
 }
 
 /// The RATE box: logged QSOs per hour on the current band, as a moving

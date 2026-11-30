@@ -142,8 +142,8 @@ void main() {
   group('rateText', () {
     test('no data, too little time, and a value', () {
       expect(rateText(null), ('?', 'no data yet'));
-      expect(rateText(const AutoRateValue('15m', null, 0, Duration(minutes: 3))), ('–', '/h · 15m · 3 min'));
-      expect(rateText(const AutoRateValue('20m', 12.4, 6, Duration(minutes: 30))), ('12', '/h · 20m · 30 min'));
+      expect(rateText(const AutoRateValue('15m', null, 0, Duration(minutes: 3))), ('–', '/h · 3 min'));
+      expect(rateText(const AutoRateValue('20m', 12.4, 6, Duration(minutes: 30))), ('12', '/h · 30 min'));
     });
   });
 }

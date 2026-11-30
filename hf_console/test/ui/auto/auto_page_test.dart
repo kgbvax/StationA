@@ -300,7 +300,7 @@ void main() {
       await _pumpAuto(tester, device: _tablet);
       // The busy fixture: on 20m since the QSY 680 s ago, one QSO since.
       expect(_text(tester, 'auto-rate-value'), '5');
-      expect(_text(tester, 'auto-rate-sub'), '/h · 20m · 11 min');
+      expect(_text(tester, 'auto-rate-sub'), '/h · 11 min');
       expect(find.byKey(const ValueKey('auto-rate-graph')), findsOneWidget);
       // The transmit box with the slot bar is one line of the top strip,
       // as tall as the pills, between the mode chip and the age.
