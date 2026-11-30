@@ -135,8 +135,8 @@ final class AutoRateTests: XCTestCase {
 
     func testRateText() {
         XCTAssertTrue(rateText(nil) == ("?", "no data yet"))
-        XCTAssertTrue(rateText(AutoRateValue(band: "15m", rate: nil, qsos: 0, coveredMs: 3 * min)) == ("–", "/h · 15m · 3 min"))
-        XCTAssertTrue(rateText(AutoRateValue(band: "20m", rate: 12.4, qsos: 6, coveredMs: 30 * min)) == ("12", "/h · 20m · 30 min"))
+        XCTAssertTrue(rateText(AutoRateValue(band: "15m", rate: nil, qsos: 0, coveredMs: 3 * min)) == ("–", "/h · 3 min"))
+        XCTAssertTrue(rateText(AutoRateValue(band: "20m", rate: 12.4, qsos: 6, coveredMs: 30 * min)) == ("12", "/h · 30 min"))
     }
 
     func testScaleTop() {
