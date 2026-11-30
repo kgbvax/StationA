@@ -57,6 +57,8 @@ final class AutoOpStore {
     /// The radiation direction of the beam from `muehle/hf/ant-ctrl/state`
     /// (`direction`): `forward`, `reverse`, or `bidirectional`.
     private(set) var antDirection: String?
+    /// The QSO rate history of the RATE box, fed from each good view.
+    private(set) var rate = AutoRateHistory()
 
     @ObservationIgnored var onView: ((AutoOpView) -> Void)?
     @ObservationIgnored private var lastSeq: Int?
@@ -138,6 +140,7 @@ final class AutoOpStore {
                 return
             }
             view = parsed
+            rate.add(parsed)
             if let seq = parsed.seq {
                 if !retained && seq != lastSeq { freshAt = clock() }
                 lastSeq = seq

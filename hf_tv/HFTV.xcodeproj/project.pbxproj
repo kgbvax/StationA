@@ -7,8 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		E1A0C0DE5EED0001A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E1A0C0DE5EED0002A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf */; };
-		A2EF7EB9963B6DEA66089831 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4A51694643DD7B03A1473D61 /* Assets.xcassets */; };
 		184AC766A8AF2E66E59ABE09 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 106EBD85EFBAF48C0A65B2BA /* Controls.swift */; };
 		1EDD7973AD2928DEDD9EEA01 /* IBMPlexSans-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8EEA54CB62D12BAA05E0EE25 /* IBMPlexSans-Medium.ttf */; };
 		1F7486D38C53D223FCC6E5C1 /* DecodeList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E3B63F616370D5D3EBEA8A /* DecodeList.swift */; };
@@ -24,6 +22,7 @@
 		67C387C97C75B9DBF4D8B205 /* SairaCondensed-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B7BAD2BA08A60219F872227F /* SairaCondensed-SemiBold.ttf */; };
 		71B29D8D02826BCB98BA373A /* AutoCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3820FF663B941862D7A251B2 /* AutoCard.swift */; };
 		73B87C983A78AF67173913E6 /* AutoText.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA01CDC5C576AAB481E45DEA /* AutoText.swift */; };
+		796BADB487AD05C2C6CE8297 /* AutoRate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D67695A65AF7DD2874F90F6 /* AutoRate.swift */; };
 		7CD786A35C2FA48DF0F2D40A /* SairaCondensed-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = ED5AF30490A56A9EA403E4B6 /* SairaCondensed-Regular.ttf */; };
 		90980DD78848CC0B1FE53471 /* IBMPlexSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B159E407B5EF4E7AAD4736B6 /* IBMPlexSans-Bold.ttf */; };
 		90F9BDB2D2D246DE237F7742 /* IBMPlexMono-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 57DC36279B9C82D79C99493A /* IBMPlexMono-Medium.ttf */; };
@@ -32,6 +31,7 @@
 		97D7E477A5CA80E178B3E783 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 435FDFD957D54C3261024C5C /* Theme.swift */; };
 		9C4B976DEB2FAA44229BCB3C /* AutoOpStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FE4CCE243B9036FABB81790 /* AutoOpStore.swift */; };
 		A1E49391FCDF6B00C64CE076 /* SairaCondensed-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E4445B591635AF64A531928F /* SairaCondensed-Bold.ttf */; };
+		A2EF7EB9963B6DEA66089831 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4A51694643DD7B03A1473D61 /* Assets.xcassets */; };
 		AADF6D23EDACCF454D1CE6C2 /* IBMPlexMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = CC611688385C1CE3A3FC04CB /* IBMPlexMono-Regular.ttf */; };
 		B0C2A2C6FE6C9F5555380C98 /* IBMPlexSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8FB26DD4C41C3DE8D0A13023 /* IBMPlexSans-Regular.ttf */; };
 		B0D9A821ED7A6BC4FFBF2FA3 /* HFTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 702EB700428830405E6E3FA7 /* HFTVApp.swift */; };
@@ -40,13 +40,12 @@
 		C7F1DB8E7DB932C9EBB353D9 /* BandColumn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA51A8D199CDBA3572106C5 /* BandColumn.swift */; };
 		C8C310F8B6A4001B6A9772E5 /* IBMPlexMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3FB7B180CC573BE6671219DD /* IBMPlexMono-Bold.ttf */; };
 		C9F5330259E0862698FD1CEA /* ActionLogStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FC93338E5B74BC989DF45B4 /* ActionLogStrip.swift */; };
+		CEDF82973D86B657060D6972 /* IBMPlexMono-ExtraLight.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 767F671CF1D6C054F91E7E2D /* IBMPlexMono-ExtraLight.ttf */; };
 		D56F141026388CEAEFDA90AA /* PathMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = D71F34EB2020246B5BACCA3C /* PathMap.swift */; };
 		DE9DF8CA17D8BFC98E5BC727 /* DxCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C8907F22DA66D49AE0D6D65 /* DxCard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		E1A0C0DE5EED0002A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-ExtraLight.ttf"; sourceTree = "<group>"; };
-		4A51694643DD7B03A1473D61 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0C8907F22DA66D49AE0D6D65 /* DxCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DxCard.swift; sourceTree = "<group>"; };
 		106EBD85EFBAF48C0A65B2BA /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		16ABAB27536FCBFE2AA8027D /* Readouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Readouts.swift; sourceTree = "<group>"; };
@@ -54,11 +53,13 @@
 		3820FF663B941862D7A251B2 /* AutoCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoCard.swift; sourceTree = "<group>"; };
 		387CD9A8269134BFF35E45F9 /* MQTTPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MQTTPacket.swift; sourceTree = "<group>"; };
 		3BA51A8D199CDBA3572106C5 /* BandColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BandColumn.swift; sourceTree = "<group>"; };
+		3D67695A65AF7DD2874F90F6 /* AutoRate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoRate.swift; sourceTree = "<group>"; };
 		3FB7B180CC573BE6671219DD /* IBMPlexMono-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-Bold.ttf"; sourceTree = "<group>"; };
 		435FDFD957D54C3261024C5C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		45C379402353A8FA985C5ED8 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		4641616672AD3F30396088D2 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		48F011B1A7220BAE7AECF7EB /* OFL-IBMPlex.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-IBMPlex.txt"; sourceTree = "<group>"; };
+		4A51694643DD7B03A1473D61 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4F9D33D7C35709EB28AF405C /* AutoPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoPage.swift; sourceTree = "<group>"; };
 		56E3B63F616370D5D3EBEA8A /* DecodeList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeList.swift; sourceTree = "<group>"; };
 		57DC36279B9C82D79C99493A /* IBMPlexMono-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-Medium.ttf"; sourceTree = "<group>"; };
@@ -66,12 +67,13 @@
 		6FC93338E5B74BC989DF45B4 /* ActionLogStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionLogStrip.swift; sourceTree = "<group>"; };
 		702EB700428830405E6E3FA7 /* HFTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HFTVApp.swift; sourceTree = "<group>"; };
 		75DA1DDD48E94197B24C3CDC /* IBMPlexMono-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-SemiBold.ttf"; sourceTree = "<group>"; };
+		767F671CF1D6C054F91E7E2D /* IBMPlexMono-ExtraLight.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexMono-ExtraLight.ttf"; sourceTree = "<group>"; };
 		8EEA54CB62D12BAA05E0EE25 /* IBMPlexSans-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSans-Medium.ttf"; sourceTree = "<group>"; };
 		8FB26DD4C41C3DE8D0A13023 /* IBMPlexSans-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSans-Regular.ttf"; sourceTree = "<group>"; };
 		9FE4CCE243B9036FABB81790 /* AutoOpStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoOpStore.swift; sourceTree = "<group>"; };
 		A849275690F550145D8B51EE /* StatusStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusStrip.swift; sourceTree = "<group>"; };
 		B159E407B5EF4E7AAD4736B6 /* IBMPlexSans-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IBMPlexSans-Bold.ttf"; sourceTree = "<group>"; };
-		B56CF8A7FE185F3038365147 /* HF TV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "HF TV.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		B56CF8A7FE185F3038365147 /* HFTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HFTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B7BAD2BA08A60219F872227F /* SairaCondensed-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SairaCondensed-SemiBold.ttf"; sourceTree = "<group>"; };
 		BF86BDE4A5BCA9BBA91550DE /* OFL-SairaCondensed.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-SairaCondensed.txt"; sourceTree = "<group>"; };
 		CA01CDC5C576AAB481E45DEA /* AutoText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoText.swift; sourceTree = "<group>"; };
@@ -107,7 +109,7 @@
 		433235653E77CFA484DC6409 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				B56CF8A7FE185F3038365147 /* HF TV.app */,
+				B56CF8A7FE185F3038365147 /* HFTV.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -118,6 +120,7 @@
 				FF6334F190A881F2222FCC75 /* AutoCommand.swift */,
 				F7ADBBCF05B1B8A97A13B096 /* AutoOp.swift */,
 				9FE4CCE243B9036FABB81790 /* AutoOpStore.swift */,
+				3D67695A65AF7DD2874F90F6 /* AutoRate.swift */,
 				CA01CDC5C576AAB481E45DEA /* AutoText.swift */,
 				1E7A3B8DC0C647DCB121D926 /* MQTTClient.swift */,
 				387CD9A8269134BFF35E45F9 /* MQTTPacket.swift */,
@@ -137,7 +140,7 @@
 			isa = PBXGroup;
 			children = (
 				3FB7B180CC573BE6671219DD /* IBMPlexMono-Bold.ttf */,
-				E1A0C0DE5EED0002A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf */,
+				767F671CF1D6C054F91E7E2D /* IBMPlexMono-ExtraLight.ttf */,
 				57DC36279B9C82D79C99493A /* IBMPlexMono-Medium.ttf */,
 				CC611688385C1CE3A3FC04CB /* IBMPlexMono-Regular.ttf */,
 				75DA1DDD48E94197B24C3CDC /* IBMPlexMono-SemiBold.ttf */,
@@ -196,7 +199,7 @@
 			packageProductDependencies = (
 			);
 			productName = HFTV;
-			productReference = B56CF8A7FE185F3038365147 /* HF TV.app */;
+			productReference = B56CF8A7FE185F3038365147 /* HFTV.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -206,7 +209,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 2720;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					4A4FE41A3CA34A4FF9E658B9 = {
 						ProvisioningStyle = Automatic;
@@ -239,7 +242,7 @@
 			files = (
 				A2EF7EB9963B6DEA66089831 /* Assets.xcassets in Resources */,
 				C8C310F8B6A4001B6A9772E5 /* IBMPlexMono-Bold.ttf in Resources */,
-				E1A0C0DE5EED0001A1B2C3D4 /* IBMPlexMono-ExtraLight.ttf in Resources */,
+				CEDF82973D86B657060D6972 /* IBMPlexMono-ExtraLight.ttf in Resources */,
 				90F9BDB2D2D246DE237F7742 /* IBMPlexMono-Medium.ttf in Resources */,
 				AADF6D23EDACCF454D1CE6C2 /* IBMPlexMono-Regular.ttf in Resources */,
 				64384A8D3DBBA87AAD604799 /* IBMPlexMono-SemiBold.ttf in Resources */,
@@ -269,6 +272,7 @@
 				587F0D038EA5937CCCDD0E3E /* AutoOp.swift in Sources */,
 				9C4B976DEB2FAA44229BCB3C /* AutoOpStore.swift in Sources */,
 				4C93F1B5101C5385B3EB4FCF /* AutoPage.swift in Sources */,
+				796BADB487AD05C2C6CE8297 /* AutoRate.swift in Sources */,
 				73B87C983A78AF67173913E6 /* AutoText.swift in Sources */,
 				C7F1DB8E7DB932C9EBB353D9 /* BandColumn.swift in Sources */,
 				184AC766A8AF2E66E59ABE09 /* Controls.swift in Sources */,
@@ -330,7 +334,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -363,10 +366,8 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 8SXNY6X74V;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -380,7 +381,6 @@
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
-				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
@@ -392,7 +392,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
-				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
@@ -425,10 +424,8 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 8SXNY6X74V;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -449,7 +446,6 @@
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = appletvos;
-				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;

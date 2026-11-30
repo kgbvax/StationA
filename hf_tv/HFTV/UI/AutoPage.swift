@@ -1,8 +1,8 @@
 // The 75AUTO page for the TV (`auto_page.dart`, landscape):
 //
 //   status strip: mode pill (a press sends presence) | transmit | age
-//   band and mode | dial          | path map     | DX card
-//   band column   | band activity |              |
+//   band and mode | dial          | rate                   |
+//   band column   | band activity | path map     | DX card |
 //                 | Mode card     | Arm CQ | Stop TX |
 //   action log, or the error line
 //
@@ -35,17 +35,22 @@ struct AutoPage: View {
                     LinkDownBanner(reason: store.linkReason)
                 }
                 StatusStrip(store: store, commander: commander, live: live, pillFocus: $pillFocused)
+                // The readouts span the page, as in hf_console: Mode over the
+                // band column, Dial over the band activity, RATE over the
+                // path map and the DX card.
                 HStack(spacing: gap) {
+                    ReadoutBox(label: "Mode", value: st?.band ?? "?", sub: st?.mode ?? "?")
+                        .frame(width: Self.bandWidth)
+                    ReadoutBox(label: "Dial", value: st?.dialHz.map(dialText) ?? "?",
+                               sub: "TX DF \(st?.txDf.map(String.init) ?? "?")")
+                        .frame(width: Self.activityWidth)
+                    RateBox(store: store)
+                }
+                .frame(height: Self.readoutHeight)
+                HStack(spacing: gap) {
+                    BandColumn(store: store, commander: commander, live: live)
+                        .frame(width: Self.bandWidth)
                     VStack(spacing: gap) {
-                        ReadoutBox(label: "Mode", value: st?.band ?? "?", sub: st?.mode ?? "?")
-                            .frame(height: Self.readoutHeight)
-                        BandColumn(store: store, commander: commander, live: live)
-                    }
-                    .frame(width: Self.bandWidth)
-                    VStack(spacing: gap) {
-                        ReadoutBox(label: "Dial", value: st?.dialHz.map(dialText) ?? "?",
-                                   sub: "TX DF \(st?.txDf.map(String.init) ?? "?")")
-                            .frame(height: Self.readoutHeight)
                         if sessionOpen {
                             BandActivity(store: store)
                         } else {
