@@ -336,13 +336,13 @@ class AutoTransmitBox extends StatelessWidget {
             border: Border.all(color: lit ? AppTheme.red : AppTheme.cardLine, width: lit ? 1.4 : 1),
             borderRadius: BorderRadius.circular(4),
           ),
-          child: Row(
+          child: LayoutBuilder(builder: (context, c) => Row(
             children: [
-              // As wide as its text, so the slot bar fills the rest. In a
-              // narrow strip the text scales down rather than overflow; the
-              // warning gets most of the room.
-              Flexible(
-                flex: stopUnconfirmed ? 4 : 1,
+              // As wide as its text, so the slot bar fills the rest to the
+              // end of the box. In a narrow strip the text scales down
+              // rather than overflow; the warning gets most of the room.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: c.maxWidth * (stopUnconfirmed ? 0.8 : 0.5)),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
@@ -384,7 +384,7 @@ class AutoTransmitBox extends StatelessWidget {
                 ),
               ),
             ],
-          ),
+          )),
         );
       },
     );
