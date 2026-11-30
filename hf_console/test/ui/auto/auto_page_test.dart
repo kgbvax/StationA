@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hf_console/store/bus_store.dart';
 import 'package:hf_console/ui/auto/auto_controls.dart';
 import 'package:hf_console/store/auto_op.dart';
+import 'package:hf_console/ui/auto/auto_readouts.dart' show AutoTransmitBox;
 import 'package:hf_console/ui/auto/band_selector.dart';
 import 'package:hf_console/ui/auto/auto_page.dart' show autoErrorText, autoMaxScale;
 import 'package:hf_console/ui/auto/input_faults.dart';
@@ -293,6 +294,47 @@ void main() {
       expect(_text(tester, 'auto-tx'), 'TX ?');
       // No stage chip is lit without a stage.
       expect(find.byKey(const ValueKey('auto-stage-now')), findsNothing);
+    });
+
+    testWidgets('RATE shows the logged QSOs per hour on the band, and TX sits in the status strip', (tester) async {
+      await _pumpAuto(tester, device: _tablet);
+      // The busy fixture: on 20m since the QSY 680 s ago, one QSO since.
+      expect(_text(tester, 'auto-rate-value'), '5');
+      expect(_text(tester, 'auto-rate-sub'), '/h · 20m · 11 min');
+      expect(find.byKey(const ValueKey('auto-rate-graph')), findsOneWidget);
+      // The transmit box with the slot bar is one line of the top strip,
+      // as tall as the pills, between the mode chip and the age.
+      final tx = tester.getRect(find.byKey(const ValueKey('auto-transmit')));
+      final age = tester.getRect(find.byKey(const ValueKey('auto-age')));
+      final mode = tester.getRect(find.byKey(const ValueKey('auto-mode')));
+      expect(tx.height, 36);
+      expect(tx.left, greaterThan(mode.right));
+      expect(tx.right, lessThan(age.left));
+      expect(tx.center.dy, closeTo(age.center.dy, 2));
+      expect(find.descendant(of: find.byKey(const ValueKey('auto-transmit')), matching: find.byKey(const ValueKey('auto-slot-bar'))),
+          findsOneWidget);
+    });
+
+    testWidgets('the transmit box at its least width fits the stop warning', (tester) async {
+      final doc = busyAutoOpDoc();
+      doc['stop_unconfirmed'] = true;
+      final store = BusStore()..seedAutoOp(doc, status: 'online');
+      await tester.pumpWidget(TestHarness(
+        store: store,
+        mqtt: FakeMqttService(store),
+        child: const Center(child: SizedBox(width: 140, child: AutoTransmitBox())),
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+      expect(find.text('WSJT-X STILL SENDING'), findsOneWidget);
+    });
+
+    testWidgets('in portrait the transmit box is a line of its own under the pills', (tester) async {
+      await _pumpAuto(tester, device: (const Size(1200, 2001), 1.5));
+      final tx = tester.getRect(find.byKey(const ValueKey('auto-transmit')));
+      final age = tester.getRect(find.byKey(const ValueKey('auto-age')));
+      expect(tx.top, greaterThan(age.bottom));
+      expect(_text(tester, 'auto-rate-value'), '5');
     });
 
     testWidgets('the QSO stage lights its chip', (tester) async {

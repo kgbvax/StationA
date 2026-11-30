@@ -1,10 +1,13 @@
 /// The status part of the top bar of the 75AUTO page: the session pill
-/// (with REPLAY; no pill while the session runs and 75auto is online), the mode and presence chip, and the age of the
-/// data from bwpc. No clock: the room goes to the status.
+/// (with REPLAY; no pill while the session runs and 75auto is online), the
+/// mode and presence chip, the transmit box with the slot bar
+/// ([AutoTransmitBox], as on hf_tv), and the age of the data from bwpc. No
+/// clock: the room goes to the status.
 ///
-/// In landscape the strip sits in the one row of the console top bar. When
-/// the row is too narrow, the age pill drops its host. In portrait the
-/// strip wraps under the top bar.
+/// In landscape the strip sits in the one row of the console top bar, and
+/// the transmit box fills the space between the pills and the age. When the
+/// row is too narrow, the age pill drops its host. In portrait the pills
+/// wrap under the top bar, with the transmit box on a line of its own.
 ///
 /// A tap on the mode and presence chip sends `touch`: it counts as operator
 /// presence at 75auto. It goes out only under the same gate as the other
@@ -23,6 +26,7 @@ import '../../store/bus_store.dart';
 import '../theme.dart';
 import 'auto_commands.dart';
 import 'auto_live.dart';
+import 'auto_readouts.dart' show AutoTransmitBox;
 import 'auto_tips.dart';
 import 'presence_card.dart';
 
@@ -49,10 +53,17 @@ class AutoStatusStrip extends StatelessWidget {
         }
         final items = _items(store, live, touch);
         if (!oneRow) {
-          return Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [for (final i in items) i.pill],
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [for (final i in items) i.pill],
+              ),
+              const SizedBox(height: 6),
+              const AutoTransmitBox(),
+            ],
           );
         }
         return LayoutBuilder(builder: (context, c) => _row(items, c.maxWidth));
@@ -60,12 +71,15 @@ class AutoStatusStrip extends StatelessWidget {
     );
   }
 
-  /// The items that fit in [width], left group at the start and right group
-  /// at the end.
+  /// The least width of the transmit box in the row.
+  static const _transmitMin = 140.0;
+
+  /// The items that fit in [width], left group at the start, the transmit
+  /// box in the middle, and right group at the end.
   Widget _row(List<_Item> items, double width) {
     const gap = 6.0;
     final shown = [...items];
-    double total() => shown.fold(0.0, (w, i) => w + i.width + gap);
+    double total() => shown.fold(_transmitMin + gap, (w, i) => w + i.width + gap);
     // The order in which items leave a narrow row.
     for (final drop in const ['age-host']) {
       if (total() <= width) break;
@@ -86,7 +100,9 @@ class AutoStatusStrip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final i in shown) ...[i.pill, const SizedBox(width: gap)],
+            for (final i in left) ...[i.pill, const SizedBox(width: gap)],
+            const SizedBox(width: _transmitMin, child: AutoTransmitBox()),
+            for (final i in right) ...[const SizedBox(width: gap), i.pill],
           ],
         ),
       );
@@ -95,7 +111,7 @@ class AutoStatusStrip extends StatelessWidget {
       child: Row(
         children: [
           for (final i in left) ...[i.pill, const SizedBox(width: gap)],
-          const Spacer(),
+          const Expanded(child: AutoTransmitBox()),
           for (final i in right) ...[const SizedBox(width: gap), i.pill],
         ],
       ),

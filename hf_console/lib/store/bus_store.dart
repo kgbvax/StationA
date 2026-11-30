@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'ant_mode.dart';
 import 'auto_op.dart';
+import 'auto_rate.dart';
 import 'wiring.dart' show expectedSlots, optionalSlots;
 
 /// Whether an HF carrier is up, as far as the bus can tell.
@@ -189,6 +190,10 @@ class BusStore extends ChangeNotifier {
   /// [malformedPayloads]). An empty retained /state clears it.
   AutoOpView? _autoOp;
   AutoOpView? get autoOp => _autoOp;
+
+  /// The logged QSOs and bands of 75auto for the RATE box, collected from
+  /// each view (`auto_rate.dart`).
+  final AutoRateHistory autoRate = AutoRateHistory();
 
   /// The parsed /meta of the auto-op slot, or null.
   AutoOpMeta? _autoOpMeta;
@@ -374,6 +379,7 @@ class BusStore extends ChangeNotifier {
               final parsed = AutoOpView.fromState(value);
               if (parsed != null) {
                 _autoOp = parsed;
+                autoRate.add(parsed);
                 _stateSeq(addr, parsed.seq, retained);
               } else {
                 // A malformed document proves no fresh view: the page keeps

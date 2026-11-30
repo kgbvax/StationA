@@ -1,5 +1,6 @@
 /// The readout row of the 75AUTO page: mode (band and digimode), dial,
-/// and the transmit box with the slot bar. The DX station is the DX card.
+/// and the QSO rate. The DX station is the DX card. The transmit box with
+/// the slot bar ([AutoTransmitBox]) is in the status strip of the top bar.
 ///
 /// A missing value shows `?`. The page never puts a definite value in the
 /// place of missing data.
@@ -9,9 +10,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../store/auto_op.dart';
+import '../../store/auto_rate.dart';
 import '../../store/bus_store.dart';
 import '../theme.dart';
 import 'auto_live.dart';
+import 'auto_tips.dart';
 
 /// The height of the readout row. It fits the label and the value of Mode
 /// and Dial with no space between them.
@@ -122,7 +125,7 @@ class AutoReadouts extends StatelessWidget {
       value: st?.dialHz == null ? '?' : dialText(st!.dialHz!),
       sub: 'TX DF ${st?.txDf ?? '?'}',
     );
-    final tx = _TransmitReadout(station: st);
+    const rate = _RateReadout();
     if (twoRows) {
       return Column(
         children: [
@@ -135,7 +138,7 @@ class AutoReadouts extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 4),
-          SizedBox(height: autoReadoutRowHeight, child: tx),
+          const SizedBox(height: autoReadoutRowHeight, child: rate),
         ],
       );
     }
@@ -146,7 +149,7 @@ class AutoReadouts extends StatelessWidget {
         gap,
         SizedBox(width: 196, child: dial),
         gap,
-        Expanded(child: tx),
+        const Expanded(child: rate),
       ],
     );
   }
@@ -156,9 +159,8 @@ TextStyle _labelStyle() => AppTheme.display(11, color: AppTheme.txtMute, letterS
 
 class _Box extends StatelessWidget {
   final Widget child;
-  final Color? border;
 
-  const _Box({required this.child, this.border});
+  const _Box({required this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -166,7 +168,7 @@ class _Box extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(10, 3, 10, 4),
       decoration: BoxDecoration(
         color: AppTheme.card,
-        border: Border.all(color: border ?? AppTheme.cardLine, width: border == null ? 1 : 1.4),
+        border: Border.all(color: AppTheme.cardLine),
       ),
       child: child,
     );
@@ -287,17 +289,17 @@ class AutoStageChip extends StatelessWidget {
   }
 }
 
-/// The transmit box, without a title: TX or RX, a warning while WSJT-X still sends after a
-/// stop, and the slot bar. Live TX is red. The bar runs on the local clock from
-/// `slot_offset_ms` and freezes, faint, while the data is not fresh.
-class _TransmitReadout extends StatelessWidget {
-  final AutoOpStation? station;
-
-  const _TransmitReadout({required this.station});
+/// The transmit box of the status strip, as on hf_tv: TX or RX, a warning
+/// while WSJT-X still sends after a stop, and the slot bar in one line as
+/// tall as the pills. Live TX is red, with a red border. The bar runs on
+/// the local clock from `slot_offset_ms` and freezes, faint, while the data
+/// is not fresh.
+class AutoTransmitBox extends StatelessWidget {
+  const AutoTransmitBox({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final st = station;
+    final st = context.select<BusStore, AutoOpStation?>((s) => s.autoOp?.station);
     final stopUnconfirmed = context.select<BusStore, bool?>((s) => s.autoOp?.stopUnconfirmed) == true;
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return AutoTicker(
@@ -325,42 +327,60 @@ class _TransmitReadout extends StatelessWidget {
           frac = (ms / period).clamp(0.0, 1.0);
         }
         final barColor = !live.live ? AppTheme.txtFaint : (tx == true ? AppTheme.red : AppTheme.accent);
-        return _Box(
-          border: lit ? AppTheme.red : null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        return Container(
+          key: const ValueKey('auto-transmit'),
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: AppTheme.pane,
+            border: Border.all(color: lit ? AppTheme.red : AppTheme.cardLine, width: lit ? 1.4 : 1),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Row(
             children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(value, key: const ValueKey('auto-tx'), style: AppTheme.mono(20, color: valueColor, weight: FontWeight.w700).copyWith(height: 1.1)),
-                    // No "TX OFF": RX already says it.
-                    if (stopUnconfirmed) ...[
-                      const SizedBox(width: 12),
-                      Text('WSJT-X STILL SENDING',
-                          style: AppTheme.mono(12, color: AppTheme.red, weight: FontWeight.w700)),
+              // As wide as its text, so the slot bar fills the rest. In a
+              // narrow strip the text scales down rather than overflow; the
+              // warning gets most of the room.
+              Flexible(
+                flex: stopUnconfirmed ? 4 : 1,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(value,
+                          key: const ValueKey('auto-tx'),
+                          maxLines: 1,
+                          style: AppTheme.mono(16, color: valueColor, weight: FontWeight.w700)),
+                      // No "TX OFF": RX already says it.
+                      if (stopUnconfirmed) ...[
+                        const SizedBox(width: 10),
+                        Text('WSJT-X STILL SENDING',
+                            maxLines: 1, style: AppTheme.mono(11, color: AppTheme.red, weight: FontWeight.w700)),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-              Container(
-                key: const ValueKey('auto-slot-bar'),
-                height: 7,
-                decoration: BoxDecoration(
-                  color: AppTheme.pane,
-                  border: Border.all(color: AppTheme.cardLineHi),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-                alignment: Alignment.centerLeft,
-                child: FractionallySizedBox(
-                  widthFactor: frac,
-                  heightFactor: 1,
-                  child: ColoredBox(color: barColor),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  key: const ValueKey('auto-slot-bar'),
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: AppTheme.pane,
+                    border: Border.all(color: AppTheme.cardLineHi),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: frac,
+                    heightFactor: 1,
+                    child: ColoredBox(color: barColor),
+                  ),
                 ),
               ),
             ],
@@ -369,4 +389,156 @@ class _TransmitReadout extends StatelessWidget {
       },
     );
   }
+}
+
+/// The text of the RATE box for [v]: the value and the small text after it.
+/// No value: "?" without a band, "–" while the band has less than
+/// [autoRateMinTime].
+(String, String) rateText(AutoRateValue? v) {
+  if (v == null) return ('?', 'no data yet');
+  final minutes = v.covered.inMinutes;
+  final time = v.covered >= autoRateWindow ? '${autoRateWindow.inMinutes} min' : '$minutes min';
+  if (v.rate == null) return ('–', '/h · ${v.band} · $time');
+  return ('${v.rate!.round()}', '/h · ${v.band} · $time');
+}
+
+/// The RATE box: logged QSOs per hour on the current band, as a moving
+/// average over the last [autoRateWindow], and a graph of the rate over
+/// the last [autoRateSpan]. The points and the QSO ticks are in the color
+/// of their band, so a band change shows as a change of color.
+class _RateReadout extends StatelessWidget {
+  const _RateReadout();
+
+  @override
+  Widget build(BuildContext context) {
+    // A new view brings new QSOs and moves the time on.
+    context.select<BusStore, AutoOpView?>((s) => s.autoOp);
+    final history = context.read<BusStore>().autoRate;
+    final now = history.nowMs;
+    final value = now == null ? null : history.rateAt(now);
+    final points = now == null ? const <AutoRatePoint>[] : history.points(now);
+    final qsos = now == null
+        ? const <AutoRateQso>[]
+        : history.qsos.where((q) => q.timeMs > now - autoRateSpan.inMilliseconds && q.timeMs <= now).toList();
+    final (text, sub) = rateText(value);
+    final color = value == null ? AppTheme.txtMute : AppTheme.bandColor(value.band);
+    final tip = 'Logged QSOs per hour on the current band, as the mean of the last '
+        '${autoRateWindow.inMinutes} minutes on that band. The graph shows the last '
+        '${autoRateSpan.inMinutes} minutes in the color of the band; a tick is one QSO. '
+        'The console collects the QSOs while it runs, so after a start it shows less time.';
+    return autoTip(
+      tip,
+      _Box(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('RATE', maxLines: 1, style: _labelStyle()),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(text,
+                          key: const ValueKey('auto-rate-value'),
+                          maxLines: 1,
+                          style: AppTheme.mono(23, color: value?.rate == null ? AppTheme.txtMute : color, weight: FontWeight.w600)
+                              .copyWith(height: 1.1)),
+                      const SizedBox(width: 6),
+                      Text(sub,
+                          key: const ValueKey('auto-rate-sub'),
+                          maxLines: 1,
+                          style: AppTheme.mono(11, color: AppTheme.txtMute)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: CustomPaint(
+                  key: const ValueKey('auto-rate-graph'),
+                  painter: _RatePainter(points: points, qsos: qsos, nowMs: now ?? 0),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RatePainter extends CustomPainter {
+  final List<AutoRatePoint> points;
+  final List<AutoRateQso> qsos;
+  final int nowMs;
+
+  _RatePainter({required this.points, required this.qsos, required this.nowMs});
+
+  /// The top of the scale: at least 30/h, else the peak, up to the next 10.
+  static double scaleOf(List<AutoRatePoint> points) {
+    var peak = 0.0;
+    for (final p in points) {
+      if (p.rate > peak) peak = p.rate;
+    }
+    return peak <= 30 ? 30 : (peak / 10).ceil() * 10.0;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    const tick = 4.0;
+    final plotH = size.height - tick - 2;
+    final span = autoRateSpan.inMilliseconds;
+    final start = nowMs - span;
+    double x(int t) => (t - start) / span * size.width;
+    final top = scaleOf(points);
+    double y(double r) => plotH - (r / top).clamp(0.0, 1.0) * plotH;
+
+    // The base line and the scale.
+    final grid = Paint()
+      ..color = AppTheme.cardLine
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(0, plotH), Offset(size.width, plotH), grid);
+    final label = TextPainter(
+      text: TextSpan(text: '${top.round()}', style: AppTheme.mono(9, color: AppTheme.txtFaint)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    label.paint(canvas, const Offset(0, -2));
+    label.dispose();
+
+    // The rate: a line from point to point, in the band color of the later
+    // point. A gap in the history leaves a gap in the line.
+    final line = Paint()
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    final dot = Paint();
+    for (var i = 0; i < points.length; i++) {
+      final p = points[i];
+      final c = AppTheme.bandColor(p.band);
+      if (i > 0 && p.timeMs - points[i - 1].timeMs <= 60000) {
+        final q = points[i - 1];
+        canvas.drawLine(Offset(x(q.timeMs), y(q.rate)), Offset(x(p.timeMs), y(p.rate)), line..color = c);
+      }
+      canvas.drawCircle(Offset(x(p.timeMs), y(p.rate)), i == points.length - 1 ? 2.4 : 1.2, dot..color = c);
+    }
+
+    // One tick under the base line for each logged QSO.
+    final mark = Paint()..strokeWidth = 1.4;
+    for (final q in qsos) {
+      final qx = x(q.timeMs);
+      canvas.drawLine(Offset(qx, plotH + 2), Offset(qx, plotH + 2 + tick), mark..color = AppTheme.bandColor(q.band));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RatePainter old) => true;
 }
