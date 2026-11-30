@@ -186,7 +186,7 @@ private func isLogged(_ l: AutoOpLogLine) -> Bool {
 func rateText(_ v: AutoRateValue?) -> (String, String) {
     guard let v else { return ("?", "no data yet") }
     let minutes = v.coveredMs >= autoRateWindowMs ? autoRateWindowMs / 60_000 : v.coveredMs / 60_000
-    let sub = "/h · \(v.band) · \(minutes) min"
+    let sub = "/h · \(minutes) min"
     guard let r = v.rate else { return ("–", sub) }
     return ("\(Int(r.rounded()))", sub)
 }
