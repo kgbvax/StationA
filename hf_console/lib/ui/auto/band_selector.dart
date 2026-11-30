@@ -221,42 +221,47 @@ class _BandRow extends StatelessWidget {
               width: 4,
               color: inTable ? AppTheme.bandColor(band) : AppTheme.blend(AppTheme.bandColor(band), 0.3)),
           const SizedBox(width: 5),
+          // The label at the left, the value and the beam sector at the
+          // right edge of the pill, as on hf_tv.
           Expanded(
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(label, style: AppTheme.mono(13, color: text, weight: FontWeight.w700)),
-                  if (inTable) ...[
-                    const SizedBox(width: 6),
-                    // The value of the band survey in extra light, as the
-                    // Value column of the 75auto window, a dash without one.
-                    // Under it the beam sector of the needed stations of
-                    // the band ("WSW").
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(entry.value == null ? '–' : '${entry.value}',
-                            key: ValueKey('auto-band-value-$band'),
-                            style: AppTheme.mono(10,
-                                color: off || entry.value == null ? AppTheme.txtFaint : (better ? AppTheme.green : AppTheme.txt),
-                                weight: FontWeight.w200)),
-                        if (entry.beam != null)
-                          Text(entry.beam!,
-                              key: ValueKey('auto-band-beam-$band'),
-                              style: AppTheme.mono(8, color: AppTheme.txtMute)),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
+              child: Text(label, style: AppTheme.mono(13, color: text, weight: FontWeight.w700)),
             ),
           ),
-          const SizedBox(width: 3),
+          if (inTable)
+            // No flex: the label takes the free width, so the value sits at
+            // the right edge. The label scales down first in a narrow pill.
+            Flexible(
+              flex: 0,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                // The value of the band survey in extra light, as the Value
+                // column of the 75auto window, a dash without one. Under it
+                // the beam sector of the needed stations of the band ("WSW").
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(entry.value == null ? '–' : '${entry.value}',
+                        key: ValueKey('auto-band-value-$band'),
+                        style: AppTheme.mono(10,
+                                color: off || entry.value == null
+                                    ? AppTheme.txtFaint
+                                    : (better ? AppTheme.green : AppTheme.txt),
+                                weight: FontWeight.w200)
+                            .copyWith(height: 1.1)),
+                    if (entry.beam != null)
+                      Text(entry.beam!,
+                          key: ValueKey('auto-band-beam-$band'),
+                          style: AppTheme.mono(8, color: AppTheme.txtMute).copyWith(height: 1.1)),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(width: 5),
         ],
       ),
     ),
