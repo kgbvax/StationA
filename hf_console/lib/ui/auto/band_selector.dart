@@ -8,6 +8,8 @@
 /// shows with a thin green border and a green value: a better band. The
 /// border keeps the normal width, so it does not compete with the current
 /// band.
+/// Under the value, the beam sector of the needed stations of the band
+/// (`bands[].beam` of 75auto, for example "WSW"), when the survey has one.
 /// The column always lists the HF bands from 160 m to 10 m. A band that is
 /// not in the band table of 75auto shows dimmed with no dial: 75auto does
 /// not change to it.
@@ -230,13 +232,25 @@ class _BandRow extends StatelessWidget {
                   Text(label, style: AppTheme.mono(13, color: text, weight: FontWeight.w700)),
                   if (inTable) ...[
                     const SizedBox(width: 6),
-                    // The value of the band survey, as the Value column of
-                    // the 75auto window. A dash without one.
-                    Text(entry.value == null ? '–' : '${entry.value}',
-                        key: ValueKey('auto-band-value-$band'),
-                        style: AppTheme.mono(12,
-                            color: off || entry.value == null ? AppTheme.txtFaint : (better ? AppTheme.green : AppTheme.txt),
-                            weight: FontWeight.w600)),
+                    // The value of the band survey in extra light, as the
+                    // Value column of the 75auto window, a dash without one.
+                    // Under it the beam sector of the needed stations of
+                    // the band ("WSW").
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(entry.value == null ? '–' : '${entry.value}',
+                            key: ValueKey('auto-band-value-$band'),
+                            style: AppTheme.mono(10,
+                                color: off || entry.value == null ? AppTheme.txtFaint : (better ? AppTheme.green : AppTheme.txt),
+                                weight: FontWeight.w200)),
+                        if (entry.beam != null)
+                          Text(entry.beam!,
+                              key: ValueKey('auto-band-beam-$band'),
+                              style: AppTheme.mono(8, color: AppTheme.txtMute)),
+                      ],
+                    ),
                   ],
                 ],
               ),

@@ -272,6 +272,12 @@ void main() {
       expect(_text(tester, 'auto-age'), startsWith('DATA STALE'));
     });
 
+    testWidgets('a running session with 75auto online shows no session pill', (tester) async {
+      await _pumpAuto(tester);
+      expect(find.byKey(const ValueKey('auto-session')), findsNothing);
+      expect(find.text('RUNNING'), findsNothing);
+    });
+
     testWidgets('a /status offline shows 75auto offline with the time it went dark', (tester) async {
       await _pumpAuto(tester, status: 'offline', live: false);
       expect(_text(tester, 'auto-session'), matches(RegExp(r'^75AUTO OFFLINE since \d\d:\d\d:\d\d$')));

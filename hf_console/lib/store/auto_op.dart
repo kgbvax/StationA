@@ -426,7 +426,11 @@ class AutoOpBandCount {
   /// without a survey, without award points, or while the survey is stale.
   final int? value;
 
-  const AutoOpBandCount({this.band, this.dialHz, this.seen, this.count, this.periodStartMs, this.value});
+  /// The compass sector of the needed stations of the band from the same
+  /// survey, for example "WSW". Null without one.
+  final String? beam;
+
+  const AutoOpBandCount({this.band, this.dialHz, this.seen, this.count, this.periodStartMs, this.value, this.beam});
 
   factory AutoOpBandCount._parse(Map<String, dynamic> m) => AutoOpBandCount(
         band: _str(m['band']),
@@ -435,6 +439,7 @@ class AutoOpBandCount {
         count: _int(m['count']),
         periodStartMs: _int(m['period_start_ms']),
         value: _int(m['value']),
+        beam: _str(m['beam']) == '' ? null : _str(m['beam']),
       );
 }
 

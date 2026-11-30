@@ -61,6 +61,8 @@ flutter:
           weight: 700
     - family: IBMPlexMono
       fonts:
+        - asset: assets/fonts/IBMPlexMono-ExtraLight.ttf
+          weight: 200
         - asset: assets/fonts/IBMPlexMono-Regular.ttf
           weight: 400
         - asset: assets/fonts/IBMPlexMono-Medium.ttf
