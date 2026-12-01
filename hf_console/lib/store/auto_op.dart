@@ -189,6 +189,27 @@ class AutoOpStation {
   /// `follow` or `skip` for the DX call, else empty.
   final String? targetChoice;
 
+  /// How busy the passband is, one entry for the even and one for the odd
+  /// periods, the periods of the next reply first. Null in a document of an
+  /// older 75auto; empty while the mode is unknown.
+  final List<AutoOpCongestion>? congestion;
+
+  /// The congestion of the periods of the next reply (`next` true), or null.
+  AutoOpCongestion? get nextCongestion {
+    for (final c in congestion ?? const <AutoOpCongestion>[]) {
+      if (c.next == true) return c;
+    }
+    return null;
+  }
+
+  /// The congestion of the other periods (`next` false), or null.
+  AutoOpCongestion? get otherCongestion {
+    for (final c in congestion ?? const <AutoOpCongestion>[]) {
+      if (c.next == false) return c;
+    }
+    return null;
+  }
+
   const AutoOpStation({
     this.band,
     this.dialHz,
@@ -212,6 +233,7 @@ class AutoOpStation {
     this.tryCount,
     this.repeatCount,
     this.targetChoice,
+    this.congestion,
   });
 
   factory AutoOpStation._parse(Map<String, dynamic> m) {
@@ -239,8 +261,65 @@ class AutoOpStation {
       tryCount: _int(m['try_count']),
       repeatCount: _int(m['repeat_count']),
       targetChoice: _str(m['target_choice']),
+      congestion: _list(m['congestion'], AutoOpCongestion._parse),
     );
   }
+}
+
+/// One entry of `station.congestion`: how busy the passband is in the even
+/// or the odd periods, from the decodes of the last 6 minutes (75auto
+/// `docs/fact-model.md`, fact `congestion`). Percentages are 0 to 100.
+class AutoOpCongestion {
+  /// `even` or `odd`.
+  final String? periods;
+
+  /// True for the periods in which a reply goes out next.
+  final bool? next;
+  final int? receivedPeriods;
+
+  /// How fresh the data is: 100 for data of the latest batch, halving every
+  /// 2 periods. 0: no data.
+  final int? weightPct;
+
+  /// The share of 200 to 3000 Hz that counts as occupied.
+  final int? occupiedPct;
+
+  /// The occupancy at the current Tx offset: 100 means a station sat there
+  /// in every received period.
+  final int? txCostPct;
+  final int? txClearanceHz;
+  final int? bestHz;
+  final int? bestCostPct;
+  final int? bestClearanceHz;
+  final bool? bestInBandPlan;
+
+  const AutoOpCongestion({
+    this.periods,
+    this.next,
+    this.receivedPeriods,
+    this.weightPct,
+    this.occupiedPct,
+    this.txCostPct,
+    this.txClearanceHz,
+    this.bestHz,
+    this.bestCostPct,
+    this.bestClearanceHz,
+    this.bestInBandPlan,
+  });
+
+  factory AutoOpCongestion._parse(Map<String, dynamic> m) => AutoOpCongestion(
+        periods: _str(m['periods']),
+        next: _bool(m['next']),
+        receivedPeriods: _int(m['received_periods']),
+        weightPct: _int(m['weight_pct']),
+        occupiedPct: _int(m['occupied_pct']),
+        txCostPct: _int(m['tx_cost_pct']),
+        txClearanceHz: _int(m['tx_clearance_hz']),
+        bestHz: _int(m['best_hz']),
+        bestCostPct: _int(m['best_cost_pct']),
+        bestClearanceHz: _int(m['best_clearance_hz']),
+        bestInBandPlan: _bool(m['best_in_band_plan']),
+      );
 }
 
 /// `pending`: the proposal that waits for Approve or Reject.

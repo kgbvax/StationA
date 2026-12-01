@@ -39,6 +39,14 @@ Map<String, dynamic> busyAutoOpDoc({int seq = 2000}) => {
         'try_count': 0,
         'repeat_count': 1,
         'target_choice': 'follow',
+        'congestion': [
+          {'periods': 'even', 'next': true, 'received_periods': 5, 'weight_pct': 128, 'occupied_pct': 41,
+           'tx_cost_pct': 67, 'tx_clearance_hz': 0, 'best_hz': 2140, 'best_cost_pct': 0, 'best_clearance_hz': 200,
+           'best_in_band_plan': true},
+          {'periods': 'odd', 'next': false, 'received_periods': 3, 'weight_pct': 175, 'occupied_pct': 35,
+           'tx_cost_pct': 0, 'tx_clearance_hz': 60, 'best_hz': 1490, 'best_cost_pct': 0, 'best_clearance_hz': 200,
+           'best_in_band_plan': true},
+        ],
       },
       'presence_end_ms': busyNowMs + 492000,
       'pending': {

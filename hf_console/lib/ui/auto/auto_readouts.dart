@@ -1,5 +1,5 @@
 /// The readout row of the 75AUTO page: mode (band and digimode), dial,
-/// and the QSO rate. The DX station is the DX card. The transmit box with
+/// how busy the passband is, and the QSO rate. The DX station is the DX card. The transmit box with
 /// the slot bar ([AutoTransmitBox]) is in the status strip of the top bar.
 ///
 /// A missing value shows `?`. The page never puts a definite value in the
@@ -126,6 +126,7 @@ class AutoReadouts extends StatelessWidget {
       sub: 'TX DF ${st?.txDf ?? '?'}',
     );
     const rate = _RateReadout();
+    final busy = _BusyReadout(station: st);
     if (twoRows) {
       return Column(
         children: [
@@ -138,7 +139,14 @@ class AutoReadouts extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 4),
-          const SizedBox(height: autoReadoutRowHeight, child: rate),
+          SizedBox(
+            height: autoReadoutRowHeight,
+            child: Row(children: [
+              Expanded(flex: 2, child: busy),
+              gap,
+              const Expanded(flex: 4, child: rate),
+            ]),
+          ),
         ],
       );
     }
@@ -149,8 +157,101 @@ class AutoReadouts extends StatelessWidget {
         gap,
         SizedBox(width: 196, child: dial),
         gap,
+        SizedBox(width: 150, child: busy),
+        gap,
         const Expanded(child: rate),
       ],
+    );
+  }
+}
+
+/// The occupancy at the Tx offset from which the BUSY box shows the TX
+/// value in amber. It only marks the value: 75auto does not act on it.
+const busyTxWarnPct = 50;
+
+/// The text of the BUSY box for [st]: the value and the small text after
+/// it. The value is the occupied share of the passband in the periods of
+/// the next reply, the small text the occupancy at the Tx offset and, when
+/// a clearer offset exists, that offset. "?" when 75auto sends no
+/// congestion (older 75auto or unknown mode), "–" before the first
+/// received period.
+(String, String) busyText(AutoOpStation? st) {
+  final c = st?.nextCongestion;
+  if (c == null || c.occupiedPct == null) return ('?', 'no data');
+  if ((c.receivedPeriods ?? 0) == 0 || (c.weightPct ?? 0) == 0) return ('–', 'no RX yet');
+  final tx = c.txCostPct;
+  var sub = 'TX ${tx == null ? '?' : '$tx%'}';
+  final best = c.bestHz ?? 0;
+  if (tx != null && best > 0 && best != st?.txDf && (c.bestCostPct ?? 100) < tx) sub += ' → $best';
+  return ('${c.occupiedPct}%', sub);
+}
+
+/// The tooltip of the BUSY box for [st].
+String busyTip(AutoOpStation? st) {
+  const head = 'BUSY: how much of 200 to 3000 Hz stations occupied in the last 6 minutes, '
+      'from the decodes of 75auto. Newer periods weigh more. 75auto only measures this; it does not move on it yet.';
+  final c = st?.nextCongestion;
+  if (c == null) return '$head No data: 75auto sends no congestion while the mode is unknown, and an older 75auto sends none.';
+  final o = st?.otherCongestion;
+  final parts = <String>[head];
+  parts.add('In the ${c.periods ?? '?'} periods, in which a reply goes out next: '
+      '${c.occupiedPct ?? '?'}% occupied, from ${c.receivedPeriods ?? '?'} received periods '
+      '(data ${c.weightPct ?? '?'}% fresh).');
+  if (o != null) parts.add('In the ${o.periods ?? '?'} periods: ${o.occupiedPct ?? '?'}% occupied.');
+  parts.add('TX: ${c.txCostPct ?? '?'}% occupancy at the Tx offset ${st?.txDf ?? '?'} Hz, '
+      'the nearest station ${c.txClearanceHz ?? '?'} Hz away (200 or more: clear). '
+      'Amber from $busyTxWarnPct%.');
+  final best = c.bestHz ?? 0;
+  if (best > 0) {
+    final plan = c.bestInBandPlan == false ? ', outside the band plan' : '';
+    parts.add('Clearest offset: $best Hz, ${c.bestCostPct ?? '?'}% occupied, '
+        '${c.bestClearanceHz ?? '?'} Hz to the nearest station$plan.');
+  }
+  return parts.join(' ');
+}
+
+/// The BUSY box: the occupied share of the passband and the occupancy at
+/// the Tx offset, in the periods of the next reply.
+class _BusyReadout extends StatelessWidget {
+  final AutoOpStation? station;
+
+  const _BusyReadout({required this.station});
+
+  @override
+  Widget build(BuildContext context) {
+    final (value, sub) = busyText(station);
+    final tx = station?.nextCongestion?.txCostPct;
+    final warn = value != '?' && value != '–' && tx != null && tx >= busyTxWarnPct;
+    return autoTip(
+      busyTip(station),
+      _Box(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('BUSY', maxLines: 1, style: _labelStyle()),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(value,
+                      key: const ValueKey('auto-busy-value'),
+                      maxLines: 1,
+                      style: AppTheme.mono(23, weight: FontWeight.w600).copyWith(height: 1.1)),
+                  const SizedBox(width: 8),
+                  Text(sub,
+                      key: const ValueKey('auto-busy-sub'),
+                      maxLines: 1,
+                      style: AppTheme.mono(11, color: warn ? AppTheme.amber : AppTheme.txtMute)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

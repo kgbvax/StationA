@@ -329,6 +329,23 @@ void main() {
       expect(find.text('WSJT-X STILL SENDING'), findsOneWidget);
     });
 
+    testWidgets('BUSY shows the congestion of the periods of the next reply', (tester) async {
+      final doc = busyAutoOpDoc();
+      for (final device in [_tablet, _phoneLandscape, _phonePortrait]) {
+        await _pumpAuto(tester, device: device, doc: doc);
+        expect(tester.takeException(), isNull);
+        expect(_text(tester, 'auto-busy-value'), '41%');
+        expect(_text(tester, 'auto-busy-sub'), 'TX 67% → 2140');
+      }
+    });
+
+    testWidgets('BUSY shows ? for a 75auto without congestion', (tester) async {
+      final doc = busyAutoOpDoc();
+      (doc['station'] as Map<String, dynamic>).remove('congestion');
+      await _pumpAuto(tester, device: _tablet, doc: doc);
+      expect(_text(tester, 'auto-busy-value'), '?');
+    });
+
     testWidgets('in portrait the transmit box is a line of its own under the pills', (tester) async {
       await _pumpAuto(tester, device: (const Size(1200, 2001), 1.5));
       final tx = tester.getRect(find.byKey(const ValueKey('auto-transmit')));
