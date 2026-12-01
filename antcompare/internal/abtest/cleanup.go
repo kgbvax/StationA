@@ -31,8 +31,11 @@ func (o *orch) cleanup(ctx context.Context, st *run.Station, cause error) {
 	o.tracking = true
 	primary := o.primary
 	if primary == "" {
-		primary = strings.ToUpper(o.cfg.CallA)
-		o.note("primary call unknown, using call A %s", primary)
+		primary = strings.ToUpper(o.cfg.Primary)
+		if primary == "" {
+			primary = strings.ToUpper(o.cfg.CallA)
+		}
+		o.note("primary call not confirmed, using %s", primary)
 	}
 	step := func(s string) { o.out.Cleanup = append(o.out.Cleanup, s) }
 

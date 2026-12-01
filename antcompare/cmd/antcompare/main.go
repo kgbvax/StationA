@@ -1,7 +1,7 @@
 // Command antcompare runs an FT8 antenna A/B test on the station and exports the
 // result for the HB9HIT FT8 Antenna Comparator.
 //
-//	antcompare test   -call-a DL9ET -call-b DL9ET/P         # two-call test through 75auto, analysis at the end
+//	antcompare test   -call DL9ET -call-a DL9ET/A -call-b DL9ET/B  # two-call test through 75auto, analysis at the end
 //	antcompare test   -preflight-only                       # the checks only, nothing is sent
 //	antcompare run    -out session.jsonl          # alternate the antennas, record the bus
 //	antcompare export -session session.jsonl -call DL9ET -out hb9hit.json
@@ -11,8 +11,9 @@
 //	antcompare runs                                         # list stored runs
 //
 // run and export need one callsign: every PSKReporter spot is labelled with the
-// antenna that was on the air in its FT8 slot. test uses two (DL9ET on antenna A,
-// DL9ET/P on antenna B), changed through 75auto together with the antenna.
+// antenna that was on the air in its FT8 slot. test uses two (DL9ET/A on antenna A,
+// DL9ET/B on antenna B, DL9ET before and after), changed through 75auto together
+// with the antenna.
 //
 // analyze, pool and runs keep every run in a store directory (-dir, $ANTCOMPARE_DIR,
 // $XDG_DATA_HOME/antcompare or ~/.local/share/antcompare): the session, the fetched

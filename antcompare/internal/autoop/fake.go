@@ -83,7 +83,7 @@ type FakeOptions struct {
 	Ports      []string // antenna-select options (default port3, port6)
 	Initial    string   // initial band choice (default Ports[0])
 	Primary    string   // the configured call (default DL9ET)
-	Allowed    []string // calls my_call accepts (default Primary and Primary/P)
+	Allowed    []string // calls my_call accepts (default Primary, Primary/A, /B and /P)
 	RuleSets   []string // default antcompare.gess, everyday.gess
 	PresenceS  int      // presence time from a start in auto mode (default 4 h)
 	// PresenceCutAfter cuts the presence to 90 s from now, this long after the start.
@@ -148,7 +148,7 @@ func NewFake(o FakeOptions, start time.Time) *Fake {
 		o.Primary = "DL9ET"
 	}
 	if len(o.Allowed) == 0 {
-		o.Allowed = []string{o.Primary, o.Primary + "/P"}
+		o.Allowed = []string{o.Primary, o.Primary + "/A", o.Primary + "/B", o.Primary + "/P"}
 	}
 	if len(o.RuleSets) == 0 {
 		o.RuleSets = []string{"antcompare.gess", "everyday.gess"}

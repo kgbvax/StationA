@@ -143,24 +143,28 @@ func (o *orch) checkSession(ctx context.Context) error {
 	}
 	// 75auto clears a call override left from an earlier run at the session start;
 	// give that a moment before the DE call counts as the primary call.
-	callA, callB := strings.ToUpper(cfg.CallA), strings.ToUpper(cfg.CallB)
+	callA, callB, primary := strings.ToUpper(cfg.CallA), strings.ToUpper(cfg.CallB), strings.ToUpper(cfg.Primary)
+	if primary == "" {
+		primary = callA
+	}
 	if _, err := o.waitUntil(ctx, 10*time.Second, func() bool {
-		return strings.EqualFold(o.d.Auto.Snapshot().State.Station.DeCall, callA)
+		return strings.EqualFold(o.d.Auto.Snapshot().State.Station.DeCall, primary)
 	}); err != nil {
 		return err
 	}
 	s = o.d.Auto.Snapshot().State
 	de := strings.ToUpper(s.Station.DeCall)
-	if de != callA {
-		// The cleanup goes back to the configured call: call A when WSJT-X still
-		// shows call B (a left-over override), else the call WSJT-X shows.
+	if de != primary {
+		// The cleanup goes back to the configured call: the primary call when
+		// WSJT-X still shows a test call (a left-over override), else the call
+		// WSJT-X shows.
 		o.primary = de
-		if de == callB {
-			o.primary = callA
+		if de == callA || de == callB {
+			o.primary = primary
 		}
 		o.out.Primary = o.primary
-		return fmt.Errorf("%w: WSJT-X shows the DE call %s, not call A %s (-call-a must be the configured call of WSJT-X)",
-			ErrFirstCall, de, callA)
+		return fmt.Errorf("%w: WSJT-X shows the DE call %s, not the primary call %s (-call must be the configured call of WSJT-X)",
+			ErrFirstCall, de, primary)
 	}
 	o.primary = de
 	o.out.Primary = o.primary

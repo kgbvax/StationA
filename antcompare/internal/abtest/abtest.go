@@ -84,14 +84,17 @@ type Config struct {
 	Band         string
 	A, B         session.Antenna
 	CallA, CallB string // call B "" = one call (the same barrier, the same call each time)
-	Block        int    // slots per block: even, at least 6
-	Duration     time.Duration
-	Warmup       time.Duration
-	SwapEvery    int    // blocks; 0 = never swap the calls over the antennas
-	Control      string // "calls": the antenna stays on A, only the calls alternate
-	Mode         string // "auto" (CQ through 75auto) or "observe" (no TX)
-	NoAutoop     bool   // antenna switching only, no 75auto
-	RuleSet      string
+	// Primary is the configured call of WSJT-X, used for regular operation. The
+	// session must start on it, and the cleanup goes back to it. "" = CallA.
+	Primary   string
+	Block     int // slots per block: even, at least 6
+	Duration  time.Duration
+	Warmup    time.Duration
+	SwapEvery int    // blocks; 0 = never swap the calls over the antennas
+	Control   string // "calls": the antenna stays on A, only the calls alternate
+	Mode      string // "auto" (CQ through 75auto) or "observe" (no TX)
+	NoAutoop  bool   // antenna switching only, no 75auto
+	RuleSet   string
 	// PreflightOnly stops after the preflight.
 	PreflightOnly bool
 	// Wake, if set, is called when auto-op is offline (the shack PC sleeps); the
@@ -120,6 +123,10 @@ func (c *Config) Validate() error {
 		return errors.New("warmup must not be negative")
 	case !c.NoAutoop && c.maxS() > maxSessionS:
 		return fmt.Errorf("warm-up + duration + margin is %ds; 75auto takes max_s up to %ds (6 h)", c.maxS(), maxSessionS)
+	}
+	c.CallA, c.CallB, c.Primary = strings.ToUpper(c.CallA), strings.ToUpper(c.CallB), strings.ToUpper(c.Primary)
+	if c.Primary == "" {
+		c.Primary = c.CallA
 	}
 	if c.RuleSet == "" {
 		c.RuleSet = DefaultRuleSet

@@ -180,3 +180,29 @@ func TestHorstPing(t *testing.T) {
 		t.Error("closed server answered")
 	}
 }
+
+func TestHorstCallsQueriesTheBaseCall(t *testing.T) {
+	a := HorstSpot{T: 1, Sender: "DL9ET/A", Receiver: "W1AW"}
+	b := HorstSpot{T: 2, Sender: "DL9ET/B", Receiver: "W1AW"}
+	srv := &horstServer{handler: func(call string, _, _ int64, _ int, w http.ResponseWriter) {
+		if call == "DL9ET" {
+			writeSpots(w, false, a, b)
+			return
+		}
+		writeSpots(w, false)
+	}}
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	spots, err := Horst{Base: ts.URL}.Calls(context.Background(), []string{"DL9ET/A", "DL9ET/B"}, true, time.Unix(0, 0), time.Unix(600, 0))
+	if err != nil || len(spots) != 2 || len(srv.queries) != 1 || srv.queries[0] != "DL9ET" {
+		t.Errorf("%d spots, queries %v, %v", len(spots), srv.queries, err)
+	}
+}
+
+func TestBaseCall(t *testing.T) {
+	for in, want := range map[string]string{"DL9ET/A": "DL9ET", "dl9et/b": "DL9ET", "DL9ET": "DL9ET", "PA/DL9ET": "DL9ET", "DL9ET/P": "DL9ET"} {
+		if got := BaseCall(in); got != want {
+			t.Errorf("BaseCall(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -48,7 +48,7 @@ func TestHappyPath(t *testing.T) {
 	}
 	// The call changes before the antenna: for every port change, the call that was
 	// active just before it is the call of the new port.
-	want := map[string]string{"port3": "DL9ET", "port6": "DL9ET/P"}
+	want := map[string]string{"port3": "DL9ET/A", "port6": "DL9ET/B"}
 	var active string
 	changes := 0
 	for _, e := range evs {
@@ -60,6 +60,9 @@ func TestHappyPath(t *testing.T) {
 		case session.KindPort:
 			if e.Port == "port3" && changes == 0 {
 				continue // the initial state
+			}
+			if active == "DL9ET" && e.Port == "port3" {
+				continue // the restore after the cleanup went back to the primary call
 			}
 			changes++
 			if want[e.Port] != active {
@@ -79,7 +82,7 @@ func TestHappyPath(t *testing.T) {
 		t.Errorf("power events %d", len(kinds(evs, session.KindPower)))
 	}
 	st := export.NewTimeline(evs)
-	if st.CallA != "DL9ET" || st.CallB != "DL9ET/P" || !st.HasCalls() {
+	if st.CallA != "DL9ET/A" || st.CallB != "DL9ET/B" || !st.HasCalls() {
 		t.Errorf("timeline calls %q %q", st.CallA, st.CallB)
 	}
 	if !strings.Contains(h.out.String(), "ok   set-my-call") {
@@ -210,9 +213,11 @@ func TestPresenceRunsOutMidRun(t *testing.T) {
 // an earlier run that the start did not clear): the test does not start blocks, and
 // the cleanup sends the configured call back.
 func TestDECallIsNotCallA(t *testing.T) {
-	for _, c := range []struct{ primary, want string }{{"DL9ET/P", "DL9ET"}, {"DK0XX", "DK0XX"}} {
+	// WSJT-X starts on a left-over test call (the cleanup goes back to the
+	// primary call DL9ET) or on another call (the cleanup keeps that call).
+	for _, c := range []struct{ primary, want string }{{"DL9ET/B", "DL9ET"}, {"DL9ET/A", "DL9ET"}, {"DK0XX", "DK0XX"}} {
 		t.Run(c.primary, func(t *testing.T) {
-			h := newHarness(t, autoop.FakeOptions{Primary: c.primary, Allowed: []string{"DL9ET", "DL9ET/P", "DK0XX"}}, nil)
+			h := newHarness(t, autoop.FakeOptions{Primary: c.primary, Allowed: []string{"DL9ET", "DL9ET/A", "DL9ET/B", "DK0XX"}}, nil)
 			out, err := h.run()
 			if !errors.Is(err, ErrFirstCall) {
 				t.Fatalf("error %v", err)
@@ -528,7 +533,7 @@ func TestSwapAndControl(t *testing.T) {
 	o := &orch{cfg: h.cfg}
 	o.cfg.SwapEvery = 2
 	want := []struct{ call, port string }{
-		{"DL9ET", "port3"}, {"DL9ET/P", "port6"}, {"DL9ET/P", "port3"}, {"DL9ET", "port6"}, {"DL9ET", "port3"},
+		{"DL9ET/A", "port3"}, {"DL9ET/B", "port6"}, {"DL9ET/B", "port3"}, {"DL9ET/A", "port6"}, {"DL9ET/A", "port3"},
 	}
 	for j, w := range want {
 		if c, p := o.assign(j); c != w.call || p != w.port {
@@ -536,13 +541,13 @@ func TestSwapAndControl(t *testing.T) {
 		}
 	}
 	o.cfg.SwapEvery, o.cfg.Control = 0, "calls"
-	for j, c := range []string{"DL9ET", "DL9ET/P", "DL9ET", "DL9ET/P"} {
+	for j, c := range []string{"DL9ET/A", "DL9ET/B", "DL9ET/A", "DL9ET/B"} {
 		if got, p := o.assign(j); got != c || p != "port3" {
 			t.Errorf("control block %d: %s/%s", j, got, p)
 		}
 	}
 	o.cfg.CallB, o.cfg.Control = "", ""
-	if c, p := o.assign(1); c != "DL9ET" || p != "port6" {
+	if c, p := o.assign(1); c != "DL9ET/A" || p != "port6" {
 		t.Errorf("one call: %s/%s", c, p)
 	}
 }
@@ -564,7 +569,7 @@ func TestControlCallsRun(t *testing.T) {
 			calls[e.Call.Call] = true
 		}
 	}
-	if !calls["DL9ET"] || !calls["DL9ET/P"] {
+	if !calls["DL9ET/A"] || !calls["DL9ET/B"] {
 		t.Errorf("calls %v", calls)
 	}
 }
