@@ -4,9 +4,12 @@ antcompare runs an FT8 antenna A/B test on the station and exports the result fo
 [HB9HIT FT8 Antenna Comparator](https://hb9hit.com/ft8-compare/en/). It is a command-line
 tool for the operator. It is not a slot and not a service.
 
-You keep one callsign. antcompare alternates the two antennas in blocks of FT8 slots and
-records what the station did. Afterwards it gets the PSKReporter spots from horstreporter
-and labels each spot with the antenna that was on the air in its slot.
+There are two ways to run it. `test` is the automatic one: it drives 75auto, changes the
+callsign (DL9ET on antenna A, DL9ET/P on antenna B) together with the antenna, waits for the
+uploads and writes the report (see "Two-call test"). `run` and `export` are the manual way:
+you keep one callsign and call CQ yourself. antcompare alternates the two antennas in blocks
+of FT8 slots and records what the station did. Afterwards it gets the PSKReporter spots from
+horstreporter and labels each spot with the antenna that was on the air in its slot.
 
 ## How it works
 
@@ -56,6 +59,95 @@ and labels each spot with the antenna that was on the air in its slot.
 Flags: `-a port3:Vertical -b "port6:Fan dipole"` select the antennas, `-block 20` sets the
 slots per antenna, and `-band 40m` sets the band. `run` stops with an error if the radio is
 not on the band, if antenna-select is not in `auto`, or if the band offers no such choice.
+
+## Two-call test
+
+```bash
+cd antcompare
+go run ./cmd/antcompare test -preflight-only          # the checks; nothing is sent
+go run ./cmd/antcompare test -mode observe -duration 10m -upload-wait 0   # call changes and switching, no TX
+go run ./cmd/antcompare test -duration 90m -tag night-1 -open             # the real test
+```
+
+`test` does the whole run in one command: preflight, 75auto session, warm-up, blocks,
+cleanup, upload wait, analysis and report (the same store and report as `analyze`).
+
+What you need first:
+
+- 75auto runs on bwpc with `[remote] enabled = true`, `commands = "operate"`, and both calls
+  of the test in `[remote] my_calls`, the configured call too (for example
+  `my_calls = ["DL9ET", "DL9ET/P"]`; the cleanup sends `my_call` with the configured call).
+  The default is empty, and 75auto then refuses `my_call` with `not allowed`. The rule set `antcompare.gess` and the `set-my-call` extension of wsjtx8 must be
+  there.
+- The signing key is in `~/.config/stationa/auto-op.key` (64 hex digits, also `-key`).
+  antcompare never logs it.
+- The operator is present: touch the 75AUTO page at the station before you start. Auto mode
+  needs presence time for the whole test, and antcompare never extends it (see Safety).
+- WSJT-X is set to "Tx even/1st". The MQTT password comes from `MQTT_PASSWORD` or
+  `~/.config/stationa/mqtt-password`.
+- Whether /P is allowed at the home station under the German amateur radio rules (AFuV) is
+  for the operator to settle. QSOs on DL9ET/P are logged as DL9ET/P.
+
+Flags (defaults in brackets): `-call-a` [DL9ET], `-call-b` [DL9ET/P] (empty = one call, the
+same barrier with the same call each time), `-a port3:Vertical`, `-b "port6:Fan dipole"`,
+`-band 40m`, `-block 8` (slots per block: even, 6 or more), `-duration 90m` (the block loop),
+`-warmup 3m`, `-upload-wait 12m` (at most; 0 = none), `-swap-every 10` (blocks; swaps which
+call goes on which antenna, 0 = never), `-control calls` (control run: the antenna stays on A
+and only the calls alternate), `-mode auto|observe`, `-no-autoop`, `-preflight-only`, `-wake`
+(TCP poke to the shack PC when auto-op is offline), `-tag`, `-dir`, `-key`, `-rule-set`,
+`-autoop-prefix muehle/hf/auto-op`, `-broker`, `-user`, `-password-file`, `-out`. On macOS
+`test` runs `caffeinate -i -w <pid>` so the Mac stays awake.
+
+`-mode observe` runs the same sequence (signed commands, call changes, antenna switching)
+without TX. `-no-autoop` only switches the antenna in blocks, like `run`, for an RX test.
+
+### The block protocol
+
+TX is in even slots only. A block has N slots (default 8 = 2 min); b is the first slot of the
+next block, an even slot.
+
+| Slot | What happens |
+|------|--------------|
+| b-4 (even) | Last CQ of the old block. |
+| b-3 (odd), +2.0 s | antcompare sends `my_call {"call":X,"port":P}`. 75auto refuses CQ from now on. At the end of the decode batch it defers (transmitting, QSO, decode to me) or halts TX and sets the call. |
+| b-2 (even) | Guard slot, no TX. When `station.de_call == X`, antcompare sends the antenna-select choice for P at +13.5 s of the next even slot (b-2 when the change is in time). |
+| b-1 (odd) | Receive on the new antenna. |
+| b (even) | First CQ as X on antenna P. |
+
+A deferred call change stretches the block: the switch then waits for +13.5 s of a later even
+slot, where 75auto holds every CQ until the switch is at the port. The labels follow the recorded call and port, not
+the plan.
+
+### Safety
+
+- antcompare sends only `start_session`, `end_session`, `my_call` and `stop`. The code
+  refuses `touch`, `arm_cq`, `mode` and every other action before it publishes anything.
+  antcompare never touches: it does not extend the operator presence.
+- The run has to fit the presence time. After the start, antcompare checks that
+  `presence_end_ms - now_ms` is at least warm-up + duration + 5 min. If not, it cleans up and
+  stops. During the run it stops (and cleans up) when less than 2 min of presence is left.
+  `start_session` carries `max_s` (warm-up + duration + 10 min and two blocks), so
+  75auto ends the session itself if the Mac dies.
+- The preflight sends nothing. It refuses to start when a session is already open (it never
+  ends an operator's session), when the clock of 75auto is more than 1 s off, when there is no
+  fresh `/beat`, when `commands` is not `operate`, or when the rule set is missing.
+- The test stops on: a latched stop; auto-op unreachable for 30 s; the broker link down for
+  60 s; a transmission in an odd slot ("set Tx even/1st"); a call change deferred for 4 min or
+  failed twice; a refused `my_call`; the antenna switch not at the port 3 s after one retry;
+  the third antenna halt or a safety halt; no transmission for 6 min; less than 2 min of
+  presence left. It does not start blocks when WSJT-X does not show call A as the DE call
+  after the start (`-call-a` must be the configured call).
+- The cleanup always runs, after a normal end, an error, Ctrl-C and a panic: `my_call` with the
+  primary call (the DE call of the first Status) and a wait of up to 30 s; `end_session` with 2
+  retries, and `stop` as the last resort; a check that the DE call is the primary call; then the
+  band choice that was active at the start comes back once the radio receives. A second Ctrl-C
+  skips the upload wait and the analysis, never the cleanup. Without the cleanup the 75auto
+  deadline (`max_s`) ends the session.
+- After a stop you can run the analysis later: `antcompare analyze -session <file>`.
+
+The session file also holds what 75auto reported (call changes, transmitted periods, halts,
+command results). The report counts deferred and failed call changes, halts and odd
+transmissions in its data-quality notes.
 
 ## Limits
 

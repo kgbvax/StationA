@@ -2,6 +2,7 @@ package export
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"antcompare/internal/session"
@@ -19,6 +20,32 @@ type Timeline struct {
 	ports      []change // ant-switch selected, time ordered
 	txs        []interval
 	freqs      []freqAt
+
+	// The two-call test: the calls named in the start event, and the calls that
+	// WSJT-X reported as active (time ordered).
+	CallA, CallB string
+	Control      string // "calls": the antenna stays on A, only the calls alternate
+	SwapEvery    int
+	calls        []callAt
+	// Counts of what happened in the run, for the data-quality notes.
+	Quality Quality
+}
+
+// callAt is "the DE call became call" with the port that was requested for it.
+type callAt struct {
+	t          time.Time
+	call, port string
+}
+
+// Quality counts the events of a two-call test that touch the data quality.
+type Quality struct {
+	CallChanges int            // calls that became active
+	Deferred    int            // call changes that were deferred at least once
+	Failed      int            // call changes that failed
+	Halts       map[string]int // halts by cause
+	TxLines     int
+	OddTx       int // transmitted periods in an odd slot
+	Notes       []string
 }
 
 type change struct {
@@ -37,6 +64,7 @@ type freqAt struct {
 // the end is closed at the last event.
 func NewTimeline(evs []session.Event) Timeline {
 	var tl Timeline
+	tl.Quality.Halts = map[string]int{}
 	var txOpen *time.Time
 	for _, e := range evs {
 		if tl.Start.IsZero() || e.T.Before(tl.Start) {
@@ -53,6 +81,36 @@ func NewTimeline(evs []session.Event) Timeline {
 			}
 			if e.B != nil {
 				tl.B = *e.B
+			}
+			tl.CallA, tl.CallB = strings.ToUpper(e.CallA), strings.ToUpper(e.CallB)
+			tl.Control, tl.SwapEvery = e.Control, e.SwapEvery
+		case session.KindCall:
+			if e.Call == nil {
+				break
+			}
+			switch e.Call.State {
+			case session.CallActive:
+				tl.calls = append(tl.calls, callAt{e.T, strings.ToUpper(e.Call.Call), e.Call.Port})
+				tl.Quality.CallChanges++
+			case "deferred":
+				tl.Quality.Deferred++
+			case "failed":
+				tl.Quality.Failed++
+			}
+		case session.KindHalt:
+			if e.Halt != nil {
+				tl.Quality.Halts[e.Halt.Cause]++
+			}
+		case session.KindTxLine:
+			if e.TxLine != nil {
+				tl.Quality.TxLines++
+				if (e.TxLine.PeriodStartMs/1000/SlotSeconds)%2 == 1 {
+					tl.Quality.OddTx++
+				}
+			}
+		case session.KindNote:
+			if e.Note != "" {
+				tl.Quality.Notes = append(tl.Quality.Notes, e.Note)
 			}
 		case session.KindPort:
 			tl.ports = append(tl.ports, change{e.T, e.Port})
@@ -162,4 +220,49 @@ func floorSlot(t int64) int64 {
 		r += SlotSeconds
 	}
 	return t - r
+}
+
+// HasCalls reports whether the session recorded which call was active (a two-call
+// test with 75auto); older sessions have none.
+func (tl Timeline) HasCalls() bool { return len(tl.calls) > 0 }
+
+// CallAt is the call WSJT-X reported as active at t, and the port that was requested
+// for it ("" if none).
+func (tl Timeline) CallAt(t time.Time) (call, port string) {
+	for _, c := range tl.calls {
+		if c.t.After(t) {
+			break
+		}
+		call, port = c.call, c.port
+	}
+	return call, port
+}
+
+// ExpectsB reports whether the call events show a transmission on call B: B became
+// active while the station transmitted. Used to decide whether a missing /P in the
+// spots needs a second query.
+func (tl Timeline) ExpectsB() bool {
+	if tl.CallB == "" {
+		return false
+	}
+	for _, c := range tl.calls {
+		if c.call == tl.CallB && tl.TXIn(c.t, tl.End.Add(time.Second)) {
+			return true
+		}
+	}
+	return false
+}
+
+// callSide is the side (analysis.SideA/SideB as "A"/"B") of a call in a control
+// run, "" for a call that is neither.
+func (tl Timeline) callSide(call string) string {
+	switch strings.ToUpper(call) {
+	case "":
+		return ""
+	case tl.CallA:
+		return "A"
+	case tl.CallB:
+		return "B"
+	}
+	return ""
 }

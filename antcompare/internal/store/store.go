@@ -85,6 +85,14 @@ func (m Meta) Call() string {
 	return ""
 }
 
+// CallB is the second callsign of a two-call run ("" if none).
+func (m Meta) CallB() string {
+	if len(m.Calls) > 1 {
+		return m.Calls[1]
+	}
+	return ""
+}
+
 // Filter selects runs for List. Zero fields match everything.
 type Filter struct {
 	Since time.Time // runs starting at or after this instant

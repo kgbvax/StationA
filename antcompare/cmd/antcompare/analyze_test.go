@@ -65,7 +65,7 @@ func (f *fakes) pipe() pipeline {
 			_, err := io.WriteString(w, "<html>"+m.Title+"</html>")
 			return err
 		},
-		fetch: func(context.Context, string, time.Time, time.Time) ([]export.HorstSpot, error) {
+		fetch: func(context.Context, []string, bool, time.Time, time.Time) ([]export.HorstSpot, error) {
 			f.fetches++
 			return []export.HorstSpot{
 				{T: base, SNR: -10, Locator: "FN31pr", SourceType: "mqtt", Band: "40m", Sender: "DL9ET", Receiver: "W1AW"},
@@ -146,5 +146,71 @@ func TestAnalyzeNeedsCall(t *testing.T) {
 	f := &fakes{}
 	if _, err := doAnalyze(st, f.pipe(), analyzeInput{Session: sess}, io.Discard); err == nil {
 		t.Error("no call accepted")
+	}
+}
+
+// A session of the two-call test names its calls in the start event: analyze needs no
+// -call, stores both, asks horstreporter for both and labels by call.
+func TestAnalyzeTwoCallSession(t *testing.T) {
+	tmp := t.TempDir()
+	sess := filepath.Join(tmp, "s.jsonl")
+	w, err := session.Create(sess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(s int64, c, port string) session.Event {
+		return session.Event{T: at(s), Kind: session.KindCall, Call: &session.CallEvent{Call: c, Port: port, State: session.CallActive}}
+	}
+	evs := []session.Event{
+		{T: at(-5), Kind: session.KindStart, Band: "40m", CallA: "DL9ET", CallB: "DL9ET/P",
+			A: &session.Antenna{Port: "port3", Label: "Vertical"}, B: &session.Antenna{Port: "port6", Label: "Fan dipole"}},
+		{T: at(-5), Kind: session.KindPort, Port: "port3"},
+		call(-5, "DL9ET", "port3"),
+		call(45, "DL9ET/P", "port6"),
+		{T: at(58), Kind: session.KindPort, Port: "port6"},
+		{T: at(125), Kind: session.KindEnd},
+	}
+	for _, s := range []int64{0, 30, 60, 90} {
+		evs = append(evs, session.Event{T: at(s).Add(300 * time.Millisecond), Kind: session.KindTX, TX: "tx"},
+			session.Event{T: at(s + 13), Kind: session.KindTX, TX: "rx"})
+	}
+	for _, e := range evs {
+		w.Write(e)
+	}
+	w.Close()
+
+	st, _ := store.Open(filepath.Join(tmp, "store"))
+	var gotCalls []string
+	var gotExpectB bool
+	p := (&fakes{}).pipe()
+	p.analyze = func(rs []analysis.Run, o analysis.Options) analysis.Result {
+		est := analysis.Estimate{Verdict: analysis.VerdictTooFew}
+		r := rs[0]
+		if r.CallA != "DL9ET" || r.CallB != "DL9ET/P" || len(r.Obs) != 2 || r.Obs[0].Call != "DL9ET" || r.Obs[1].Call != "DL9ET/P" {
+			t.Errorf("run %+v obs %+v", r, r.Obs)
+		}
+		return analysis.Result{Band: r.Band, A: r.A, B: r.B, TX: analysis.DirResult{Overall: est}, RX: analysis.DirResult{Overall: est}, Options: o}
+	}
+	p.fetch = func(_ context.Context, calls []string, expectB bool, _, _ time.Time) ([]export.HorstSpot, error) {
+		gotCalls, gotExpectB = calls, expectB
+		return []export.HorstSpot{
+			{T: base, SNR: -10, Locator: "FN31pr", SourceType: "mqtt", Band: "40m", Sender: "DL9ET", Receiver: "W1AW"},
+			{T: base + 60, SNR: -8, Locator: "FN31pr", SourceType: "mqtt", Band: "40m", Sender: "DL9ET/P", Receiver: "W1AW"},
+		}, nil
+	}
+	path, err := doAnalyze(st, p, analyzeInput{Session: sess, WireAz: -1}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(gotCalls, ",") != "DL9ET,DL9ET/P" || !gotExpectB {
+		t.Errorf("fetch calls %v expectB %v", gotCalls, gotExpectB)
+	}
+	m, _ := st.ReadMeta(filepath.Base(filepath.Dir(path)))
+	if m.Call() != "DL9ET" || m.CallB() != "DL9ET/P" {
+		t.Errorf("meta calls %v", m.Calls)
+	}
+	// Reading the stored run again rebuilds it with both calls.
+	if r, err := rebuildRun(st, m); err != nil || r.CallB != "DL9ET/P" {
+		t.Errorf("rebuild: %v %+v", err, r.CallB)
 	}
 }

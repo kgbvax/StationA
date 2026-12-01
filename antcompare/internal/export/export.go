@@ -11,9 +11,13 @@ import (
 
 // Options for Build.
 type Options struct {
-	Call string // own callsign as sent to PSKReporter
-	Loc  string // own 6-character locator
-	Mode string // mode label for the page, e.g. "FT8"
+	Call string // own callsign as sent to PSKReporter (call A)
+	// CallB is the second callsign of a two-call test ("" = one call). With call
+	// events in the session, a TX spot counts only when its sender is the call that
+	// was active in its slot and the antenna of that call agrees with the port.
+	CallB string
+	Loc   string // own 6-character locator
+	Mode  string // mode label for the page, e.g. "FT8"
 }
 
 // Stats counts what happened to the fetched spots.
@@ -37,6 +41,31 @@ type labelled struct {
 	Label string
 	Port  string
 	Slot  time.Time // FT8 slot start the spot was assigned to
+	Call  string    // own call of the spot (upper case)
+}
+
+// callAtSlot is the call that was active at the middle of the slot.
+func callAtSlot(tl Timeline, slot time.Time) string {
+	c, _ := tl.CallAt(slot.Add(500 * time.Millisecond))
+	return c
+}
+
+// checkCall is the callsign-first check of a spot in a two-call test. A TX spot
+// must carry the call that was active in its slot, and the antenna requested for
+// that call must be the port on the air. An RX spot (the receiver call stays the
+// configured call) needs no call check.
+func (tl Timeline) checkCall(dir, used, port string, slot time.Time) string {
+	if dir != DirTX {
+		return ""
+	}
+	active, reqPort := tl.CallAt(slot.Add(500 * time.Millisecond))
+	if !strings.EqualFold(active, used) {
+		return DropCallNotActive
+	}
+	if reqPort != "" && reqPort != port && tl.Control != "calls" {
+		return DropCallPort
+	}
+	return ""
 }
 
 // buildLabelled is the labelling loop shared by Build and BuildRun. accept (may be
@@ -44,12 +73,18 @@ type labelled struct {
 // dropped (DropNoSlot) instead of kept.
 func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labelled) bool) (HBFile, Stats) {
 	call := strings.ToUpper(o.Call)
+	callB := strings.ToUpper(o.CallB)
+	rowB := call
+	if callB != "" {
+		rowB = callB
+	}
+	own := func(c string) bool { return strings.EqualFold(c, call) || (callB != "" && strings.EqualFold(c, callB)) }
 	st := Stats{Fetched: len(spots), Kept: map[string]map[string]int{}, Dropped: map[string]map[string]int{}}
 	f := HBFile{
 		App: "hb9hit-ft8-compare", Version: 1, AppVersion: "1.68",
 		Exported: time.Now().UTC().Format(time.RFC3339),
 		Form: HBForm{
-			Rows:   []HBRow{{C: call, L: o.Loc, A: tl.A.Label}, {C: call, L: o.Loc, A: tl.B.Label}},
+			Rows:   []HBRow{{C: call, L: o.Loc, A: tl.A.Label}, {C: rowB, L: o.Loc, A: tl.B.Label}},
 			Window: fmt.Sprint(int(math.Ceil(tl.End.Sub(tl.Start).Minutes()))),
 			Band:   tl.Band, Dir: "both",
 		},
@@ -60,12 +95,12 @@ func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labell
 			st.Skipped++
 			continue
 		}
-		var dir, other string
+		var dir, other, used string
 		switch {
-		case strings.EqualFold(s.Sender, call):
-			dir, other = DirTX, s.Receiver
-		case strings.EqualFold(s.Receiver, call):
-			dir, other = DirRX, s.Sender
+		case own(s.Sender):
+			dir, other, used = DirTX, s.Receiver, strings.ToUpper(s.Sender)
+		case own(s.Receiver):
+			dir, other, used = DirRX, s.Sender, strings.ToUpper(s.Receiver)
 		default:
 			st.Skipped++
 			continue
@@ -75,12 +110,30 @@ func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labell
 			bump(st.Dropped, dir, reason)
 			continue
 		}
-		if accept != nil && !accept(labelled{Spot: s, Dir: dir, Other: other, Label: label, Port: port, Slot: slot}) {
+		if tl.HasCalls() {
+			if reason := tl.checkCall(dir, used, port, slot); reason != "" {
+				bump(st.Dropped, dir, reason)
+				continue
+			}
+			if tl.Control == "calls" {
+				// The antenna stays on A; the call decides the side.
+				side := tl.callSide(callAtSlot(tl, slot))
+				if side == "" {
+					bump(st.Dropped, dir, DropCallNotActive)
+					continue
+				}
+				label = tl.A.Label
+				if side == "B" {
+					label = tl.B.Label
+				}
+			}
+		}
+		if accept != nil && !accept(labelled{Spot: s, Dir: dir, Other: other, Label: label, Port: port, Slot: slot, Call: used}) {
 			bump(st.Dropped, dir, DropNoSlot)
 			continue
 		}
 		bump(st.Kept, dir, label)
-		f.Spots = append(f.Spots, NewHBSpot(label, dir, call, o.Loc, other, s.Locator,
+		f.Spots = append(f.Spots, NewHBSpot(label, dir, used, o.Loc, other, s.Locator,
 			s.T, s.SNR, tl.FreqAt(time.Unix(s.T, 0)), s.Band, o.Mode))
 	}
 	return f, st
