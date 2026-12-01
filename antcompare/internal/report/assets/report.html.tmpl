@@ -1,0 +1,141 @@
+{{define "table"}}{{if .Rows}}<table>{{if .Caption}}<caption>{{.Caption}}</caption>{{end}}<thead><tr>{{range .Head}}<th{{if .Num}} class="num"{{end}}>{{.T}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr{{if .Class}} class="{{.Class}}"{{end}}>{{range .C}}<td{{if .Num}} class="num"{{end}}>{{.T}}</td>{{end}}</tr>{{end}}</tbody></table>{{else}}<p class="nodata">{{if .Caption}}{{.Caption}}: {{end}}{{.Empty}}</p>{{end}}{{end -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}}</title>
+<style>
+:root{color-scheme:light dark;--surface:#fcfcfb;--panel:#f4f3f0;--ink:#0b0b0b;--ink2:#52514e;--muted:#807f7a;--grid:#e3e2de;--a:#2a78d6;--b:#eb6834;--land:#e8e7e3;--landline:#cdcbc4;--warn:#9a4a00;--warnbg:#fff3e0}
+@media (prefers-color-scheme:dark){:root{--surface:#1a1a19;--panel:#232321;--ink:#f0efec;--ink2:#c3c2b7;--muted:#97968f;--grid:#33332f;--a:#3987e5;--b:#d95926;--land:#2c2c2a;--landline:#3d3d39;--warn:#f0b060;--warnbg:#2e2414}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px 20px 48px}
+h1{font-size:1.6rem;margin:.2em 0}h2{font-size:1.25rem;margin:1.8em 0 .4em;border-bottom:1px solid var(--grid);padding-bottom:.2em}h3{font-size:1rem;margin:1.4em 0 .3em}
+p,li{max-width:70ch}
+.meta{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;color:var(--ink2);margin:.6em 0}.meta dt{color:var(--muted)}.meta dd{margin:0}
+.sw{display:inline-block;width:.9em;height:.9em;border-radius:2px;vertical-align:-.1em;margin-right:.25em}.sw-a{background:var(--a)}.sw-b{background:var(--b)}
+.sw-night{background:var(--ink);opacity:.14}.sw-tw{background:var(--ink);opacity:.06;outline:1px solid var(--grid)}
+.verdicts{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px}
+.box{background:var(--panel);border-left:6px solid var(--muted);padding:10px 14px}
+.box.v-b{border-color:var(--b)}.box.v-a{border-color:var(--a)}.box.v-eq{border-color:var(--ink2)}
+.box h3{margin:0 0 .2em}.box .line{font-size:1.05rem;font-weight:600;margin:.2em 0}.box ul{margin:.3em 0;padding-left:1.2em;color:var(--ink2)}
+.warn{background:var(--warnbg);color:var(--warn);padding:6px 10px;margin:.4em 0;border-left:4px solid var(--warn)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start}
+figure{margin:.4em 0}figcaption{color:var(--ink2);font-size:.85rem;margin-top:.2em;max-width:70ch}
+.nodata{color:var(--muted);font-style:italic}
+table{border-collapse:collapse;margin:.6em 0 1em;font-size:.85rem;width:100%}caption{text-align:left;font-weight:600;padding:.4em 0}
+th,td{padding:3px 8px;border-bottom:1px solid var(--grid);text-align:left}th{color:var(--ink2);font-weight:600}.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.v-b td:last-child{border-right:4px solid var(--b)}tr.v-a td:last-child{border-right:4px solid var(--a)}
+svg.chart{width:100%;height:auto;display:block;max-width:720px}svg.defs{position:absolute;width:0;height:0}
+svg text{font:10px system-ui,sans-serif;fill:var(--ink2)}svg .lbl{font-size:12px;fill:var(--ink);font-weight:600}
+.grid{stroke:var(--grid);stroke-width:1;fill:none}.zero{stroke:var(--muted);stroke-width:1;fill:none}
+.frame{fill:var(--surface);stroke:var(--grid)}
+.land{fill:var(--land);stroke:var(--landline);stroke-width:.5;vector-effect:non-scaling-stroke}
+.pa{fill:var(--a)}.pb{fill:var(--b)}.pos{fill:var(--b)}.neg{fill:var(--a)}.dn{fill:var(--ink2)}.bar{fill:var(--ink2)}
+.bandpt{fill:var(--ink);stroke:var(--surface);stroke-width:1.5}
+.ring{stroke:var(--surface);stroke-width:.8}
+.ci{stroke:var(--ink);stroke-width:1.5;fill:none}.band{stroke:var(--ink);stroke-width:2.5}
+.wire{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:6 3}.broad{stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:1 3}
+.sun-night{fill:var(--ink);opacity:.14}.sun-tw{fill:var(--ink);opacity:.06}
+.own{fill:var(--ink);stroke:var(--surface);stroke-width:1}
+footer{color:var(--muted);font-size:.8rem;margin-top:3em}
+@media print{body{font-size:12px}.verdicts,.figs{break-inside:avoid}}
+</style>
+</head>
+<body>
+{{.Defs}}
+<main>
+<header>
+<h1>{{.Title}}</h1>
+<dl class="meta">
+<dt>generated</dt><dd>{{.Generated}}</dd>
+<dt>callsigns</dt><dd>{{.Calls}}</dd>
+<dt>locator</dt><dd>{{.Loc}}</dd>
+<dt>band</dt><dd>{{.Band}}</dd>
+<dt>run span</dt><dd>{{.Span}}</dd>
+<dt>antennas</dt><dd><span class="sw sw-a"></span>A: {{.ALabel}} &nbsp; <span class="sw sw-b"></span>B: {{.BLabel}}</dd>
+<dt>pooled</dt><dd>{{if .Pooled}}yes, several runs{{else}}no, one run{{end}}</dd>
+</dl>
+{{if .Pooled}}{{template "table" .Runs}}{{end}}
+</header>
+
+<section id="verdict">
+<h2>Verdict</h2>
+<p>All differences are B minus A in dB, so a positive number means that {{.BLabel}} is stronger than {{.ALabel}}. TX is how well others hear me. RX is how well I hear them: that is SNR at my receiver, not antenna gain.</p>
+<div class="verdicts">
+{{range .Dirs}}<div class="box {{.Box.Class}}">
+<h3>{{.Name}}</h3>
+<p class="line">{{.Box.Line}}</p>
+{{range .Box.Warn}}<p class="warn">{{.}}</p>{{end}}
+<ul>{{range .Box.Sub}}<li>{{.}}</li>{{end}}</ul>
+<p class="meta">{{.Reports}}</p>
+</div>{{end}}
+</div>
+</section>
+
+{{range .Dirs}}
+<section id="dir-{{.ID}}">
+<h2>{{.Name}}</h2>
+{{template "table" .Estimates}}
+
+<h3>Maps</h3>
+<div class="figs">
+<figure>{{.MapA}}<figcaption><span class="sw sw-a"></span>Antenna A: all {{.CountA}} located stations, paired or not. Dot opacity follows the station's mean SNR (−26 dB faint to +4 dB solid). The diamond is my station.</figcaption></figure>
+<figure>{{.MapB}}<figcaption><span class="sw sw-b"></span>Antenna B: all {{.CountB}} located stations, same scale as A.</figcaption></figure>
+<figure>{{.MapD}}<figcaption><span class="sw sw-b"></span>B stronger, <span class="sw sw-a"></span>A stronger: the {{.CountD}} paired stations. Opacity grows with the difference and saturates at 10 dB. Positions come from the stored distance and azimuth on a flat latitude/longitude map.</figcaption></figure>
+</div>
+
+<h3>Direction and distance</h3>
+<div class="figs">
+<figure>{{.Polar}}<figcaption>B − A by 45 degree sector. Bars start at the zero ring: outward means B is better, inward means A is better. Whiskers are the 95 % confidence interval and small dots are single stations.{{if $.HasWire}} The dashed line is the dipole wire axis ({{$.WireAz}}° and the opposite end), the dotted line is broadside.{{end}}</figcaption></figure>
+<figure>{{.Scatter}}<figcaption>B − A for each station against distance. Large dots with bars are the distance band means with 95 % confidence intervals.</figcaption></figure>
+</div>
+
+<h3>By UTC hour</h3>
+<figure>{{.Hours}}<figcaption>Hour means with 95 % confidence intervals. Pale bars have too few data for a verdict.</figcaption></figure>
+
+<h3>Strata</h3>
+{{range .Strata}}{{template "table" .}}{{end}}
+
+<h3>Coverage</h3>
+{{template "table" .Coverage}}
+{{template "table" .BestDist}}
+{{template "table" .Windows}}
+
+<h3>Pair gaps</h3>
+<figure>{{.Gap}}<figcaption>How many blocks lay between the A and the B observation of a pair. Small gaps mean the two antennas were compared under similar conditions.</figcaption></figure>
+
+<h3>Timing check</h3>
+<figure>{{.Offsets}}<figcaption>Seconds between the slot start and the report time stamp. Two narrow peaks are normal: some PSKReporter feeds stamp the slot start (0 s), others the decode time (about 12 to 16 s). Narrow peaks at these places show that the slot and antenna labels hold; a smeared or shifted peak means the labels are unreliable.</figcaption></figure>
+</section>
+{{end}}
+
+<section id="time">
+<h2>Blocks over time</h2>
+<figure>{{.Series}}<figcaption>Upper panel: mean SNR per block, <span class="sw sw-a"></span>circles for antenna A, <span class="sw sw-b"></span>squares for antenna B. Lower panel: mean B − A of the pairs that end in the block. Shading: <span class="sw sw-night"></span>sun below −12° at my station (night), <span class="sw sw-tw"></span>between −12° and +6° (twilight), unshaded: day.</figcaption></figure>
+</section>
+
+<section id="quality">
+<h2>Data quality</h2>
+{{template "table" .Dropped}}
+{{if .Notes}}<h3>Notes</h3><ul>{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="nodata">no notes</p>{{end}}
+</section>
+
+<section id="methods">
+<h2>Methods</h2>
+<p><b>Observations.</b> The test switches between antenna A and antenna B in blocks of FT8 slots. Each report from PSKReporter (TX: someone heard me) or from my own decoder (RX: I heard someone) belongs to the block that was active in its slot. The mean SNR of one station in one block is one observation. Slots around a switch are left out.</p>
+<p><b>Pairing.</b> For each station, blocks on different antennas are paired when they lie close together in time: at most {{.Opt.MaxGapTX}} blocks and {{.TXGapMin}} minutes (between the block mid-times) apart for TX, and {{.Opt.MaxGapRX}} block apart for RX. Pairs are made from the nearest blocks outward and each block is used once. A pair gives one difference, B minus A. Pairs never cross runs.</p>
+<p><b>Estimate.</b> The main figure is the mean over stations of each station's mean difference, so a station that is heard often counts no more than a station that is heard rarely. The median of the station means, and the number of stations that are better or worse by more than {{.Opt.Practical}} dB, are shown next to it. With two callsigns, the antenna effect (alpha) and the call effect (gamma) are separated by the two call mappings. An order-balanced estimate from neighbouring blocks checks for drift, and a strong-signal row keeps only pairs with both SNR at or above {{.Opt.StrongSNR}} dB, away from the decoder limit.</p>
+<p><b>Confidence intervals.</b> The interval is a 95 % percentile interval from a cluster bootstrap over stations ({{.Opt.Bootstrap}} resamples overall, {{.Opt.BootstrapStr}} per stratum). The random seed comes from the run identifiers, so the same data always gives the same report.</p>
+<p><b>Verdicts.</b> At least {{.Opt.MinStations}} stations are needed overall, and {{.Opt.MinStratumSta}} stations and {{.Opt.MinStratumPrs}} pairs in a stratum; below that the verdict is “too few data”. A stratum, the strong-signal row and the drift check are subsets of the overall pairs, so they get no verdict while the overall estimate has too few stations. p-values are corrected with the Holm method within each family of strata (sectors, distance bands, path classes, hours). “B better” or “A better” needs a Holm-significant result and a difference of at least {{.Opt.Practical}} dB. “Equal within ±{{.Opt.Equivalence}} dB” needs the whole interval inside ±{{.Opt.Equivalence}} dB. Anything else is “no clear difference”. “Nominal” marks a result that is significant before the Holm correction only.</p>
+<p><b>Why two callsigns.</b> PSKReporter lists a given reporter's spot of a given callsign only about once in 20 minutes. With one callsign, a reporter that hears both antennas gives its two spots far apart in time. With one callsign on each antenna, every reporter can give a spot for each antenna in the same period. The price is that the callsign is a possible second cause, which is why the call effect is estimated and shown.</p>
+<p><b>Coverage.</b> TX coverage counts distinct reporters per antenna in 30-minute windows, divided by that antenna's TX slots in the window. Stations that appear on one antenna only are tested with a sign test. For RX, the stations decoded per receive slot are compared between neighbouring blocks. The best distance per sector is the maximum and the 90th percentile of the station distances.</p>
+<p><b>Path class.</b> The sun elevation is computed at both ends of each path. Day is +6° or higher, night is −12° or lower, anything between is twilight. Two night ends make a night path, two day ends a day path, a twilight end a grey line path, and the rest is mixed.</p>
+<p><b>RX is SNR.</b> The RX numbers are differences in the SNR that my receiver reports. They include noise, receiver and band conditions as well as the antenna. They are not antenna gain.</p>
+</section>
+<footer>antcompare report, generated {{.Generated}}. Land outline: Natural Earth, public domain.</footer>
+</main>
+</body>
+</html>

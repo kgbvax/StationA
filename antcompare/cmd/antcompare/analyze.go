@@ -1,0 +1,478 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/exec"
+	"sort"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"antcompare/internal/analysis"
+	"antcompare/internal/export"
+	"antcompare/internal/report"
+	"antcompare/internal/session"
+	"antcompare/internal/store"
+)
+
+// pipeline holds the parts of analyze/pool that touch the outside world, so tests can
+// replace them.
+type pipeline struct {
+	analyze func([]analysis.Run, analysis.Options) analysis.Result
+	render  func(io.Writer, analysis.Result, report.Meta) error
+	fetch   func(ctx context.Context, call string, t0, t1 time.Time) ([]export.HorstSpot, error)
+	now     func() time.Time
+	log     *slog.Logger
+}
+
+func realPipeline(horstURL string, log *slog.Logger) pipeline {
+	return pipeline{
+		analyze: analysis.Analyze,
+		render:  report.Write,
+		fetch: func(ctx context.Context, call string, t0, t1 time.Time) ([]export.HorstSpot, error) {
+			return export.FetchHistory(ctx, &http.Client{}, strings.TrimRight(horstURL, "/"), call, t0, t1)
+		},
+		now: time.Now,
+		log: log,
+	}
+}
+
+// analyzeInput is the parsed analyze command line.
+type analyzeInput struct {
+	Session string // file to import, or
+	RunID   string // a stored run
+	Call    string
+	Loc     string
+	Tag     string
+	Refetch bool
+	WireAz  float64 // < 0: no wire drawn
+	Mode    string
+}
+
+func wireOptions(az float64) analysis.Options {
+	return analysis.Options{DipoleWireAz: az, HasWire: az >= 0}
+}
+
+// doAnalyze imports or loads a run, labels its spots, analyses it and writes every
+// file of the run directory. It returns the report path.
+func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (string, error) {
+	var meta store.Meta
+	switch {
+	case in.Session != "" && in.RunID != "":
+		return "", errors.New("use either -session or -run")
+	case in.Session != "":
+		m, created, err := st.Import(in.Session, in.Tag)
+		if err != nil {
+			return "", err
+		}
+		if created {
+			p.log.Info("imported session", "run", m.ID)
+		} else {
+			p.log.Info("session already in the store", "run", m.ID)
+		}
+		meta = m
+	case in.RunID != "":
+		m, err := st.ReadMeta(in.RunID)
+		if err != nil {
+			return "", fmt.Errorf("run %s: %w", in.RunID, err)
+		}
+		meta = m
+	default:
+		return "", errors.New("-session or -run is required")
+	}
+	id := meta.ID
+
+	call := strings.ToUpper(in.Call)
+	if call == "" {
+		call = meta.Call()
+	}
+	if call == "" {
+		return "", errors.New("-call is required (no callsign stored for this run yet)")
+	}
+	loc := strings.ToUpper(in.Loc)
+	if loc == "" {
+		loc = meta.Loc
+	}
+	if loc == "" {
+		loc = "JO32WE"
+	}
+	meta.Calls, meta.Loc = []string{call}, loc
+	if in.Tag != "" {
+		meta.Tag = in.Tag
+	}
+
+	evs, err := readSession(st.Path(id, store.FileSession))
+	if err != nil {
+		return "", err
+	}
+	tl := export.NewTimeline(evs)
+	if tl.A.Port == "" {
+		return "", fmt.Errorf("run %s has no start event (the run never passed its checks)", id)
+	}
+
+	spots, err := loadSpots(st, p, id, call, tl, in.Refetch)
+	if err != nil {
+		return "", err
+	}
+
+	mode := in.Mode
+	if mode == "" {
+		mode = "FT8"
+	}
+	run, hb, counts := export.BuildRun(id, evs, spots, export.Options{Call: call, Loc: loc, Mode: mode})
+	opts := wireOptions(in.WireAz)
+	res := p.analyze([]analysis.Run{run}, opts)
+
+	if err := st.WriteJSON(id, store.FileHB9HIT, hb); err != nil {
+		return "", err
+	}
+	if err := st.WriteJSON(id, store.FileAnalysis, res); err != nil {
+		return "", err
+	}
+	var html bytes.Buffer
+	rm := report.Meta{Title: "Antenna comparison " + id, Generated: p.now().UTC(), Calls: meta.Calls, Loc: loc, Lat: run.Lat, Lon: run.Lon}
+	if err := p.render(&html, res, rm); err != nil {
+		return "", fmt.Errorf("report: %w", err)
+	}
+	if err := st.WriteFile(id, store.FileReport, html.Bytes()); err != nil {
+		return "", err
+	}
+	var sum bytes.Buffer
+	export.WriteSummary(&sum, tl, hb, counts)
+	writeVerdicts(&sum, res)
+	if err := st.WriteFile(id, store.FileSummary, sum.Bytes()); err != nil {
+		return "", err
+	}
+
+	meta.Spots = &store.SpotCounts{Fetched: counts.Fetched, Skipped: counts.Skipped, Kept: counts.Kept, Dropped: counts.Dropped}
+	meta.TX, meta.RX = verdictOf(res.TX.Overall), verdictOf(res.RX.Overall)
+	if err := st.WriteMeta(meta); err != nil {
+		return "", err
+	}
+	if _, err := st.Reindex(); err != nil {
+		return "", err
+	}
+	out.Write(sum.Bytes())
+	path := st.Path(id, store.FileReport)
+	fmt.Fprintf(out, "\nRun %s stored in %s\nReport: %s\n", id, st.RunDir(id), path)
+	return path, nil
+}
+
+func readSession(path string) ([]session.Event, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return session.Read(f)
+}
+
+// loadSpots reads the cached horst.json or fetches the spots once and caches them.
+func loadSpots(st *store.Store, p pipeline, id, call string, tl export.Timeline, refetch bool) ([]export.HorstSpot, error) {
+	if !refetch && st.Has(id, store.FileHorst) {
+		b, err := st.ReadFile(id, store.FileHorst)
+		if err != nil {
+			return nil, err
+		}
+		var spots []export.HorstSpot
+		if err := json.Unmarshal(b, &spots); err != nil {
+			return nil, fmt.Errorf("%s: %w", st.Path(id, store.FileHorst), err)
+		}
+		return spots, nil
+	}
+	now := p.now()
+	t0, t1 := tl.Start.Add(-time.Minute), tl.End.Add(10*time.Minute)
+	if age := now.Sub(tl.End); age < 10*time.Minute {
+		p.log.Warn("run ended only recently; PSKReporter uploads still arrive for about 10 min", "ended_ago", age.Round(time.Second))
+	}
+	if t1.After(now) {
+		t1 = now
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	spots, err := p.fetch(ctx, call, t0, t1)
+	if err != nil && spots == nil {
+		return nil, err
+	}
+	if err != nil {
+		p.log.Warn("partial history", "err", err)
+	}
+	if spots == nil {
+		spots = []export.HorstSpot{}
+	}
+	if err := st.WriteJSON(id, store.FileHorst, spots); err != nil {
+		return nil, err
+	}
+	return spots, nil
+}
+
+func verdictOf(e analysis.Estimate) *store.Verdict {
+	return &store.Verdict{Theta: e.Theta, CILo: e.CILo, CIHi: e.CIHi, Stations: e.Stations, Pairs: e.Pairs, Verdict: e.Verdict}
+}
+
+// writeVerdicts prints the overall B-minus-A result per direction.
+func writeVerdicts(w io.Writer, res analysis.Result) {
+	fmt.Fprintf(w, "\nOverall (blocks paired close in time, B minus A, 95%% CI):\n")
+	for _, d := range []struct {
+		name string
+		r    analysis.DirResult
+	}{{"TX (who hears me)", res.TX}, {"RX (who I hear)", res.RX}} {
+		e := d.r.Overall
+		fmt.Fprintf(w, "  %-18s %+.1f dB (%+.1f .. %+.1f), %d stations, %d pairs: %s\n",
+			d.name, e.Theta, e.CILo, e.CIHi, e.Stations, e.Pairs, e.Verdict)
+	}
+}
+
+func openFile(path string) {
+	_ = exec.Command("open", path).Start()
+}
+
+func cmdAnalyze(args []string, log *slog.Logger) error {
+	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
+	sess := fs.String("session", "", "session file to import into the store as a new run (or reuse if already imported)")
+	runID := fs.String("run", "", "id of a stored run")
+	call := fs.String("call", "", "own callsign as sent to PSKReporter (default: the one stored with the run)")
+	loc := fs.String("loc", "", "own locator (default: stored with the run, else JO32WE)")
+	dir := fs.String("dir", "", "store directory (default $ANTCOMPARE_DIR, $XDG_DATA_HOME/antcompare, ~/.local/share/antcompare)")
+	tag := fs.String("tag", "", "tag stored with the run")
+	refetch := fs.Bool("refetch", false, "fetch the spots again even if horst.json exists")
+	horst := fs.String("horst", export.DefaultHorstURL, "horstreporter base URL")
+	wire := fs.Float64("wire-az", 135, "azimuth of the B antenna's wire in degrees for the polar plot, negative = not drawn")
+	open := fs.Bool("open", false, "open the report afterwards (macOS open)")
+	_ = fs.Parse(args)
+	st, err := store.Open(store.ResolveDir(*dir))
+	if err != nil {
+		return err
+	}
+	path, err := doAnalyze(st, realPipeline(*horst, log), analyzeInput{
+		Session: *sess, RunID: *runID, Call: *call, Loc: *loc, Tag: *tag, Refetch: *refetch, WireAz: *wire,
+	}, os.Stdout)
+	if err != nil {
+		return err
+	}
+	if *open {
+		openFile(path)
+	}
+	return nil
+}
+
+// poolInput is the parsed pool command line.
+type poolInput struct {
+	Filter store.Filter
+	IDs    []string
+	Out    string // report path; "" = <dir>/pooled-<timestamp>.html
+	WireAz float64
+}
+
+// doPool rebuilds every selected run from its stored session and spots, analyses them
+// together and writes one pooled report. It returns the report path.
+func doPool(st *store.Store, p pipeline, in poolInput, out io.Writer) (string, error) {
+	var metas []store.Meta
+	if len(in.IDs) > 0 {
+		for _, id := range in.IDs {
+			m, err := st.ReadMeta(id)
+			if err != nil {
+				return "", fmt.Errorf("run %s: %w", id, err)
+			}
+			metas = append(metas, m)
+		}
+	} else {
+		var err error
+		if metas, err = st.List(in.Filter); err != nil {
+			return "", err
+		}
+	}
+	var runs []analysis.Run
+	var calls []string
+	loc := ""
+	for _, m := range metas {
+		run, err := rebuildRun(st, m)
+		if err != nil {
+			p.log.Warn("skipping run", "run", m.ID, "err", err)
+			continue
+		}
+		runs = append(runs, run)
+		for _, c := range m.Calls {
+			if !contains(calls, c) {
+				calls = append(calls, c)
+			}
+		}
+		if loc == "" {
+			loc = m.Loc
+		}
+	}
+	if len(runs) == 0 {
+		return "", errors.New("no usable runs selected (a run needs session.jsonl, horst.json, a stored call and a start event; run analyze first)")
+	}
+	res := p.analyze(runs, wireOptions(in.WireAz))
+	var html bytes.Buffer
+	now := p.now().UTC()
+	rm := report.Meta{Title: fmt.Sprintf("Antenna comparison, %d runs pooled", len(runs)), Generated: now,
+		Calls: calls, Loc: loc, Lat: runs[0].Lat, Lon: runs[0].Lon, Pooled: true}
+	if err := p.render(&html, res, rm); err != nil {
+		return "", fmt.Errorf("report: %w", err)
+	}
+	path := in.Out
+	if path == "" {
+		path = fmt.Sprintf("%s/pooled-%s.html", st.Root, now.Format("20060102-150405"))
+	}
+	if err := store.WriteFileAtomic(path, html.Bytes()); err != nil {
+		return "", err
+	}
+	fmt.Fprintf(out, "Pooled %d runs:", len(runs))
+	for _, r := range runs {
+		fmt.Fprintf(out, " %s", r.ID)
+	}
+	fmt.Fprintf(out, "\nBand %s, %s (A) vs %s (B)\n", res.Band, res.A.Label, res.B.Label)
+	writeVerdicts(out, res)
+	fmt.Fprintf(out, "\nReport: %s\n", path)
+	return path, nil
+}
+
+// rebuildRun builds the analysis input of a stored run.
+func rebuildRun(st *store.Store, m store.Meta) (analysis.Run, error) {
+	if m.Call() == "" {
+		return analysis.Run{}, errors.New("no callsign in meta.json (run analyze -call first)")
+	}
+	evs, err := readSession(st.Path(m.ID, store.FileSession))
+	if err != nil {
+		return analysis.Run{}, err
+	}
+	b, err := st.ReadFile(m.ID, store.FileHorst)
+	if err != nil {
+		return analysis.Run{}, fmt.Errorf("no spots yet (run analyze first): %w", err)
+	}
+	var spots []export.HorstSpot
+	if err := json.Unmarshal(b, &spots); err != nil {
+		return analysis.Run{}, err
+	}
+	if export.NewTimeline(evs).A.Port == "" {
+		return analysis.Run{}, errors.New("session has no start event")
+	}
+	loc := m.Loc
+	if loc == "" {
+		loc = "JO32WE"
+	}
+	run, _, _ := export.BuildRun(m.ID, evs, spots, export.Options{Call: m.Call(), Loc: loc, Mode: "FT8"})
+	return run, nil
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func parseSince(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	for _, layout := range []string{"2006-01-02", "2006-01-02T15:04", time.RFC3339} {
+		if t, err := time.ParseInLocation(layout, s, time.UTC); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("-since %q: want YYYY-MM-DD", s)
+}
+
+func cmdPool(args []string, log *slog.Logger) error {
+	fs := flag.NewFlagSet("pool", flag.ExitOnError)
+	since := fs.String("since", "", "only runs starting on or after this UTC date (YYYY-MM-DD)")
+	tag := fs.String("tag", "", "only runs with this tag")
+	band := fs.String("band", "", "only runs on this band, e.g. 40m")
+	runs := fs.String("runs", "", "comma-separated run ids (overrides the filters)")
+	dir := fs.String("dir", "", "store directory")
+	outFile := fs.String("out", "", "report file (default <dir>/pooled-<timestamp>.html)")
+	wire := fs.Float64("wire-az", 135, "azimuth of the B antenna's wire in degrees, negative = not drawn")
+	open := fs.Bool("open", false, "open the report afterwards (macOS open)")
+	_ = fs.Parse(args)
+	t, err := parseSince(*since)
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(store.ResolveDir(*dir))
+	if err != nil {
+		return err
+	}
+	in := poolInput{Filter: store.Filter{Since: t, Tag: *tag, Band: *band}, Out: *outFile, WireAz: *wire}
+	if *runs != "" {
+		in.IDs = strings.Split(*runs, ",")
+	}
+	path, err := doPool(st, realPipeline(export.DefaultHorstURL, log), in, os.Stdout)
+	if err != nil {
+		return err
+	}
+	if *open {
+		openFile(path)
+	}
+	return nil
+}
+
+// doRuns prints the stored runs.
+func doRuns(st *store.Store, reindex bool, f store.Filter, out io.Writer) error {
+	if reindex {
+		if _, err := st.Reindex(); err != nil {
+			return err
+		}
+	}
+	ms, err := st.List(f)
+	if err != nil {
+		return err
+	}
+	if len(ms) == 0 {
+		fmt.Fprintf(out, "no runs in %s\n", st.Root)
+		return nil
+	}
+	sort.SliceStable(ms, func(i, j int) bool { return ms[i].Start.Before(ms[j].Start) })
+	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tSTART (UTC)\tBAND\tTAG\tTX\tRX")
+	for _, m := range ms {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", m.ID, m.Start.UTC().Format("2006-01-02 15:04"), m.Band, dash(m.Tag), verdictCell(m.TX), verdictCell(m.RX))
+	}
+	return tw.Flush()
+}
+
+func verdictCell(v *store.Verdict) string {
+	if v == nil {
+		return "not analysed"
+	}
+	return fmt.Sprintf("%+.1f dB, %s", v.Theta, v.Verdict)
+}
+
+func dash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func cmdRuns(args []string, _ *slog.Logger) error {
+	fs := flag.NewFlagSet("runs", flag.ExitOnError)
+	dir := fs.String("dir", "", "store directory")
+	reindex := fs.Bool("reindex", false, "rebuild index.json from the meta.json files first")
+	since := fs.String("since", "", "only runs on or after this UTC date")
+	tag := fs.String("tag", "", "only runs with this tag")
+	band := fs.String("band", "", "only runs on this band")
+	_ = fs.Parse(args)
+	t, err := parseSince(*since)
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(store.ResolveDir(*dir))
+	if err != nil {
+		return err
+	}
+	return doRuns(st, *reindex, store.Filter{Since: t, Tag: *tag, Band: *band}, os.Stdout)
+}

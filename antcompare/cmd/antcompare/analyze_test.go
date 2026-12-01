@@ -1,0 +1,150 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"antcompare/internal/analysis"
+	"antcompare/internal/export"
+	"antcompare/internal/report"
+	"antcompare/internal/session"
+	"antcompare/internal/store"
+)
+
+const base = int64(1_796_000_400)
+
+func at(sec int64) time.Time { return time.Unix(base+sec, 0).UTC() }
+
+func writeTestSession(t *testing.T, path string) {
+	t.Helper()
+	w, err := session.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	evs := []session.Event{
+		{T: at(-5), Kind: session.KindStart, Band: "40m",
+			A: &session.Antenna{Port: "port3", Label: "Vertical"}, B: &session.Antenna{Port: "port6", Label: "Fan dipole"}},
+		{T: at(-5), Kind: session.KindPort, Port: "port3"},
+		{T: at(58), Kind: session.KindPort, Port: "port6"},
+		{T: at(125), Kind: session.KindEnd},
+	}
+	for _, s := range []int64{0, 30, 60, 90} {
+		evs = append(evs, session.Event{T: at(s).Add(300 * time.Millisecond), Kind: session.KindTX, TX: "tx"},
+			session.Event{T: at(s + 13), Kind: session.KindTX, TX: "rx"})
+	}
+	for _, e := range evs {
+		w.Write(e)
+	}
+}
+
+type fakes struct {
+	fetches, analyzed int
+	runsSeen          int
+}
+
+func (f *fakes) pipe() pipeline {
+	return pipeline{
+		analyze: func(rs []analysis.Run, o analysis.Options) analysis.Result {
+			f.analyzed++
+			f.runsSeen = len(rs)
+			if len(rs[0].Obs) != 2 {
+				panic("expected 2 obs")
+			}
+			est := analysis.Estimate{Stations: 20, Pairs: 30, Theta: 2.5, CILo: 1, CIHi: 4, Verdict: analysis.VerdictBBetter}
+			return analysis.Result{Band: rs[0].Band, A: rs[0].A, B: rs[0].B, TX: analysis.DirResult{Overall: est}, RX: analysis.DirResult{Overall: analysis.Estimate{Verdict: analysis.VerdictTooFew}}, Options: o}
+		},
+		render: func(w io.Writer, r analysis.Result, m report.Meta) error {
+			_, err := io.WriteString(w, "<html>"+m.Title+"</html>")
+			return err
+		},
+		fetch: func(context.Context, string, time.Time, time.Time) ([]export.HorstSpot, error) {
+			f.fetches++
+			return []export.HorstSpot{
+				{T: base, SNR: -10, Locator: "FN31pr", SourceType: "mqtt", Band: "40m", Sender: "DL9ET", Receiver: "W1AW"},
+				{T: base + 75, SNR: -15, Locator: "JO20", SourceType: "mqtt", Band: "40m", Sender: "ON4XX", Receiver: "DL9ET"},
+			}, nil
+		},
+		now: func() time.Time { return at(100000) },
+		log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+}
+
+func TestAnalyzePoolRuns(t *testing.T) {
+	tmp := t.TempDir()
+	sess := filepath.Join(tmp, "s.jsonl")
+	writeTestSession(t, sess)
+	st, _ := store.Open(filepath.Join(tmp, "store"))
+	f := &fakes{}
+
+	var out bytes.Buffer
+	path, err := doAnalyze(st, f.pipe(), analyzeInput{Session: sess, Call: "dl9et", Tag: "t1", WireAz: 135}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{store.FileSession, store.FileHorst, store.FileHB9HIT, store.FileAnalysis, store.FileReport, store.FileSummary, store.FileMeta} {
+		if !strings.HasPrefix(path, st.Root) || !st.Has(filepath.Base(filepath.Dir(path)), name) {
+			t.Errorf("missing %s", name)
+		}
+	}
+	if !strings.Contains(out.String(), "B better") || !strings.Contains(out.String(), "Report: "+path) {
+		t.Errorf("output:\n%s", out.String())
+	}
+	id := filepath.Base(filepath.Dir(path))
+	m, _ := st.ReadMeta(id)
+	if m.Call() != "DL9ET" || m.Loc != "JO32WE" || m.Tag != "t1" || m.TX == nil || m.TX.Verdict != analysis.VerdictBBetter || m.Spots.Fetched != 2 {
+		t.Errorf("meta %+v", m)
+	}
+
+	// Same session again, by file and by id: no second fetch, no second run.
+	if _, err := doAnalyze(st, f.pipe(), analyzeInput{Session: sess, WireAz: -1}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := doAnalyze(st, f.pipe(), analyzeInput{RunID: id, WireAz: -1}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if f.fetches != 1 {
+		t.Errorf("fetches %d, want 1 (cached)", f.fetches)
+	}
+	if _, err := doAnalyze(st, f.pipe(), analyzeInput{RunID: id, Refetch: true}, io.Discard); err != nil || f.fetches != 2 {
+		t.Errorf("refetch: %v fetches %d", err, f.fetches)
+	}
+	if ms, _ := st.List(store.Filter{}); len(ms) != 1 {
+		t.Errorf("runs %d, want 1", len(ms))
+	}
+
+	out.Reset()
+	pp, err := doPool(st, f.pipe(), poolInput{Filter: store.Filter{Band: "40m"}}, &out)
+	if err != nil || f.runsSeen != 1 || !strings.Contains(filepath.Base(pp), "pooled-") {
+		t.Fatalf("pool: %v %q runs=%d", err, pp, f.runsSeen)
+	}
+	if b, _ := os.ReadFile(pp); !strings.Contains(string(b), "1 runs pooled") {
+		t.Errorf("pooled report %s", b)
+	}
+	if _, err := doPool(st, f.pipe(), poolInput{Filter: store.Filter{Tag: "none"}}, io.Discard); err == nil {
+		t.Error("empty pool accepted")
+	}
+
+	out.Reset()
+	if err := doRuns(st, true, store.Filter{}, &out); err != nil || !strings.Contains(out.String(), id) || !strings.Contains(out.String(), "B better") {
+		t.Errorf("runs: %v\n%s", err, out.String())
+	}
+}
+
+func TestAnalyzeNeedsCall(t *testing.T) {
+	tmp := t.TempDir()
+	sess := filepath.Join(tmp, "s.jsonl")
+	writeTestSession(t, sess)
+	st, _ := store.Open(filepath.Join(tmp, "store"))
+	f := &fakes{}
+	if _, err := doAnalyze(st, f.pipe(), analyzeInput{Session: sess}, io.Discard); err == nil {
+		t.Error("no call accepted")
+	}
+}

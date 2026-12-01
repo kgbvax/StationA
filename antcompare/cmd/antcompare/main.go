@@ -3,9 +3,17 @@
 //
 //	antcompare run    -out session.jsonl          # alternate the antennas, record the bus
 //	antcompare export -session session.jsonl -call DL9ET -out hb9hit.json
+//	antcompare analyze -session session.jsonl -call DL9ET   # store the run, statistics, HTML report
+//	antcompare analyze -run 20261130-1905-40m               # redo a stored run
+//	antcompare pool -since 2026-11-01 -band 40m             # pool stored runs into one report
+//	antcompare runs                                         # list stored runs
 //
 // One callsign is enough: every PSKReporter spot is labelled with the antenna that
 // was on the air in its FT8 slot.
+//
+// analyze, pool and runs keep every run in a store directory (-dir, $ANTCOMPARE_DIR,
+// $XDG_DATA_HOME/antcompare or ~/.local/share/antcompare): the session, the fetched
+// spots, the HB9HIT file, the statistics, the HTML report and a summary.
 package main
 
 import (
@@ -45,6 +53,12 @@ func main() {
 		err = cmdRun(os.Args[2:], log)
 	case "export":
 		err = cmdExport(os.Args[2:], log)
+	case "analyze":
+		err = cmdAnalyze(os.Args[2:], log)
+	case "pool":
+		err = cmdPool(os.Args[2:], log)
+	case "runs":
+		err = cmdRuns(os.Args[2:], log)
 	default:
 		usage()
 	}
@@ -55,7 +69,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: antcompare run|export [flags]  (-h for flags)")
+	fmt.Fprintln(os.Stderr, "usage: antcompare run|export|analyze|pool|runs [flags]  (-h for flags)")
 	os.Exit(2)
 }
 
