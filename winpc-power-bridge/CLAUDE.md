@@ -20,8 +20,9 @@ Modern Standby, see below).
   `/state` shows `starting` first in every case. `stop_program` ends only
   owned copies (WM_CLOSE, then TerminateProcess after 10 s) and is refused
   while a live 75auto session is active (a replay session does not count). Programs start with
-  `CREATE_BREAKAWAY_FROM_JOB`, so `schtasks /end` of the agent leaves them
-  running. The commands are unsigned like `sleep`; the program paths come
+  `CREATE_BREAKAWAY_FROM_JOB` when the agent's job allows it, else without
+  it (see "Programs and the Task Scheduler job" below). In both cases
+  `schtasks /end` of the agent leaves them running. The commands are unsigned like `sleep`; the program paths come
   only from the config.
 - **Power request**: the agent holds a `PowerRequestSystemRequired` power
   request while `hf/power-seq` `chain.state` = `running`, or `ready` with a
@@ -99,7 +100,8 @@ explicitly named missing file is an error), `-log.level debug|info|warn|error`.
    decisions are tested on macOS. `proc_windows.go`: Toolhelp snapshot
    (`CreateToolhelp32Snapshot`/`Process32*`), creation time
    (`OpenProcess` + `GetExitCodeProcess` + `GetProcessTimes`), start
-   (`os.StartProcess` with `CREATE_BREAKAWAY_FROM_JOB`), end (`EnumWindows` +
+   (`os.StartProcess`, `CREATE_BREAKAWAY_FROM_JOB` first, without it on
+   `ERROR_ACCESS_DENIED`: `startPreferBreakaway` in `start.go`), end (`EnumWindows` +
    `PostMessageW(WM_CLOSE)`, then `TerminateProcess`), power request
    (`kernel32!PowerCreateRequest`/`PowerSetRequest`/`PowerClearRequest`).
    `proc_other.go` stubs return `ErrUnsupported`. `ensure_program` runs on
@@ -107,6 +109,29 @@ explicitly named missing file is an error), `-log.level debug|info|warn|error`.
    on its own goroutine, fed from the paho handlers of the powerseq and
    75auto topics (parse and record only, no publish).
 5. `internal/config` — TOML + `WINPC_POWER_BRIDGE_MQTT_*` env overrides.
+
+### Programs and the Task Scheduler job — measured 2026-12-02
+
+Until 2026-12-02 every `ensure_program` on bwpc failed with
+`start: fork/exec …: Access is denied.` The cause was
+`CREATE_BREAKAWAY_FROM_JOB`. A probe on bwpc (`IsProcessInJob`,
+`QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation)`) found
+these facts:
+
+- A process of the agent's logon task (the same XML as `deploy.sh`) is in a
+  job with `LimitFlags = 0`. Breakaway is not allowed, so CreateProcess with
+  the flag returns `ERROR_ACCESS_DENIED`. A start without the flag works.
+- The job has no `KILL_ON_JOB_CLOSE`. `schtasks /end` ends only the main
+  process of the task (last result 267014, `SCHED_S_TASK_TERMINATED`). A
+  child that stays in the job keeps running, also after a new `/run` and a
+  second `/end`.
+- The OpenSSH session job is different: `BREAKAWAY_OK` and
+  `KILL_ON_JOB_CLOSE` are set. There, a child without breakaway ends with
+  the ssh session (follows from the flag, not tested).
+
+So `Start` tries the flag first and starts again without it on
+`ERROR_ACCESS_DENIED`. The fix is unit-tested (`start_test.go`) but not
+deployed yet: test step 5 on bwpc is still open.
 
 ### Sleep and reconnect — design choice
 
