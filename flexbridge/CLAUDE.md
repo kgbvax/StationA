@@ -35,6 +35,10 @@ SmartSDR radio (the station's FLEX-8400; the SmartSDR TCP/IP API is common to th
   `max_power_level` (`native`), per config `power_limit.mechanism`. It is a ceiling, not
   a setpoint: it never raises output and never restores a power on lift.
 
+A second command path exists besides MQTT `/cmd`: the optional **Hamlib rigctld emulation**
+(`internal/rigctld`, config `[rigctld] listen`, station port `4535`; see below). It sets only
+VFO A's frequency and mode.
+
 Apart from band changes (including the split collapse on a band change, see Split), slice mode, receive antenna, DVK, mic profiles and the power ceiling it never sends commands to the radio.
 
 ---
@@ -114,6 +118,34 @@ exponential-backoffs and retries (2 s → 60 s, ×1.5). The backoff resets to 2 
 connection that lived ≥ 1 min — without that it only ever grew, so one long outage doomed
 every later reconnect to the full 60 s wait. Calls `Bridge.Reset()` between attempts to clear stale
 state and force republish on reconnect.
+
+---
+
+## Hamlib rigctld emulation
+
+`internal/rigctld` speaks the Hamlib rigctld network protocol, so WSJT-X, Log4OM, DXLog and
+fldigi (rig type "Hamlib NET rigctl", host `scmino`, port `4535`) can read and tune the FLEX
+without SmartSDR CAT. Off unless `[rigctld] listen` is set (deploy.sh seeds `0.0.0.0:4535`
+on a first deploy; a running device needs the section added by hand, then a restart). Port
+4532, the Hamlib default, is taken by `rigctld-ic9700` on scmino. A taken port fails the start.
+
+- Frequency and mode are **VFO A** (`rxInputSlice`: the active slice, slice A in split), so `F`
+  then `M` change one slice. `i`/`x` give the TX slice. `RigSnapshot`, `RigSetFreq`,
+  `RigSetMode` in `internal/bridge/rig.go` are the only bridge surface; set commands call the
+  `Commander` directly under the server's command mutex and report a missing radio or slice
+  as `RPRT -9`, never a false success.
+- Settable modes: USB, LSB, CW (CWR), AM, FM and the digital modes (PKTUSB/RTTY → DIGU,
+  PKTLSB/RTTYR → DIGL). Reads report DIGU/DIGL as PKTUSB/PKTLSB. Asking for the mode the slice
+  already has sends nothing.
+- **No PTT** (`T 1` → `RPRT -11`; `T 0` → `RPRT 0`), no split control (`S 1` → `RPRT -11`;
+  `S 0` only while not split). flexbridge never transmits. `ptt_type=0` in `\dump_state`.
+- Not authenticated, 16 sessions, 5 min idle reap, 5 s write deadline (the station no-auth
+  posture, like the rotator listeners).
+- The dialect was checked against the real Hamlib 4.7.2 `rigctl -m 2` client and `rigctld -m 1`.
+  Regression guard: `RIGCTL_LIVE_ADDR=127.0.0.1:14598 go test ./internal/rigctld -run TestServeForRigctl`,
+  then point `rigctl -m 2 -r 127.0.0.1:14598` at it. Quirks learned: the client stalls 20 s when
+  `\get_lock_mode` lacks the trailing `RPRT 0`, and waits for `RPRT 0` after `q`.
+  Not tried with WSJT-X or a logger yet.
 
 ---
 
@@ -212,6 +244,7 @@ See `docs/radio2mqtt-schema.md` for the full on-the-wire contract.
 | `internal/flexradio` | Protocol: discovery, TCP client, frame parser, status parsers, band lookup; VITA-49 decoder + meter registry (unwired dead code) |
 | `internal/bridge` | Radio events → MQTT: state tracking, `/state` heartbeat, expose/actions surface, `/cmd` dispatch (band, mode, DVK, mic profile) via the `Commander` interface, discovery payloads |
 | `internal/ha` | Home Assistant discovery payload builders and topic helpers |
+| `internal/rigctld` | Hamlib rigctld emulation server over `bridge.RigSnapshot`/`RigSetFreq`/`RigSetMode` |
 | `internal/config` | TOML config, flags, `FLEXBRIDGE_*` env overrides |
 
 ---

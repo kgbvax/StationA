@@ -25,7 +25,7 @@ created in-repo. There are no separate per-component remotes to push to.
 
 | Project | Path | What it does |
 |---------|------|-------------|
-| flexbridge | `flexbridge/` | FLEX-8400 radio → MQTT bridge |
+| flexbridge | `flexbridge/` | FLEX-8400 radio → MQTT bridge; also a Hamlib rigctld emulation (`:4535`, VFO A frequency/mode, no PTT) for loggers and digimode programs |
 | ultrabridge | `ultrabridge/` | Ultrabeam RCU-06 controller (tunes one antenna) |
 | acom1200s-pa-bridge | `acom1200s-pa-bridge/` | ACOM 1200S PA bridge |
 | wrc-rotator-bridge | `wrc-rotator-bridge/` | HF rotator bridge (Yaesu G-450DC via AF6SA WRC, websocket) |
