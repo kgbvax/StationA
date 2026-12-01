@@ -130,8 +130,11 @@ these facts:
   the ssh session (follows from the flag, not tested).
 
 So `Start` tries the flag first and starts again without it on
-`ERROR_ACCESS_DENIED`. The fix is unit-tested (`start_test.go`) but not
-deployed yet: test step 5 on bwpc is still open.
+`ERROR_ACCESS_DENIED`. The fix is unit-tested (`start_test.go`) and
+deployed on 2026-12-02. On bwpc, `ensure_program wsjtx` with WSJT-X already
+running gave `starting`, then `ready` with `owned=false`, and started
+nothing. Test step 5 (a fresh start by the agent, then `/end` + `/run`) is
+still open.
 
 ### Sleep and reconnect — design choice
 
