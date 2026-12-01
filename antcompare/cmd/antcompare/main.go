@@ -1,6 +1,8 @@
 // Command antcompare runs an FT8 antenna A/B test on the station and exports the
 // result for the HB9HIT FT8 Antenna Comparator.
 //
+//	antcompare test   -call-a DL9ET -call-b DL9ET/P         # two-call test through 75auto, analysis at the end
+//	antcompare test   -preflight-only                       # the checks only, nothing is sent
 //	antcompare run    -out session.jsonl          # alternate the antennas, record the bus
 //	antcompare export -session session.jsonl -call DL9ET -out hb9hit.json
 //	antcompare analyze -session session.jsonl -call DL9ET   # store the run, statistics, HTML report
@@ -8,8 +10,9 @@
 //	antcompare pool -since 2026-11-01 -band 40m             # pool stored runs into one report
 //	antcompare runs                                         # list stored runs
 //
-// One callsign is enough: every PSKReporter spot is labelled with the antenna that
-// was on the air in its FT8 slot.
+// run and export need one callsign: every PSKReporter spot is labelled with the
+// antenna that was on the air in its FT8 slot. test uses two (DL9ET on antenna A,
+// DL9ET/P on antenna B), changed through 75auto together with the antenna.
 //
 // analyze, pool and runs keep every run in a store directory (-dir, $ANTCOMPARE_DIR,
 // $XDG_DATA_HOME/antcompare or ~/.local/share/antcompare): the session, the fetched
@@ -35,6 +38,7 @@ import (
 	"codeberg.org/kgbvax/stationa/shared/logging"
 	sharedmqtt "codeberg.org/kgbvax/stationa/shared/mqtt"
 
+	"antcompare/internal/autoop"
 	"antcompare/internal/export"
 	"antcompare/internal/run"
 	"antcompare/internal/session"
@@ -53,6 +57,8 @@ func main() {
 		err = cmdRun(os.Args[2:], log)
 	case "export":
 		err = cmdExport(os.Args[2:], log)
+	case "test":
+		err = cmdTest(os.Args[2:], log)
 	case "analyze":
 		err = cmdAnalyze(os.Args[2:], log)
 	case "pool":
@@ -69,7 +75,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: antcompare run|export|analyze|pool|runs [flags]  (-h for flags)")
+	fmt.Fprintln(os.Stderr, "usage: antcompare test|run|export|analyze|pool|runs [flags]  (-h for flags)")
 	os.Exit(2)
 }
 
@@ -151,7 +157,7 @@ func cmdRun(args []string, log *slog.Logger) error {
 	}
 	defer client.Disconnect(500)
 	log.Info("recording", "session", *out)
-	return run.Run(ctx, client, cfg, w, log)
+	return run.Run(ctx, &autoop.Paho{C: client}, cfg, w, log)
 }
 
 func cmdExport(args []string, log *slog.Logger) error {

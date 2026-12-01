@@ -22,7 +22,67 @@ const (
 	KindFreq  = "freq"  // radio/state.freq_hz changed (FreqHz)
 	KindCmd   = "cmd"   // a choose command was sent (Port)
 	KindEnd   = "end"   // run finished
+
+	// Kinds of the two-call test (antcompare test). Old files have none of them.
+	KindAutoOp    = "autoop"     // auto-op liveness and session facts changed (AutoOp)
+	KindCmdResult = "cmd_result" // auto-op answered a command (Cmd)
+	KindCallReq   = "call_req"   // a my_call command was sent (Call)
+	KindCall      = "call"       // call change state, or the DE call became Call.Call (Call)
+	KindTxLine    = "txline"     // 75auto reported a transmitted period (TxLine)
+	KindHalt      = "halt"       // 75auto halted TX (Halt)
+	KindNote      = "note"       // free text of the orchestrator (Note)
+	KindPower     = "power"      // RF power setting seen at start (Power)
 )
+
+// States of a Call event: the call-change states of 75auto, plus CallActive for the
+// observation that the DE call of WSJT-X became Call.
+const CallActive = "active"
+
+// AutoOpEvent is the auto-op state at a change.
+type AutoOpEvent struct {
+	Online        bool   `json:"online"`
+	Session       string `json:"session,omitempty"`
+	Latched       bool   `json:"latched,omitempty"`
+	DeCall        string `json:"de_call,omitempty"`
+	CanSetCall    bool   `json:"can_set_call,omitempty"`
+	PresenceEndMs int64  `json:"presence_end_ms,omitempty"`
+	EndsAtMs      int64  `json:"ends_at_ms,omitempty"`
+}
+
+// CmdEvent is the result of one command.
+type CmdEvent struct {
+	CmdID  string `json:"cmd_id"`
+	Action string `json:"action"`
+	Result string `json:"result"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// CallEvent is a requested call change (call_req) or its state (call).
+type CallEvent struct {
+	Call   string `json:"call"`
+	Port   string `json:"port,omitempty"`
+	State  string `json:"state,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// TxLineEvent is one transmitted period reported by 75auto.
+type TxLineEvent struct {
+	PeriodStartMs int64  `json:"period_start_ms"`
+	Text          string `json:"text"`
+}
+
+// HaltEvent is a Halt Tx of 75auto.
+type HaltEvent struct {
+	ID     int64  `json:"id,omitempty"`
+	Action string `json:"action,omitempty"`
+	Cause  string `json:"cause,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// PowerEvent is the RF power setting.
+type PowerEvent struct {
+	Watts int `json:"watts"`
+}
 
 // Antenna is one side of the comparison: a switch port and a display label.
 type Antenna struct {
@@ -42,6 +102,21 @@ type Event struct {
 	B       *Antenna  `json:"b,omitempty"`
 	Restore string    `json:"restore,omitempty"`
 	Block   int       `json:"block,omitempty"`
+
+	// Start event of a two-call test.
+	CallA     string `json:"call_a,omitempty"`
+	CallB     string `json:"call_b,omitempty"`
+	Control   string `json:"control,omitempty"` // "calls": the antenna stays on A, only the calls alternate
+	SwapEvery int    `json:"swap_every,omitempty"`
+
+	// Payloads of the two-call test kinds; nil (and absent) in old files.
+	AutoOp *AutoOpEvent `json:"autoop,omitempty"`
+	Cmd    *CmdEvent    `json:"cmd_result,omitempty"`
+	Call   *CallEvent   `json:"call,omitempty"`
+	TxLine *TxLineEvent `json:"txline,omitempty"`
+	Halt   *HaltEvent   `json:"halt,omitempty"`
+	Note   string       `json:"note,omitempty"`
+	Power  *PowerEvent  `json:"power,omitempty"`
 }
 
 // Writer appends events to a JSONL file; safe for concurrent use.

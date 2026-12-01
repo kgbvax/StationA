@@ -53,3 +53,113 @@ const txLead = 2 * time.Second
 func SwitchFollowsOwnTX(lastTXStart, closingSlot time.Time) bool {
 	return !lastTXStart.IsZero() && !lastTXStart.Before(closingSlot.Add(-txLead))
 }
+
+// Phase of a slot relative to the next block boundary b (an even slot, a multiple
+// of the block length N): the run protocol of the two-call test.
+//
+//	b-3 (odd)  PhaseRequest  request the call change at +2.0 s
+//	b-2 (even) PhaseGuard    guard slot without TX; the antenna switch goes out at +13.5 s
+//	b-1 (odd)  PhaseReceive  receive on the new antenna
+//	b   (even) PhaseFirst    first CQ of the new block
+type Phase int
+
+// The phases.
+const (
+	PhaseNone Phase = iota
+	PhaseRequest
+	PhaseGuard
+	PhaseReceive
+	PhaseFirst
+)
+
+func (p Phase) String() string {
+	switch p {
+	case PhaseRequest:
+		return "request"
+	case PhaseGuard:
+		return "guard"
+	case PhaseReceive:
+		return "receive"
+	case PhaseFirst:
+		return "first"
+	}
+	return "none"
+}
+
+// The moments inside a slot at which Run calls the Boundary hook.
+const (
+	EarlyOffset = 2 * time.Second // the call change is requested
+	LateOffset  = PublishOffset   // the antenna switch goes out
+)
+
+// Plan says what a slot is for in the block protocol.
+type Plan struct {
+	Slot  time.Time // start of the slot
+	Phase Phase
+	// Block is the absolute index (slot index / N) of the block that starts at
+	// Boundary, for the phases before the boundary, and of the current block for
+	// PhaseFirst and PhaseNone.
+	Block int64
+	// Boundary is the start of the next block (the slot b), or of this slot for
+	// PhaseFirst.
+	Boundary time.Time
+	// Late is true at the +13.5 s moment of the slot, false at the +2.0 s moment.
+	Late bool
+}
+
+// SlotIndex is the number of the FT8 slot that contains t (unix seconds / 15).
+func SlotIndex(t time.Time) int64 {
+	u := t.Unix()
+	q := u / SlotSeconds
+	if u%SlotSeconds < 0 {
+		q--
+	}
+	return q
+}
+
+// PlanBoundary classifies the slot starting at slot for blocks of n slots. n must
+// be even and at least 6, so every boundary is an even slot and the four phases are
+// distinct slots.
+func PlanBoundary(slot time.Time, n int) Plan {
+	idx := SlotIndex(slot)
+	nn := int64(n)
+	r := ((idx % nn) + nn) % nn
+	p := Plan{Slot: slot}
+	next := idx - r + nn
+	switch r {
+	case nn - 3:
+		p.Phase = PhaseRequest
+	case nn - 2:
+		p.Phase = PhaseGuard
+	case nn - 1:
+		p.Phase = PhaseReceive
+	case 0:
+		p.Phase = PhaseFirst
+		p.Block, p.Boundary = idx/nn, slot
+		return p
+	}
+	p.Block, p.Boundary = next/nn, time.Unix(next*SlotSeconds, 0)
+	if p.Phase == PhaseNone {
+		p.Block = idx / nn
+	}
+	return p
+}
+
+// NextMoment is the first Boundary-hook moment strictly after t, and the slot it
+// belongs to.
+func NextMoment(t time.Time) (at, slot time.Time, late bool) {
+	s := SlotStart(t)
+	for i := 0; i < 3; i++ {
+		for _, m := range []struct {
+			off  time.Duration
+			late bool
+		}{{EarlyOffset, false}, {LateOffset, true}} {
+			c := s.Add(m.off)
+			if c.After(t) {
+				return c, s, m.late
+			}
+		}
+		s = s.Add(SlotSeconds * time.Second)
+	}
+	return t, s, false
+}

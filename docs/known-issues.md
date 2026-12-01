@@ -1084,6 +1084,17 @@ default (`[remote] enabled = false`). Contract: 75auto `docs/interfaces/auto-op-
 - **Fake session beat (accepted 2026-11-27).** powerseq holds the station powered while `hf/auto-op` reports a
   session with a fresh beat. A client that publishes a fake beat on `hf/auto-op` can keep the station powered and
   bwpc awake. The cost is power and wear only. The split bridge mapping (follow-up below) closes the HA path.
+- **antcompare automatic A/B test (2026-12-02, not yet live-tested).** `antcompare test` on the Mac holds a copy of
+  the auto-op key (`~/.config/stationa/auto-op.key`) and sends signed `start_session` (rule set `antcompare.gess`,
+  mode `auto`, deadline `max_s`), `my_call`, `end_session` and, as a last resort, `stop`. A code allowlist refuses
+  every other action, so antcompare never sends `touch` or `arm_cq` and never renews presence; the run must fit the
+  presence time. `my_call` switches WSJT-X between the calls in `[remote] my_calls` (for example `DL9ET` and
+  `DL9ET/P`) through the wsjtx8 Set My Call extension (type 55). The override is not saved and is cleared at
+  session end, at the deadline and on a stop. The 75auto gate refuses CQ while a change is pending, and after a
+  change it allows CQ only on the confirmed call with the antenna switch settled at the port named in the request;
+  it halts a running CQ when either no longer matches. If the Mac dies, `max_s` ends the session. A WSJT-X restart
+  during a test drops the override; 75auto then refuses CQ (call mismatch) and antcompare aborts on its no-TX
+  limit. Open for the operator: whether `/p` may be used at the fixed home station.
 - **Signature and key.** Each command, `stop` included, carries an HMAC-SHA256 signature over a fixed JSON
   text of `action`, `value`, `ts` and `cmd_id`. The key is 32 random bytes. On bwpc it is a file of 64 hex digits
   named by `remote.key_file`. On the phone it is in the secure storage of the app, never in the APK. 75auto

@@ -1,0 +1,616 @@
+package abtest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"antcompare/internal/autoop"
+	"antcompare/internal/export"
+	"antcompare/internal/session"
+)
+
+func TestHappyPath(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, nil)
+	out, err := h.run()
+	if err != nil {
+		t.Fatalf("test: %v\nfake: %s", err, h.fake.Describe())
+	}
+	if !out.Started || out.Primary != "DL9ET" || out.Blocks < 10 {
+		t.Fatalf("outcome %+v", out)
+	}
+	h.assertSafe(true, "DL9ET")
+	acts := actions(h.sent())
+	if acts[0] != "start_session" {
+		t.Fatalf("first command %v", acts[0])
+	}
+	if got := string(h.sent()[0].Value); !strings.HasPrefix(got, `{"rule_set":"antcompare.gess","mode":"auto","max_s":`) {
+		t.Errorf("start value %s", got)
+	}
+	v := h.fake.View()
+	h.settleFake()
+	v = h.fake.View()
+	if v.DeCall != "DL9ET" || v.Session != autoop.SessionEnded || v.Selected != "port3" || v.Choice != "port3" || v.BadSig != 0 {
+		t.Errorf("end state %+v", v)
+	}
+
+	evs := h.events()
+	// Every transmission is in an even slot, and after the warm-up none in a guard slot (b-2).
+	block0 := h.block0Start()
+	for _, e := range kinds(evs, session.KindTxLine) {
+		idx := e.TxLine.PeriodStartMs / 1000 / 15
+		if idx%2 != 0 || (idx%6 == 4 && e.T.After(block0)) {
+			t.Errorf("tx in slot %d (mod 6 = %d)", idx, idx%6)
+		}
+	}
+	// The call changes before the antenna: for every port change, the call that was
+	// active just before it is the call of the new port.
+	want := map[string]string{"port3": "DL9ET", "port6": "DL9ET/P"}
+	var active string
+	changes := 0
+	for _, e := range evs {
+		switch e.Kind {
+		case session.KindCall:
+			if e.Call.State == session.CallActive {
+				active = e.Call.Call
+			}
+		case session.KindPort:
+			if e.Port == "port3" && changes == 0 {
+				continue // the initial state
+			}
+			changes++
+			if want[e.Port] != active {
+				t.Errorf("port %s switched while the call was %s", e.Port, active)
+			}
+		}
+	}
+	if changes < 8 {
+		t.Errorf("only %d antenna changes", changes)
+	}
+	h.assertSwitchTimes()
+	if len(kinds(evs, session.KindCallReq)) < 10 || len(kinds(evs, session.KindCmdResult)) == 0 || len(kinds(evs, session.KindAutoOp)) == 0 {
+		t.Errorf("events: call_req %d cmd_result %d autoop %d", len(kinds(evs, session.KindCallReq)),
+			len(kinds(evs, session.KindCmdResult)), len(kinds(evs, session.KindAutoOp)))
+	}
+	if len(kinds(evs, session.KindPower)) != 1 {
+		t.Errorf("power events %d", len(kinds(evs, session.KindPower)))
+	}
+	st := export.NewTimeline(evs)
+	if st.CallA != "DL9ET" || st.CallB != "DL9ET/P" || !st.HasCalls() {
+		t.Errorf("timeline calls %q %q", st.CallA, st.CallB)
+	}
+	if !strings.Contains(h.out.String(), "ok   set-my-call") {
+		t.Errorf("preflight output:\n%s", h.out.String())
+	}
+}
+
+func TestPreflightOnlySendsNothing(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, func(c *Config) { c.PreflightOnly = true })
+	out, err := h.run()
+	if err != nil || !out.Preflown {
+		t.Fatalf("%v %+v", err, out)
+	}
+	if len(h.sent()) != 0 || len(h.fake.Commands()) != 0 {
+		t.Errorf("preflight published %v", actions(h.sent()))
+	}
+	if n := len(h.events()); n != 0 {
+		t.Errorf("preflight wrote %d events", n)
+	}
+}
+
+func TestPreflightRefuses(t *testing.T) {
+	cases := []struct {
+		name string
+		fo   autoop.FakeOptions
+		mut  func(*Config)
+		want string
+	}{
+		{"session open", autoop.FakeOptions{SessionOpen: true}, nil, "no session open"},
+		{"unknown rule set", autoop.FakeOptions{}, func(c *Config) { c.RuleSet = "nope.gess" }, "rule set nope.gess"},
+		{"clock skew", autoop.FakeOptions{SkewMs: 5000}, nil, "clock skew"},
+		{"no beat", autoop.FakeOptions{NoBeat: true}, nil, "fresh /beat"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, c.fo, c.mut)
+			out, err := h.run()
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error %v, want %q", err, c.want)
+			}
+			if out.Started || len(h.sent()) != 0 {
+				t.Errorf("something was sent: %v", actions(h.sent()))
+			}
+			h.assertSafe(false, "")
+		})
+	}
+}
+
+func TestStartRefused(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{StartRefuse: "busy"}, nil)
+	out, err := h.run()
+	if !autoop.IsRefused(err, "busy") {
+		t.Fatalf("error %v", err)
+	}
+	if out.Started || strings.Join(actions(h.sent()), ",") != "start_session" {
+		t.Errorf("sent %v", actions(h.sent()))
+	}
+	h.assertSafe(false, "")
+}
+
+func TestStartNoAnswerEndsTheSessionOnce(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{NoAnswer: map[string]bool{"start_session": true}}, nil)
+	_, err := h.run()
+	if !errors.Is(err, autoop.ErrNoAnswer) {
+		t.Fatalf("error %v", err)
+	}
+	if got := strings.Join(actions(h.sent()), ","); got != "start_session,end_session" {
+		t.Errorf("sent %s", got)
+	}
+	h.assertSafe(false, "")
+}
+
+// Ctrl-C while antcompare waits for the answer of an executed start_session: the
+// session runs, so the cleanup must end it.
+func TestCancelWhileStartIsUnansweredEndsTheSession(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{LoseAnswer: map[string]bool{"start_session": true}}, nil)
+	h.clk.OnAdvance(func(time.Time) {
+		if len(h.fake.Commands()) > 0 {
+			h.cancel()
+		}
+	})
+	_, err := h.run()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error %v", err)
+	}
+	if got := strings.Join(actions(h.sent()), ","); got != "start_session,end_session" {
+		t.Errorf("sent %s", got)
+	}
+	if v := h.fake.View(); v.Session != autoop.SessionEnded {
+		t.Errorf("end state %+v", v)
+	}
+}
+
+func TestPresenceTooShort(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{PresenceS: 600}, nil)
+	out, err := h.run()
+	if !errors.Is(err, ErrPresence) {
+		t.Fatalf("error %v", err)
+	}
+	if !out.Started {
+		t.Fatal("not started")
+	}
+	h.assertSafe(true, "DL9ET")
+	if got := actions(h.sent()); got[len(got)-1] != "end_session" {
+		t.Errorf("sent %v", got)
+	}
+	for _, a := range actions(h.sent()) {
+		if strings.HasPrefix(a, "my_call") && a != `my_call {"call":"DL9ET"}` {
+			t.Errorf("a call change before the presence check: %s", a)
+		}
+	}
+}
+
+// The presence shrinks during the run: the run stops before it ends and cleans up.
+func TestPresenceRunsOutMidRun(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{PresenceCutAfter: 8 * time.Minute}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrPresence) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	if d := h.clk.Now().Sub(time.Unix(base, 0)); d > 10*time.Minute {
+		t.Errorf("stopped only after %s", d)
+	}
+}
+
+// WSJT-X shows another DE call than call A (wrong -call-a, or an override left from
+// an earlier run that the start did not clear): the test does not start blocks, and
+// the cleanup sends the configured call back.
+func TestDECallIsNotCallA(t *testing.T) {
+	for _, c := range []struct{ primary, want string }{{"DL9ET/P", "DL9ET"}, {"DK0XX", "DK0XX"}} {
+		t.Run(c.primary, func(t *testing.T) {
+			h := newHarness(t, autoop.FakeOptions{Primary: c.primary, Allowed: []string{"DL9ET", "DL9ET/P", "DK0XX"}}, nil)
+			out, err := h.run()
+			if !errors.Is(err, ErrFirstCall) {
+				t.Fatalf("error %v", err)
+			}
+			if out.Primary != c.want || out.Blocks != 0 {
+				t.Errorf("outcome %+v", out)
+			}
+			h.assertSafe(true, c.want)
+		})
+	}
+}
+
+func TestNextEvenLate(t *testing.T) {
+	even := time.Unix(base, 0) // slot index divisible by 8
+	cases := []struct{ from, want time.Duration }{
+		{0, 13500 * time.Millisecond},
+		{13500 * time.Millisecond, 43500 * time.Millisecond},
+		{14 * time.Second, 43500 * time.Millisecond},
+		{20 * time.Second, 43500 * time.Millisecond}, // inside the odd slot
+		{43 * time.Second, 43500 * time.Millisecond},
+	}
+	for _, c := range cases {
+		if got := NextEvenLate(even.Add(c.from)).Sub(even); got != c.want {
+			t.Errorf("from +%v: +%v, want +%v", c.from, got, c.want)
+		}
+	}
+}
+
+func TestNoSetCallCapability(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{NoSetCall: true}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrNoCapability) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+}
+
+func TestOddParityAbortsWithTxEven(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{Odd: true}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrOddTX) || !strings.Contains(err.Error(), "Tx even/1st") {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	if v := h.fake.View(); v.DeCall != "DL9ET" || v.Session != autoop.SessionEnded {
+		t.Errorf("end state %+v", v)
+	}
+}
+
+func TestCallDeferredTooLong(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{DeferAlways: true}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrCallDeferred) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	if !containsNote(h.events(), "deferred") {
+		t.Error("no deferral note")
+	}
+}
+
+func TestCallDeferredThenDone(t *testing.T) {
+	// 6 deferrals end in an odd slot, 7 in an even slot (the change is done after
+	// second 13.5 of that slot): the switch still waits for second 13.5 of an even slot.
+	for _, n := range []int{6, 7} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			h := newHarness(t, autoop.FakeOptions{DeferN: n}, nil)
+			out, err := h.run()
+			if err != nil {
+				t.Fatalf("%v\n%s", err, h.fake.Describe())
+			}
+			h.assertSafe(true, "DL9ET")
+			// A deferred change stretches its block, so there are fewer blocks than without.
+			if out.Blocks < 4 || out.Blocks >= 12 {
+				t.Errorf("blocks %d", out.Blocks)
+			}
+			if st := export.NewTimeline(h.events()); st.Quality.Deferred == 0 {
+				t.Errorf("no deferral recorded: %+v", st.Quality)
+			}
+			h.assertSwitchTimes()
+			for _, e := range kinds(h.events(), session.KindTxLine) {
+				if idx := e.TxLine.PeriodStartMs / 1000 / 15; idx%2 != 0 {
+					t.Errorf("tx in odd slot %d", idx)
+				}
+			}
+		})
+	}
+}
+
+func TestCallFailedTwice(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{FailEcho: 2}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrCallFailed) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+}
+
+func TestCallFailedOnceRetries(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{FailEcho: 1}, nil)
+	if _, err := h.run(); err != nil {
+		t.Fatalf("%v\n%s", err, h.fake.Describe())
+	}
+	h.assertSafe(true, "DL9ET")
+	if st := export.NewTimeline(h.events()); st.Quality.Failed != 1 {
+		t.Errorf("failed %d", st.Quality.Failed)
+	}
+}
+
+func TestCallRefused(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{Allowed: []string{"DL9ET"}}, nil)
+	_, err := h.run()
+	if !autoop.IsRefused(err, autoop.ReasonNotAllowed) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+}
+
+func TestLatchMidRun(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{LatchAfter: 8 * time.Minute}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrLatched) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	if v := h.fake.View(); v.Session != autoop.SessionEnded || v.DeCall != "DL9ET" {
+		t.Errorf("end state %+v", v)
+	}
+}
+
+func TestAutoOpOffline(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{OfflineAfter: 8 * time.Minute}, nil)
+	start := h.clk.Now()
+	_, err := h.run()
+	if !errors.Is(err, ErrAutoOpOffline) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	// It aborted about 30 s after the silence began, not at the end of the run.
+	if d := h.clk.Now().Sub(start); d > 25*time.Minute {
+		t.Errorf("took %s", d)
+	}
+}
+
+func TestAntennaHaltsAbort(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{AntennaHalts: 3}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrAntennaHalts) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	if n := len(kinds(h.events(), session.KindHalt)); n < 3 {
+		t.Errorf("halt events %d", n)
+	}
+}
+
+// A halt line keeps its id when its result turns from sent to took-effect (with a
+// new time_ms): it counts once, so two antenna halts do not abort the run.
+func TestHaltCountsOncePerID(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{AntennaHalts: 2, HaltTookEffect: true}, nil)
+	_, err := h.run()
+	if err != nil {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	halts := kinds(h.events(), session.KindHalt)
+	ids := map[int64]bool{}
+	for _, e := range halts {
+		if e.Halt.Cause == "antenna" {
+			ids[e.Halt.ID] = true
+		}
+	}
+	if len(ids) != 2 {
+		t.Errorf("antenna halt ids %v", ids)
+	}
+}
+
+func TestSwitchNeverSettles(t *testing.T) {
+	// The ant-switch follows the first choice (port A, already selected) but then sticks.
+	h := newHarness(t, autoop.FakeOptions{SwitchStuck: true}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrSwitch) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+}
+
+func TestBrokerLost(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, nil)
+	var down time.Time
+	h.clk.OnAdvance(func(now time.Time) {
+		switch {
+		case down.IsZero() && now.Sub(time.Unix(base, 0)) > 6*time.Minute:
+			down = now
+			h.fake.SetConnected(false)
+		case !down.IsZero() && now.Sub(down) > 90*time.Second && !h.fake.Connected():
+			h.fake.SetConnected(true)
+		}
+	})
+	_, err := h.run()
+	if !errors.Is(err, ErrBrokerLost) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	if v := h.fake.View(); v.Session != autoop.SessionEnded {
+		t.Errorf("session %s after the reconnect", v.Session)
+	}
+}
+
+func TestContextCancelled(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, nil)
+	h.clk.OnAdvance(func(now time.Time) {
+		if now.Sub(time.Unix(base, 0)) > 9*time.Minute {
+			h.cancel()
+		}
+	})
+	_, err := h.run()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	h.settleFake()
+	if v := h.fake.View(); v.Session != autoop.SessionEnded || v.DeCall != "DL9ET" || v.Selected != "port3" {
+		t.Errorf("end state %+v", v)
+	}
+}
+
+// Ctrl-C while 75auto halts TX for a call change: it refuses my_call with busy, so
+// the cleanup asks again and the primary call still comes back before end_session.
+func TestCancelDuringCallHaltRetriesBusy(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, nil)
+	h.clk.OnAdvance(func(now time.Time) {
+		if now.Sub(time.Unix(base, 0)) > 6*time.Minute && h.fake.View().CCStage == "halting" {
+			h.cancel()
+		}
+	})
+	_, err := h.run()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	busy := 0
+	for _, e := range kinds(h.events(), session.KindCmdResult) {
+		if e.Cmd.Action == "my_call" && e.Cmd.Reason == "busy" {
+			busy++
+		}
+	}
+	if busy == 0 {
+		t.Errorf("no busy my_call: the scenario did not hit the halt")
+	}
+	h.settleFake()
+	if v := h.fake.View(); v.Session != autoop.SessionEnded || v.DeCall != "DL9ET" {
+		t.Errorf("end state %+v", v)
+	}
+	if !containsNote(h.events(), "cleanup done: DE call is DL9ET") {
+		t.Errorf("no cleanup confirmation")
+	}
+}
+
+func TestPanicStillCleansUp(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, nil)
+	done := false
+	h.clk.OnAdvance(func(now time.Time) {
+		if !done && now.Sub(time.Unix(base, 0)) > 9*time.Minute {
+			done = true
+			panic("boom")
+		}
+	})
+	_, err := h.run()
+	if err == nil || !strings.Contains(err.Error(), "panic: boom") {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+	h.settleFake()
+	if v := h.fake.View(); v.Session != autoop.SessionEnded || v.DeCall != "DL9ET" || v.Selected != "port3" {
+		t.Errorf("end state %+v", v)
+	}
+}
+
+func TestObserveModeSendsNoTX(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, func(c *Config) { c.Mode = "observe"; c.Duration = 10 * time.Minute })
+	out, err := h.run()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, h.fake.Describe())
+	}
+	h.assertSafe(true, "DL9ET")
+	if len(kinds(h.events(), session.KindTxLine)) != 0 || out.Blocks < 3 {
+		t.Errorf("tx lines %d blocks %d", len(kinds(h.events(), session.KindTxLine)), out.Blocks)
+	}
+	if got := string(h.sent()[0].Value); !strings.Contains(got, `"mode":"observe"`) {
+		t.Errorf("start value %s", got)
+	}
+}
+
+func TestNoAutoopSwitchesOnly(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, func(c *Config) { c.NoAutoop = true; c.CallB = ""; c.Duration = 10 * time.Minute })
+	out, err := h.run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.sent()) != 0 || out.Blocks < 3 {
+		t.Errorf("sent %v blocks %d", actions(h.sent()), out.Blocks)
+	}
+	h.settleFake()
+	if v := h.fake.View(); v.Selected != "port3" {
+		t.Errorf("restore: %+v", v)
+	}
+}
+
+func TestSwapAndControl(t *testing.T) {
+	// Swap after 2 blocks: block 2 (side A) carries call B on port A.
+	h := newHarness(t, autoop.FakeOptions{}, nil)
+	o := &orch{cfg: h.cfg}
+	o.cfg.SwapEvery = 2
+	want := []struct{ call, port string }{
+		{"DL9ET", "port3"}, {"DL9ET/P", "port6"}, {"DL9ET/P", "port3"}, {"DL9ET", "port6"}, {"DL9ET", "port3"},
+	}
+	for j, w := range want {
+		if c, p := o.assign(j); c != w.call || p != w.port {
+			t.Errorf("block %d: %s/%s, want %s/%s", j, c, p, w.call, w.port)
+		}
+	}
+	o.cfg.SwapEvery, o.cfg.Control = 0, "calls"
+	for j, c := range []string{"DL9ET", "DL9ET/P", "DL9ET", "DL9ET/P"} {
+		if got, p := o.assign(j); got != c || p != "port3" {
+			t.Errorf("control block %d: %s/%s", j, got, p)
+		}
+	}
+	o.cfg.CallB, o.cfg.Control = "", ""
+	if c, p := o.assign(1); c != "DL9ET" || p != "port6" {
+		t.Errorf("one call: %s/%s", c, p)
+	}
+}
+
+func TestControlCallsRun(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, func(c *Config) { c.Control = "calls"; c.Duration = 10 * time.Minute })
+	if _, err := h.run(); err != nil {
+		t.Fatalf("%v\n%s", err, h.fake.Describe())
+	}
+	h.assertSafe(true, "DL9ET")
+	for _, e := range kinds(h.events(), session.KindPort) {
+		if e.Port != "port3" {
+			t.Errorf("antenna moved to %s in a control run", e.Port)
+		}
+	}
+	calls := map[string]bool{}
+	for _, e := range kinds(h.events(), session.KindCall) {
+		if e.Call.State == session.CallActive {
+			calls[e.Call.Call] = true
+		}
+	}
+	if !calls["DL9ET"] || !calls["DL9ET/P"] {
+		t.Errorf("calls %v", calls)
+	}
+}
+
+func TestConfigValidate(t *testing.T) {
+	for _, c := range []Config{
+		{Block: 5, CallA: "X", Mode: "auto", Duration: 1},
+		{Block: 4, CallA: "X", Mode: "auto", Duration: 1},
+		{Block: 8, Mode: "auto", Duration: 1},
+		{Block: 8, CallA: "X", Mode: "nope", Duration: 1},
+		{Block: 8, CallA: "X", Mode: "auto", Duration: 1, Control: "calls"},
+		{Block: 8, CallA: "X", Mode: "auto", Duration: 6 * time.Hour}, // max_s above 6 h
+		{Block: 8, CallA: "X", Mode: "auto", Duration: 1, Warmup: -time.Second},
+	} {
+		if err := c.Validate(); err == nil {
+			t.Errorf("accepted %+v", c)
+		}
+	}
+	ok := Config{Block: 8, CallA: "X", CallB: "Y", Mode: "auto", Duration: 1}
+	if err := ok.Validate(); err != nil || ok.RuleSet != DefaultRuleSet {
+		t.Errorf("%v %q", err, ok.RuleSet)
+	}
+	// The default test: 3 min + 90 min + 10 min + 2 blocks of 8 slots.
+	def := Config{Block: 8, CallA: "X", Mode: "auto", Duration: 90 * time.Minute, Warmup: 3 * time.Minute}
+	if err := def.Validate(); err != nil || def.maxS() != 107*60 {
+		t.Errorf("default: %v max_s %d", err, def.maxS())
+	}
+}
+
+func TestWaitUploads(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, nil)
+	f := &fakeFetch{n: []int{10, 40, 52, 52, 52}}
+	start := h.clk.Now()
+	n, err := WaitUploads(h.ctx, h.clk, f, []string{"DL9ET"}, false, start, start, 20*time.Minute, h.deps.Log)
+	if err != nil || n != 52 || f.calls != 4 {
+		t.Errorf("n=%d calls=%d err=%v", n, f.calls, err)
+	}
+	if d := h.clk.Now().Sub(start); d != 6*time.Minute {
+		t.Errorf("waited %s", d)
+	}
+	f = &fakeFetch{n: []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}}
+	n, _ = WaitUploads(h.ctx, h.clk, f, []string{"DL9ET"}, false, start, start, 6*time.Minute, h.deps.Log)
+	if f.calls != 4 || n != 4 {
+		t.Errorf("max wait: n=%d calls=%d", n, f.calls)
+	}
+	if n, _ := WaitUploads(h.ctx, h.clk, f, nil, false, start, start, 0, h.deps.Log); n != 0 {
+		t.Error("zero wait fetched")
+	}
+}

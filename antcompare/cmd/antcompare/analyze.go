@@ -29,17 +29,20 @@ import (
 type pipeline struct {
 	analyze func([]analysis.Run, analysis.Options) analysis.Result
 	render  func(io.Writer, analysis.Result, report.Meta) error
-	fetch   func(ctx context.Context, call string, t0, t1 time.Time) ([]export.HorstSpot, error)
-	now     func() time.Time
-	log     *slog.Logger
+	// fetch gets the spots of the calls (call A first); expectB says the run
+	// transmitted on call B, so a missing /P in the answer needs a second query.
+	fetch func(ctx context.Context, calls []string, expectB bool, t0, t1 time.Time) ([]export.HorstSpot, error)
+	now   func() time.Time
+	log   *slog.Logger
 }
 
 func realPipeline(horstURL string, log *slog.Logger) pipeline {
 	return pipeline{
 		analyze: analysis.Analyze,
 		render:  report.Write,
-		fetch: func(ctx context.Context, call string, t0, t1 time.Time) ([]export.HorstSpot, error) {
-			return export.FetchHistory(ctx, &http.Client{}, strings.TrimRight(horstURL, "/"), call, t0, t1)
+		fetch: func(ctx context.Context, calls []string, expectB bool, t0, t1 time.Time) ([]export.HorstSpot, error) {
+			return export.Horst{HC: &http.Client{Timeout: 45 * time.Second}, Base: strings.TrimRight(horstURL, "/")}.
+				Calls(ctx, calls, expectB, t0, t1)
 		},
 		now: time.Now,
 		log: log,
@@ -51,6 +54,7 @@ type analyzeInput struct {
 	Session string // file to import, or
 	RunID   string // a stored run
 	Call    string
+	CallB   string // second call of a two-call run ("" = the stored one)
 	Loc     string
 	Tag     string
 	Refetch bool
@@ -91,25 +95,6 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 	}
 	id := meta.ID
 
-	call := strings.ToUpper(in.Call)
-	if call == "" {
-		call = meta.Call()
-	}
-	if call == "" {
-		return "", errors.New("-call is required (no callsign stored for this run yet)")
-	}
-	loc := strings.ToUpper(in.Loc)
-	if loc == "" {
-		loc = meta.Loc
-	}
-	if loc == "" {
-		loc = "JO32WE"
-	}
-	meta.Calls, meta.Loc = []string{call}, loc
-	if in.Tag != "" {
-		meta.Tag = in.Tag
-	}
-
 	evs, err := readSession(st.Path(id, store.FileSession))
 	if err != nil {
 		return "", err
@@ -119,7 +104,40 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 		return "", fmt.Errorf("run %s has no start event (the run never passed its checks)", id)
 	}
 
-	spots, err := loadSpots(st, p, id, call, tl, in.Refetch)
+	// The calls: the flags, else the ones stored with the run, else the ones in the
+	// start event of a two-call test.
+	call, callB := strings.ToUpper(in.Call), strings.ToUpper(in.CallB)
+	if call == "" {
+		call = meta.Call()
+	}
+	if call == "" {
+		call = tl.CallA
+	}
+	if call == "" {
+		return "", errors.New("-call is required (no callsign stored for this run yet)")
+	}
+	if callB == "" && (in.Call == "" || strings.EqualFold(in.Call, meta.Call())) {
+		callB = meta.CallB()
+		if callB == "" && strings.EqualFold(call, tl.CallA) {
+			callB = tl.CallB
+		}
+	}
+	loc := strings.ToUpper(in.Loc)
+	if loc == "" {
+		loc = meta.Loc
+	}
+	if loc == "" {
+		loc = "JO32WE"
+	}
+	meta.Calls, meta.Loc = []string{call}, loc
+	if callB != "" {
+		meta.Calls = append(meta.Calls, callB)
+	}
+	if in.Tag != "" {
+		meta.Tag = in.Tag
+	}
+
+	spots, err := loadSpots(st, p, id, meta.Calls, tl, in.Refetch)
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +146,7 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 	if mode == "" {
 		mode = "FT8"
 	}
-	run, hb, counts := export.BuildRun(id, evs, spots, export.Options{Call: call, Loc: loc, Mode: mode})
+	run, hb, counts := export.BuildRun(id, evs, spots, export.Options{Call: call, CallB: callB, Loc: loc, Mode: mode})
 	opts := wireOptions(in.WireAz)
 	res := p.analyze([]analysis.Run{run}, opts)
 
@@ -177,7 +195,7 @@ func readSession(path string) ([]session.Event, error) {
 }
 
 // loadSpots reads the cached horst.json or fetches the spots once and caches them.
-func loadSpots(st *store.Store, p pipeline, id, call string, tl export.Timeline, refetch bool) ([]export.HorstSpot, error) {
+func loadSpots(st *store.Store, p pipeline, id string, calls []string, tl export.Timeline, refetch bool) ([]export.HorstSpot, error) {
 	if !refetch && st.Has(id, store.FileHorst) {
 		b, err := st.ReadFile(id, store.FileHorst)
 		if err != nil {
@@ -199,7 +217,7 @@ func loadSpots(st *store.Store, p pipeline, id, call string, tl export.Timeline,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	spots, err := p.fetch(ctx, call, t0, t1)
+	spots, err := p.fetch(ctx, calls, tl.ExpectsB(), t0, t1)
 	if err != nil && spots == nil {
 		return nil, err
 	}
@@ -241,6 +259,7 @@ func cmdAnalyze(args []string, log *slog.Logger) error {
 	sess := fs.String("session", "", "session file to import into the store as a new run (or reuse if already imported)")
 	runID := fs.String("run", "", "id of a stored run")
 	call := fs.String("call", "", "own callsign as sent to PSKReporter (default: the one stored with the run)")
+	callB := fs.String("call-b", "", "second callsign of a two-call run (default: the one stored with the run)")
 	loc := fs.String("loc", "", "own locator (default: stored with the run, else JO32WE)")
 	dir := fs.String("dir", "", "store directory (default $ANTCOMPARE_DIR, $XDG_DATA_HOME/antcompare, ~/.local/share/antcompare)")
 	tag := fs.String("tag", "", "tag stored with the run")
@@ -254,7 +273,7 @@ func cmdAnalyze(args []string, log *slog.Logger) error {
 		return err
 	}
 	path, err := doAnalyze(st, realPipeline(*horst, log), analyzeInput{
-		Session: *sess, RunID: *runID, Call: *call, Loc: *loc, Tag: *tag, Refetch: *refetch, WireAz: *wire,
+		Session: *sess, RunID: *runID, Call: *call, CallB: *callB, Loc: *loc, Tag: *tag, Refetch: *refetch, WireAz: *wire,
 	}, os.Stdout)
 	if err != nil {
 		return err
@@ -362,7 +381,7 @@ func rebuildRun(st *store.Store, m store.Meta) (analysis.Run, error) {
 	if loc == "" {
 		loc = "JO32WE"
 	}
-	run, _, _ := export.BuildRun(m.ID, evs, spots, export.Options{Call: m.Call(), Loc: loc, Mode: "FT8"})
+	run, _, _ := export.BuildRun(m.ID, evs, spots, export.Options{Call: m.Call(), CallB: m.CallB(), Loc: loc, Mode: "FT8"})
 	return run, nil
 }
 

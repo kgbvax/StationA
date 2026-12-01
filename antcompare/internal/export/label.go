@@ -14,6 +14,10 @@ const (
 	DropAmbiguous = "slots on different antennas"
 	DropSwitching = "antenna changed inside the slot"
 	DropOther     = "port is neither A nor B"
+
+	// Two-call test: the sender call is checked against the call WSJT-X had active.
+	DropCallNotActive = "call not active in the slot"
+	DropCallPort      = "call and port disagree"
 )
 
 // LabelSpot finds the antenna that was on the air for a spot at unix time t.
