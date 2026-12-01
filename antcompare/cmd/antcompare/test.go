@@ -44,8 +44,9 @@ func (f horstFetcher) Fetch(ctx context.Context, calls []string, expectB bool, t
 func cmdTest(args []string, log *slog.Logger) error {
 	home, _ := os.UserHomeDir()
 	fs := flag.NewFlagSet("test", flag.ExitOnError)
-	callA := fs.String("call-a", "DL9ET", "call on antenna A (the configured call of WSJT-X)")
-	callB := fs.String("call-b", "DL9ET/P", "call on antenna B (base call + /P); empty = one call")
+	primary := fs.String("call", "DL9ET", "configured call of WSJT-X for regular operation; the test starts and ends on it")
+	callA := fs.String("call-a", "DL9ET/A", "test call on antenna A (base call + suffix, in [remote] my_calls)")
+	callB := fs.String("call-b", "DL9ET/B", "test call on antenna B; empty = one call (call A on both antennas)")
 	swap := fs.Int("swap-every", 10, "swap which call goes on which antenna every N blocks (0 = never)")
 	control := fs.String("control", "", "\"calls\": the antenna stays on A and only the calls alternate (control run)")
 	a := fs.String("a", "port3:Vertical", "reference antenna port:label")
@@ -77,7 +78,7 @@ func cmdTest(args []string, log *slog.Logger) error {
 	_ = fs.Parse(args)
 
 	cfg := abtest.Config{
-		Prefix: *prefix, Band: *band, CallA: strings.ToUpper(*callA), CallB: strings.ToUpper(*callB),
+		Prefix: *prefix, Band: *band, CallA: strings.ToUpper(*callA), CallB: strings.ToUpper(*callB), Primary: strings.ToUpper(*primary),
 		Block: *block, Duration: *dur, Warmup: *warmup, SwapEvery: *swap, Control: *control,
 		Mode: *mode, NoAutoop: *noAutoop, RuleSet: *ruleSet, PreflightOnly: *preflightOnly,
 	}
@@ -89,7 +90,7 @@ func cmdTest(args []string, log *slog.Logger) error {
 		return err
 	}
 	if cfg.NoAutoop {
-		cfg.CallB = "" // no call changes without 75auto
+		cfg.CallA, cfg.CallB = cfg.Primary, "" // no call changes without 75auto: WSJT-X keeps its configured call
 		if cfg.Control != "" {
 			return errors.New("-control needs 75auto (not -no-autoop)")
 		}

@@ -158,32 +158,51 @@ func (h Horst) History(ctx context.Context, call string, t0, t1 time.Time) ([]Ho
 }
 
 // Calls gets the spots of the calls of a test. horstreporter's matchCall answers
-// a query for qth=<call A> with the spots of <call A>/P too, so one query is
-// enough. If the run transmitted on call B (expectB) and no spot has call B as
-// sender, the second call is queried as well and the answers are merged.
+// a query for qth=<base call> with the spots of <base call>/<suffix> too, so the
+// first query is for the base call of call A (DL9ET for DL9ET/A). A call of the
+// test that is still missing as a sender is queried on its own (call B only if
+// the run transmitted on it, expectB), and the answers are merged.
 func (h Horst) Calls(ctx context.Context, calls []string, expectB bool, t0, t1 time.Time) ([]HorstSpot, error) {
-	if len(calls) == 0 {
+	if len(calls) == 0 || calls[0] == "" {
 		return nil, errors.New("no call to query")
 	}
-	spots, err := h.History(ctx, strings.ToUpper(calls[0]), t0, t1)
+	spots, err := h.History(ctx, BaseCall(calls[0]), t0, t1)
 	if err != nil && spots == nil {
 		return nil, err
 	}
-	if len(calls) > 1 && calls[1] != "" && expectB {
+	for i, c := range calls {
+		c = strings.ToUpper(c)
+		if c == "" || (i > 0 && !expectB) || c == BaseCall(calls[0]) {
+			continue
+		}
 		has := false
 		for _, s := range spots {
-			if strings.EqualFold(s.Sender, calls[1]) {
+			if strings.EqualFold(s.Sender, c) {
 				has = true
 				break
 			}
 		}
 		if !has {
-			more, err2 := h.History(ctx, strings.ToUpper(calls[1]), t0, t1)
+			more, err2 := h.History(ctx, c, t0, t1)
 			spots = dedupe(append(spots, more...))
 			err = errors.Join(err, err2)
 		}
 	}
 	return spots, err
+}
+
+// BaseCall is the call without a suffix after a slash (DL9ET for DL9ET/A). A
+// prefix form such as PA/DL9ET keeps the longer part.
+func BaseCall(call string) string {
+	call = strings.ToUpper(strings.TrimSpace(call))
+	a, b, ok := strings.Cut(call, "/")
+	if !ok {
+		return call
+	}
+	if len(b) > len(a) && !strings.Contains(b, "/") {
+		return b
+	}
+	return a
 }
 
 // Ping checks that horstreporter answers.

@@ -68,7 +68,7 @@ func newHarness(t *testing.T, fo autoop.FakeOptions, mut func(*Config)) *harness
 	cfg := Config{
 		Prefix: fake.Prefix(), Band: "40m",
 		A: session.Antenna{Port: "port3", Label: "Vertical"}, B: session.Antenna{Port: "port6", Label: "Fan dipole"},
-		CallA: "DL9ET", CallB: "DL9ET/P", Block: 6, Duration: 20 * time.Minute, Warmup: time.Minute, Mode: "auto",
+		CallA: "DL9ET/A", CallB: "DL9ET/B", Primary: "DL9ET", Block: 6, Duration: 20 * time.Minute, Warmup: time.Minute, Mode: "auto",
 	}
 	if mut != nil {
 		mut(&cfg)
