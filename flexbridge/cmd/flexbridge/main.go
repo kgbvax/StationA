@@ -22,6 +22,7 @@ import (
 	"flexbridge/internal/config"
 	"flexbridge/internal/flexradio"
 	"flexbridge/internal/ha"
+	"flexbridge/internal/rigctld"
 )
 
 func main() {
@@ -117,6 +118,23 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	// the heartbeat; it no-ops while the radio is offline or no ceiling is known.
 	go b.RunPowerLimit(ctx)
 	log.Info("rf power limit enforcer started", "mechanism", cfg.PowerLimit.Mechanism)
+
+	// 2c. Hamlib rigctld emulation for loggers / digimode programs (optional).
+	if cfg.Rigctld.Listen != "" {
+		srv := rigctld.New(b, "flexbridge FlexRadio rigctld emulation", log)
+		// Bind before going on: a taken port must fail the start (systemd
+		// restarts, the journal shows why), not leave CAT silently dead.
+		ln, err := srv.Listen(cfg.Rigctld.Listen)
+		if err != nil {
+			return fmt.Errorf("rigctld listen %s: %w", cfg.Rigctld.Listen, err)
+		}
+		go func() {
+			if err := srv.Serve(ctx, ln); err != nil && ctx.Err() == nil {
+				log.Error("rigctld listener stopped", "err", err)
+			}
+		}()
+		log.Info("rigctld emulation listening", "addr", ln.Addr().String())
+	}
 
 	// 3. Run the radio-connection loop until ctx is cancelled.
 	_, err = radioLoop(ctx, cfg, b, pub, log)

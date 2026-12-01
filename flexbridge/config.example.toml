@@ -47,6 +47,13 @@ mechanism = "clamp"
 [split]
 allow_cross_band = false
 
+# Hamlib rigctld emulation: loggers and digimode programs (WSJT-X, Log4OM,
+# DXLog, fldigi) pick "Hamlib NET rigctl" and connect here. VFO A frequency
+# and mode read and set; no PTT (flexbridge never transmits). Empty = off.
+# 4532 (hamlib default) is taken by rigctld-ic9700 on scmino.
+[rigctld]
+listen = ""            # e.g. "0.0.0.0:4535"
+
 # Environment variable overrides (systemd reads /etc/flexbridge/flexbridge.env):
 #   FLEXBRIDGE_MQTT_BROKER
 #   FLEXBRIDGE_MQTT_CLIENT_ID

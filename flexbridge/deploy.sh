@@ -31,6 +31,7 @@
 #   MQTT_USER       mqtt.user               (default: hf)
 #   MQTT_PASSWORD   FLEXBRIDGE_MQTT_PASSWORD (default: empty -> set on device)
 #   DISCOVERY_PREFIX mqtt.discovery_prefix  (default: homeassistant)
+#   RIGCTLD_LISTEN  rigctld.listen          (default: 0.0.0.0:4535; empty = off)
 #
 # Configuration lives in a single 0600 TOML file on the target
 # (/etc/flexbridge/config.toml); the MQTT password is NOT in the TOML — it is
@@ -66,6 +67,7 @@ MQTT_SLOT="${MQTT_SLOT:-radio}"
 MQTT_USER="${MQTT_USER:-hf}"
 MQTT_PASSWORD="${MQTT_PASSWORD:-}"
 DISCOVERY_PREFIX="${DISCOVERY_PREFIX:-homeassistant}"
+RIGCTLD_LISTEN="${RIGCTLD_LISTEN:-0.0.0.0:4535}"   # Hamlib rigctld emulation; "" = off
 
 # Allow "user@host" in SSH_HOST; otherwise prepend SSH_USER.
 if [[ "$SSH_HOST" == *"@"* ]]; then
@@ -117,6 +119,11 @@ trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}"' EXIT
   echo "user             = \"$(toml_escape "$MQTT_USER")\""
   echo "# password is loaded from FLEXBRIDGE_MQTT_PASSWORD in flexbridge.env, not here."
   echo "password         = \"\""
+  echo ""
+  echo "# Hamlib rigctld emulation (WSJT-X, Log4OM, DXLog, fldigi: rig type Hamlib NET rigctl)."
+  echo "# Empty = off. A running device keeps its own config: add this section by hand there."
+  echo "[rigctld]"
+  echo "listen = \"$(toml_escape "$RIGCTLD_LISTEN")\""
   echo ""
   echo "[log]"
   echo "level = \"$(toml_escape "$LOG_LEVEL")\""

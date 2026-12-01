@@ -27,6 +27,15 @@ type Config struct {
 	Log        LogConfig        `toml:"log"`
 	PowerLimit PowerLimitConfig `toml:"power_limit"`
 	Split      SplitConfig      `toml:"split"`
+	Rigctld    RigctldConfig    `toml:"rigctld"`
+}
+
+// RigctldConfig controls the Hamlib rigctld emulation (internal/rigctld).
+type RigctldConfig struct {
+	// Listen is the TCP address of the rigctld emulation, e.g. "0.0.0.0:4535".
+	// Empty (default) disables it. Port 4532 (the hamlib default) is taken by
+	// rigctld-ic9700 on scmino, so the station uses 4535.
+	Listen string `toml:"listen"`
 }
 
 // SplitConfig controls what the bridge does when slice A changes band while
