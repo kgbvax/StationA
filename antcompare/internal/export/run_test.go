@@ -1,0 +1,84 @@
+package export
+
+import (
+	"testing"
+
+	"antcompare/internal/analysis"
+	"antcompare/internal/session"
+)
+
+func fixtureEvents() []session.Event {
+	evs := []session.Event{
+		{T: at(-5), Kind: session.KindStart, Band: "40m",
+			A: &session.Antenna{Port: "port3", Label: "Vertical"}, B: &session.Antenna{Port: "port6", Label: "Fan dipole"}},
+		{T: at(-5), Kind: session.KindPort, Port: "port3"},
+		{T: at(-5), Kind: session.KindFreq, FreqHz: 7_074_000},
+		{T: at(58).Add(500 * 1e6), Kind: session.KindPort, Port: "port6"},
+		{T: at(125), Kind: session.KindEnd},
+	}
+	for _, s := range []int64{0, 30, 60, 90} {
+		evs = append(evs,
+			session.Event{T: at(s).Add(300 * 1e6), Kind: session.KindTX, TX: "tx"},
+			session.Event{T: at(s + 13), Kind: session.KindTX, TX: "rx"})
+	}
+	return evs
+}
+
+func TestBuildRunBlocksAndObs(t *testing.T) {
+	spots := []HorstSpot{
+		{T: base, SNR: -10, Locator: "FN31pr", SourceType: "mqtt", Band: "40m", Sender: "DL9ET", Receiver: "W1AW"},
+		{T: base + 62, SNR: -4, Locator: "FN31pr", SourceType: "mqtt", Band: "40m", Sender: "DL9ET", Receiver: "W1AW"},
+		{T: base + 15, SNR: -12, Locator: "JO20", SourceType: "mqtt", Band: "40m", Sender: "ON4XX", Receiver: "DL9ET"},
+		{T: base + 75, SNR: -15, Locator: "", SourceType: "mqtt", Band: "40m", Sender: "ON4XX", Receiver: "DL9ET"},
+		{T: base + 400, SNR: -1, SourceType: "mqtt", Band: "40m", Sender: "DL9ET", Receiver: "K1ABC"},
+		{T: base, SNR: 0, SourceType: "rbn", Band: "40m", Sender: "DL9ET", Receiver: "SKIMMER"},
+	}
+	run, hb, st := BuildRun("r1", fixtureEvents(), spots, Options{Call: "dl9et", Loc: "JO32WE", Mode: "FT8"})
+	if run.ID != "r1" || run.Band != "40m" || run.CallA != "DL9ET" || run.A.Label != "Vertical" || run.B.Port != "port6" {
+		t.Fatalf("run header %+v", run)
+	}
+	if run.Lat == 0 || run.Lon == 0 {
+		t.Fatalf("own position missing")
+	}
+	// port changes at 58.5: slots 0..3 on A (slot 3 ends at 60, port stable until 58.5? no: 45..58.2 stable) and 4.. on B.
+	if len(run.Blocks) < 2 || run.Blocks[0].Side != analysis.SideA || run.Blocks[1].Side != analysis.SideB {
+		t.Fatalf("blocks %+v", run.Blocks)
+	}
+	b0 := run.Blocks[0]
+	if b0.Index != 0 || !b0.Start.Equal(at(0).Add(-15*1e9)) && !b0.Start.Equal(at(0)) {
+		t.Errorf("block0 start %v", b0.Start)
+	}
+	if b0.TXSlots != 2 || b0.RXSlots < 2 {
+		t.Errorf("block0 slots tx=%d rx=%d", b0.TXSlots, b0.RXSlots)
+	}
+	if run.Blocks[1].Index != 1 || run.Blocks[1].TXSlots != 2 {
+		t.Errorf("block1 %+v", run.Blocks[1])
+	}
+	if len(run.Obs) != 4 || len(hb.Spots) != 4 {
+		t.Fatalf("obs %d hb %d: %+v", len(run.Obs), len(hb.Spots), st)
+	}
+	for _, o := range run.Obs {
+		if o.Block < 0 || o.Block >= len(run.Blocks) || run.Blocks[o.Block].Side != o.Side {
+			t.Errorf("obs %+v not in a block of its side", o)
+		}
+		if o.Slot.Unix()%15 != 0 {
+			t.Errorf("slot %v not aligned", o.Slot)
+		}
+	}
+	o := run.Obs[0]
+	if o.Dir != DirTX || o.Counterpart != "W1AW" || o.Side != analysis.SideA || !o.HasLoc || o.DistKm < 5000 || o.Offset != 0 {
+		t.Errorf("obs0 %+v", o)
+	}
+	if o := run.Obs[1]; o.Side != analysis.SideB || o.Offset != 2 {
+		t.Errorf("obs1 %+v", o)
+	}
+	if o := run.Obs[3]; o.HasLoc || o.Dir != DirRX {
+		t.Errorf("obs3 %+v", o)
+	}
+	if st.Dropped[DirTX][DropNoSlot] != 1 || run.Dropped[DirTX][DropNoSlot] != 1 {
+		t.Errorf("dropped %+v", st.Dropped)
+	}
+	if st.Skipped != 1 {
+		t.Errorf("skipped %d", st.Skipped)
+	}
+}

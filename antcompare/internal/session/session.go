@@ -4,6 +4,7 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -98,3 +99,6 @@ func Read(r io.Reader) ([]Event, error) {
 	sort.SliceStable(out, func(i, j int) bool { return out[i].T.Before(out[j].T) })
 	return out, nil
 }
+
+// ReadBytes parses a JSONL session held in memory.
+func ReadBytes(b []byte) ([]Event, error) { return Read(bytes.NewReader(b)) }

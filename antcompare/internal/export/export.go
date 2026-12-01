@@ -26,6 +26,23 @@ type Stats struct {
 
 // Build labels every spot of the run and returns the HB9HIT file plus counts.
 func Build(tl Timeline, spots []HorstSpot, o Options) (HBFile, Stats) {
+	return buildLabelled(tl, spots, o, nil)
+}
+
+// labelled is one spot that got an antenna label.
+type labelled struct {
+	Spot  HorstSpot
+	Dir   string
+	Other string // the other station
+	Label string
+	Port  string
+	Slot  time.Time // FT8 slot start the spot was assigned to
+}
+
+// buildLabelled is the labelling loop shared by Build and BuildRun. accept (may be
+// nil) is called for every labelled spot; if it returns false the spot is counted as
+// dropped (DropNoSlot) instead of kept.
+func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labelled) bool) (HBFile, Stats) {
 	call := strings.ToUpper(o.Call)
 	st := Stats{Fetched: len(spots), Kept: map[string]map[string]int{}, Dropped: map[string]map[string]int{}}
 	f := HBFile{
@@ -53,9 +70,13 @@ func Build(tl Timeline, spots []HorstSpot, o Options) (HBFile, Stats) {
 			st.Skipped++
 			continue
 		}
-		label, reason := tl.LabelSpot(dir, s.T)
+		label, port, slot, reason := tl.labelSpotSlot(dir, s.T)
 		if label == "" {
 			bump(st.Dropped, dir, reason)
+			continue
+		}
+		if accept != nil && !accept(labelled{Spot: s, Dir: dir, Other: other, Label: label, Port: port, Slot: slot}) {
+			bump(st.Dropped, dir, DropNoSlot)
 			continue
 		}
 		bump(st.Kept, dir, label)
