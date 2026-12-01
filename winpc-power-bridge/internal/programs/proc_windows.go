@@ -70,19 +70,30 @@ func (OSProc) Alive(p Process) bool {
 	return err == nil && st == p.Start
 }
 
-// Start runs the program with CREATE_BREAKAWAY_FROM_JOB, so that it is not in
-// the Task Scheduler job of the agent and survives an end of the agent task.
-// Standard handles go to NUL.
+// Start runs the program with CREATE_BREAKAWAY_FROM_JOB if the agent's job
+// allows it, else without (startPreferBreakaway explains why both survive an
+// end of the agent task). Standard handles go to NUL.
 func (OSProc) Start(s Spec) (Process, error) {
+	p, _, err := startPreferBreakaway(func(breakaway bool) (Process, error) {
+		return startProcess(s, breakaway)
+	}, func(err error) bool { return errors.Is(err, windows.ERROR_ACCESS_DENIED) })
+	return p, err
+}
+
+func startProcess(s Spec, breakaway bool) (Process, error) {
 	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	if err != nil {
 		return Process{}, err
 	}
 	defer null.Close()
+	var flags uint32
+	if breakaway {
+		flags = windows.CREATE_BREAKAWAY_FROM_JOB
+	}
 	p, err := os.StartProcess(s.Exe, append([]string{s.Exe}, s.Args...), &os.ProcAttr{
 		Dir:   s.Workdir,
 		Files: []*os.File{null, null, null},
-		Sys:   &syscall.SysProcAttr{CreationFlags: windows.CREATE_BREAKAWAY_FROM_JOB},
+		Sys:   &syscall.SysProcAttr{CreationFlags: flags},
 	})
 	if err != nil {
 		return Process{}, err

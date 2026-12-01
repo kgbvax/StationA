@@ -73,8 +73,8 @@ type Proc interface {
 	Find(image string) ([]Process, error)
 	// Alive reports whether p still runs with the same start time.
 	Alive(p Process) bool
-	// Start runs a program outside the agent's own job, so that the end of
-	// the agent does not end it.
+	// Start runs a program so that the end of the agent does not end it
+	// (outside the agent's job where the job allows that).
 	Start(s Spec) (Process, error)
 	// End ends p and returns when it has exited.
 	End(p Process) error
