@@ -350,9 +350,15 @@ class AutoOpArm {
   final String? source;
   final int? untilMs;
 
-  const AutoOpArm({this.source, this.untilMs});
+  /// The share of the cycles in which a CQ wins over the calls to needed
+  /// stations, in percent. Each tap on Arm CQ while armed adds 25. Null when
+  /// 75auto does not publish it.
+  final int? cqPercent;
 
-  factory AutoOpArm._parse(Map<String, dynamic> m) => AutoOpArm(source: _str(m['source']), untilMs: _int(m['until_ms']));
+  const AutoOpArm({this.source, this.untilMs, this.cqPercent});
+
+  factory AutoOpArm._parse(Map<String, dynamic> m) =>
+      AutoOpArm(source: _str(m['source']), untilMs: _int(m['until_ms']), cqPercent: _int(m['cq_percent']));
 }
 
 /// One decode of `decodes[]`. 75auto leaves out the booleans that are

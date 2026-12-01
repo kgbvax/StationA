@@ -464,10 +464,10 @@ void main() {
 
     testWidgets('an operator arm shows the time left, and a tap arms again', (tester) async {
       final doc = busyAutoOpDoc();
-      doc['arm'] = {'source': 'operator', 'until_ms': busyNowMs + 25 * 60000 + 30000};
+      doc['arm'] = {'source': 'operator', 'until_ms': busyNowMs + 25 * 60000 + 30000, 'cq_percent': 50};
       final (_, mqtt) = await _pump(tester, doc: doc);
       expect(_line(tester, 'auto-arm-cq-label'), 'CQ');
-      expect(_line(tester, 'auto-arm-cq-sub'), matches(RegExp(r'^25:[23]\d$')));
+      expect(_line(tester, 'auto-arm-cq-sub'), matches(RegExp(r'^25:[23]\d · 50%$')));
       await _tap(tester, 'auto-arm-cq');
       expect(_cmd(mqtt.publishes.single)['action'], 'arm_cq');
     });

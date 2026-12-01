@@ -46,7 +46,8 @@ extension AutoControlTip on AutoControl {
       'Presence: tells 75auto that you are at the station. '
           'This starts the presence time again. When it ends, 75auto halts.',
     AutoControl.armCq =>
-      'Arm CQ: the rules can call CQ for 30 minutes from now. Auto mode only. '
+      'Arm CQ: the rules can call CQ for 1 hour from now. Auto mode only. '
+          'Each tap while armed adds 25% to the share of cycles in which a CQ wins over the calls to needed stations. '
           'Stop TX or a change out of auto mode ends it.',
     AutoControl.band =>
       'Ask 75auto for this band. The rules change band when no QSO runs '

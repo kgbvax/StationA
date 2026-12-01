@@ -372,6 +372,7 @@ path  = "flexbridge/"
 kind  = "bridge"
 host  = "scmino"
 unit  = "flexbridge"
+ports = "4535/tcp (Hamlib rigctld emulation)"
 slots = ["muehle/hf/radio"]
 
 [[software]]
