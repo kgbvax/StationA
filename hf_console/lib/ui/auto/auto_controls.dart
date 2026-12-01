@@ -250,7 +250,8 @@ class _OperateLine extends StatelessWidget {
   }
 }
 
-/// Arm CQ. Off: ARM CQ. Armed by the operator: CQ and the time left.
+/// Arm CQ. Off: ARM CQ. Armed by the operator: CQ, the time left and the CQ
+/// share in percent (each tap while armed adds 25, decided by 75auto).
 /// Confirm mode: CQ CONFIRM, off (each CQ needs an approval there).
 class _ArmCq extends StatelessWidget {
   const _ArmCq();
@@ -278,7 +279,8 @@ class _ArmCq extends StatelessWidget {
       } else if (armed) {
         final s = (left + 999) ~/ 1000;
         top = 'CQ';
-        sub = '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+        final pct = arm?.cqPercent;
+        sub = '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}${pct != null ? ' · $pct%' : ''}';
       } else {
         top = 'ARM CQ';
         sub = auto ? null : 'auto only';

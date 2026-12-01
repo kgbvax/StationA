@@ -1052,9 +1052,9 @@ default (`[remote] enabled = false`). Contract: 75auto `docs/interfaces/auto-op-
   the car through the 75AUTO page counts as control operator supervision in observe, confirm and auto mode.
   One tap does one action. The page has no confirmation dialogs. The gate of 75auto keeps all hard limits, and
   no command can loosen them. There is no Resume from the car: the operator clears a latched stop at the station.
-- **Arm CQ from the page (operator decision of 2026-11-27).** `arm_cq` arms CQ calls for 30 minutes, as Arm CQ
+- **Arm CQ from the page (operator decision of 2026-11-27).** `arm_cq` arms CQ calls for 1 hour, as Arm CQ
   at the window of 75auto: only in auto mode (else refused with `not auto mode`), and only with `operate`. A stop
-  or a change out of auto mode ends the arm. A tap while armed arms for 30 minutes from now again. The arm is a
+  or a change out of auto mode ends the arm. A tap while armed arms for 1 hour from now again and adds 25 to the CQ share (`arm.cq_percent`, 100 at most; the console shows it on the button). The arm is a
   permission for the rules, not a transmission: the gate keeps all its hard limits for each CQ.
 - **Band request from the page (operator decision of 2026-11-27).** A tap on a band pill sends `band` with the band
   name. It is a request, not a QSY: 75auto asserts the `operator-band` fact, and the rule `propose-operator-band`
