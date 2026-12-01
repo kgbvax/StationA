@@ -133,8 +133,18 @@ So `Start` tries the flag first and starts again without it on
 `ERROR_ACCESS_DENIED`. The fix is unit-tested (`start_test.go`) and
 deployed on 2026-12-02. On bwpc, `ensure_program wsjtx` with WSJT-X already
 running gave `starting`, then `ready` with `owned=false`, and started
-nothing. Test step 5 (a fresh start by the agent, then `/end` + `/run`) is
-still open.
+nothing. Test step 5 passed on 2026-12-02 with `aethersdr`: the agent
+started AetherSDR (owned, `ready` after 4 s through the rigctld probe), and
+AetherSDR kept running through `schtasks /end` + `/run` of the agent. The
+new agent instance answered `ensure_program aethersdr` with `ready`,
+`owned=true`, and did not restart it.
+
+`schtasks /end` does not end the agent at once: the old process ran for
+5 to 15 s more. A `/run` in that time starts a second instance. Both use
+the same MQTT client ID, so the broker drops them in turn (`MQTT connection
+lost` EOF, `subscribe failed`) until the old one exits. Before `/run`, wait
+until `tasklist` no longer shows the old PID. `deploy.sh` does not have this
+problem because it also runs `taskkill /f`.
 
 ### Sleep and reconnect — design choice
 
@@ -267,8 +277,9 @@ file in the install dir, and the bus:
 5. Configure the programs. With the screen locked, send
    `{"action":"ensure_program","value":"wsjtx"}` (non-retained) → the program
    opens on the desktop, `/state` `program_wsjtx` `starting` then `ready`, an
-   entry in `programs-owned.json`. `schtasks /end` + `/run` of the agent →
-   the program keeps running and is still owned.
+   entry in `programs-owned.json`. `schtasks /end` (wait until the old
+   agent PID is gone) + `/run` of the agent → the program keeps running and
+   is still owned.
 6. During a 75auto session, `powercfg /requests` lists the agent's request
    under SYSTEM; after the session it is gone. `stop_program` during the
    session is refused.
