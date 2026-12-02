@@ -405,9 +405,7 @@ slots = ["power/shack-pc"]
 timeout_s = 180
 
 # 2. Shut Windows down. NOT retained (the agent drops retained commands). The
-#    agent refuses while someone used its keyboard or mouse within
-#    min_user_idle_minutes: then wait-pc-off times out, the stop ends with a
-#    fault and the PC mains stay on.
+#    agent shuts down at once, also while someone uses the PC (no idle guard).
 [[shutdown]]
 name = "pc-shutdown"
 kind = "cmd"

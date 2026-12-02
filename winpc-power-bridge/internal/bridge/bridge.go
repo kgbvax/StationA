@@ -1,7 +1,7 @@
 // Package bridge owns the canonical muehle/power/shack-pc slot: the /meta
-// birth certificate, the retained /state snapshot, the /cmd "sleep" and
-// "shutdown" actions with their user-idle guard, and the program actions
-// ensure_program and stop_program.
+// birth certificate, the retained /state snapshot, the /cmd "sleep" action
+// with its user-idle guard, the unguarded "shutdown" action, and the program
+// actions ensure_program and stop_program.
 //
 // The package has no MQTT client and no Windows dependency. The idle-time
 // source and the suspend sequence are injected, so the guard and the command
@@ -53,9 +53,6 @@ type Programs interface {
 // ErrUserActive is the guard refusal: input in the user session is newer than
 // the configured minimum idle time.
 var ErrUserActive = errors.New("user active, sleep refused")
-
-// ErrUserActiveShutdown is the guard refusal of a shutdown.
-var ErrUserActiveShutdown = errors.New("user active, shutdown refused")
 
 // ErrNotConnected is returned by a Publisher while the MQTT client is down. The
 // bridge logs it at Debug: the LWT already shows /status offline.
@@ -255,27 +252,13 @@ func (b *Bridge) handleSleep() {
 	b.PublishState()
 }
 
-// handleShutdown shuts the PC down under the same user-idle guard as sleep.
-// After a successful start the process normally ends while shut waits; when
-// it returns nil anyway (the stub on other platforms never does), /state
+// handleShutdown shuts the PC down at once. It has no user-idle guard: a
+// shutdown command means shut down (operator decision, 2026-12-02). After a
+// successful start the process normally ends while shut waits; when it
+// returns nil anyway (the stub on other platforms never does), /state
 // follows as usual.
 func (b *Bridge) handleShutdown() {
-	idle, err := b.idle()
-	if err != nil {
-		b.cmdErr = "user idle time unavailable, shutdown refused"
-		b.log.Warn("shutdown refused: user idle time unavailable", "err", err)
-		b.PublishState()
-		return
-	}
-	if Decide(idle, b.cfg.MinUserIdle) != nil {
-		b.cmdErr = ErrUserActiveShutdown.Error()
-		b.log.Warn("shutdown refused: user active",
-			"user_idle", idle.Round(time.Second), "min_user_idle", b.cfg.MinUserIdle)
-		b.PublishState()
-		return
-	}
-
-	b.log.Info("shutdown: starting the Windows shutdown and going offline", "user_idle", idle.Round(time.Second))
+	b.log.Info("shutdown: starting the Windows shutdown and going offline")
 	if err := b.shut(); err != nil {
 		b.cmdErr = "shutdown failed: " + err.Error()
 		b.log.Error("shutdown failed", "err", err)

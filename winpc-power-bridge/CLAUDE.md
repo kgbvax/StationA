@@ -36,11 +36,12 @@ Modern Standby, see below).
 - **Sleep guard:** a `sleep` is refused (`/state.error = "user active, sleep
   refused"`, `Warn` log) when the last keyboard/mouse input in the user session
   is newer than `[sleep] min_user_idle_minutes` (default 30).
-- **Shutdown** (2026-12-02): `shutdown` has the same guard (`user active,
-  shutdown refused`). `ExitWindowsEx(EWX_POWEROFF|EWX_FORCEIFHUNG)` only
+- **Shutdown** (2026-12-02): `shutdown` has **no** idle guard (operator
+  decision: a shutdown command means shut down, also while someone uses the
+  PC). `ExitWindowsEx(EWX_POWEROFF|EWX_FORCEIFHUNG)` only
   starts the shutdown. The agent calls it first and goes offline (explicit
   `/status` `offline`, disconnect) only when Windows accepted it, so a
-  refused shutdown never shows offline. Then it waits for Windows to end it.
+  failed shutdown never shows offline. Then it waits for Windows to end it.
   Still alive after 90 s (`shutdownGrace`) means a program or the user
   cancelled the shutdown: it reconnects and publishes `shutdown failed:
   …`. powerseq's stop waits for `/status` `offline` held 150 s before it cuts
@@ -292,8 +293,7 @@ file in the install dir, and the bus:
    entry in `programs-owned.json`. `schtasks /end` (wait until the old
    agent PID is gone) + `/run` of the agent → the program keeps running and
    is still owned.
-6. `shutdown` with the mouse moved → `user active, shutdown refused`, PC
-   stays on. After `min_user_idle_minutes` → `/status` `offline`, the PC
+6. `shutdown`, also with the mouse just moved → `/status` `offline`, the PC
    powers off. Then a powerseq stop from `running` and from `standby`: the
    PC wakes, shuts down, and `power/shack-pc-mains` goes off about 150 s
    after `offline`. Check that the next start boots bwpc from a cut mains

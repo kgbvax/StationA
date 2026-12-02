@@ -111,8 +111,6 @@ Programs also publish `/state` on every `ensure_program` (once with
 | `user active, sleep refused` | `sleep` received, `user_idle_s` < `min_user_idle_minutes` | on the next `/state` publish (refresh or next command) |
 | `user idle time unavailable, sleep refused` | `GetLastInputInfo` failed on `sleep` | on the next `/state` publish |
 | `sleep failed: <reason>` | the PC cannot suspend (no S3 / Modern Standby) or `SetSuspendState` failed | on the next `/state` publish |
-| `user active, shutdown refused` | `shutdown` received, `user_idle_s` < `min_user_idle_minutes` | on the next `/state` publish |
-| `user idle time unavailable, shutdown refused` | `GetLastInputInfo` failed on `shutdown` | on the next `/state` publish |
 | `shutdown failed: <reason>` | `ExitWindowsEx` failed, or Windows still ran 90 s after the shutdown started (a program or the user cancelled it) | on the next `/state` publish |
 | `user idle time unavailable: <reason>` | `GetLastInputInfo` fails during a refresh | when it works again |
 | `ensure_program refused: unknown program: <name>` | `ensure_program` with a name that is not configured; nothing starts | on the next `/state` publish |
@@ -173,7 +171,8 @@ and publishes `sleep failed: …` (a short `/status` offline flap).
 
 `{"action":"shutdown"}`, non-retained, `value` ignored (2026-12-02).
 
-1. **Guard:** the same as for `sleep` (`user active, shutdown refused`).
+1. **No guard:** the agent does not read the user idle time. A shutdown
+   command shuts down, also while someone uses the PC.
 2. Enable `SeShutdownPrivilege`, call
    `ExitWindowsEx(EWX_POWEROFF | EWX_FORCEIFHUNG, SHTDN_REASON_FLAG_PLANNED)`.
    The call only starts the shutdown. If it fails → `shutdown failed: …`,

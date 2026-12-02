@@ -96,7 +96,8 @@ the network too) — no step touches it.
 off only after the PC is off: cutting mains is a hard power-off of Windows. The
 agent goes offline only after Windows accepted the shutdown and reconnects
 after 90 s when a program cancels it, so the 150 s hold cannot pass then. A
-refused shutdown (user active on bwpc) faults the stop with the PC mains on.
+failed shutdown faults the stop with the PC mains on. The agent has no idle
+guard for `shutdown` (it shuts down also while someone uses bwpc).
 Standby and the idle shutdown never switch `power/shack-pc-mains` off.
 
 **Idle standby** (optional `[[standby]]`/`[[wake]]` + `[idle]`): from `running`,

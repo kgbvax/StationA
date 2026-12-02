@@ -3,7 +3,7 @@
 // the PC is awake plus the user-idle time, and on /cmd {"action":"sleep"} it
 // puts the PC to sleep (S3) if nobody has used keyboard or mouse for
 // min_user_idle_minutes. On /cmd {"action":"shutdown"} it shuts the PC down
-// under the same guard. powerseq wakes it again with Wake-on-LAN. On
+// at once (no guard). powerseq wakes it again with Wake-on-LAN. On
 // /cmd ensure_program and stop_program it starts, checks and ends the station
 // programs of the [[program]] list, and it holds a power request while a
 // powerseq start chain runs or a 75auto session is active.
@@ -299,9 +299,9 @@ func (s *session) sleep(ctx context.Context) error {
 }
 
 // shutdown is the bridge's ShutdownFunc. It runs on the jobs worker after the
-// guard passed. ExitWindowsEx only starts the shutdown, so the agent asks
+// command. ExitWindowsEx only starts the shutdown, so the agent asks
 // for it first and goes offline on the bus only when Windows accepted it: a
-// refused shutdown never shows /status offline (powerseq cuts the PC mains
+// failed shutdown never shows /status offline (powerseq cuts the PC mains
 // after the offline status). Then it waits for Windows to end the process.
 // If it is still alive after shutdownGrace, the shutdown was cancelled: it
 // reconnects and returns an error.

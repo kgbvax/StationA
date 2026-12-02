@@ -400,15 +400,15 @@ func TestTickRefreshesPrograms(t *testing.T) {
 
 var shutdownCmd = []byte(`{"action":"shutdown"}`)
 
-func TestShutdownRefusedWhenUserActive(t *testing.T) {
+func TestShutdownIgnoresUserActivity(t *testing.T) {
 	h := newHarness()
-	h.idle = 5 * time.Minute
+	h.idle = 5 * time.Second
 	h.b.HandleCommand(false, shutdownCmd)
-	if h.shuts != 0 || h.suspends != 0 {
-		t.Fatalf("shutdown %d / suspend %d calls, want 0/0", h.shuts, h.suspends)
+	if h.shuts != 1 || h.suspends != 0 {
+		t.Fatalf("shutdown %d / suspend %d calls, want 1/0", h.shuts, h.suspends)
 	}
-	if st := h.pub.lastState(t); st.Error != "user active, shutdown refused" {
-		t.Errorf("state.error = %q", st.Error)
+	if st := h.pub.lastState(t); st.Error != "" {
+		t.Errorf("state.error = %q, want empty", st.Error)
 	}
 }
 
@@ -434,15 +434,12 @@ func TestShutdownFailureSetsError(t *testing.T) {
 	}
 }
 
-func TestShutdownIdleSourceErrorRefuses(t *testing.T) {
+func TestShutdownWithoutIdleSource(t *testing.T) {
 	h := newHarness()
 	h.idleErr = errors.New("boom")
 	h.b.HandleCommand(false, shutdownCmd)
-	if h.shuts != 0 {
-		t.Fatal("shutdown called without a known idle time")
-	}
-	if st := h.pub.lastState(t); st.Error != "user idle time unavailable, shutdown refused" {
-		t.Errorf("state.error = %q", st.Error)
+	if h.shuts != 1 {
+		t.Fatalf("shutdown called %d times, want 1 (no idle check)", h.shuts)
 	}
 }
 

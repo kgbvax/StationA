@@ -340,9 +340,9 @@ Cutting mains of a running Windows is a hard power-off, so the mains go off
 only after the agent confirmed the shutdown. The agent goes offline only after
 Windows accepted the shutdown, and it reconnects after 90 s when a program
 cancels it. The 150 s hold is longer, so a cancelled shutdown faults the stop.
-The agent refuses the shutdown while someone used bwpc within its
-`min_user_idle_minutes`: `wait-pc-off` then times out, the stop ends with a
-fault, and the PC mains stay on.
+The agent has no idle guard for `shutdown`: it shuts bwpc down also while
+someone uses it. If `ExitWindowsEx` fails, `wait-pc-off` times out, the stop
+ends with a fault, and the PC mains stay on.
 
 ### 6.1 Idle standby (`[[standby]]` / `[[wake]]`, optional)
 

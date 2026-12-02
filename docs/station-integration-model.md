@@ -745,8 +745,8 @@ set_enabled true (arms when safe). Shutdown is the reverse, with short staggers 
 inrush. Then it shuts bwpc down: Wake-on-LAN, wait `power/shack-pc` online, `shutdown`
 (not retained), wait `power/shack-pc` `/status` `offline` held for 150 s (the agent
 reconnects after 90 s when a program cancels the shutdown, so that cannot pass), and
-`power/shack-pc-mains` off. A refused shutdown (operator at the PC) faults the stop and
-leaves the PC mains on. The sequencer is **one writer** of these slots but does not lock them: any
+`power/shack-pc-mains` off. The agent has no idle guard for `shutdown`. A failed or
+cancelled shutdown faults the stop and leaves the PC mains on. The sequencer is **one writer** of these slots but does not lock them: any
 channel stays directly toggleable for troubleshooting while the sequencer is idle.
 
 **Idle standby.** From `running`, when `hf/antenna-select` reports `activity=inactive`
