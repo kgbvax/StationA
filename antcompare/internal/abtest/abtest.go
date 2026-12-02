@@ -240,7 +240,7 @@ func Test(ctx context.Context, d Deps, cfg Config) (*Outcome, error) {
 	rc := run.Config{
 		Prefix: cfg.Prefix, Band: cfg.Band, A: cfg.A, B: cfg.B, Block: cfg.Block, Duration: cfg.Duration,
 		Clock: d.Clock, CallA: strings.ToUpper(cfg.CallA), CallB: strings.ToUpper(cfg.CallB),
-		Control: cfg.Control, CheckOnly: cfg.PreflightOnly,
+		Control: cfg.Control, Primary: strings.ToUpper(cfg.Primary), CheckOnly: cfg.PreflightOnly,
 		Prepare: o.prepare, Boundary: o.boundary, Guard: o.guard, OnEnd: o.cleanup,
 	}
 	err := run.Run(ctx, d.Bus, rc, d.Writer, d.Log)

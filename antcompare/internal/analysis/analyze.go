@@ -173,9 +173,13 @@ func (a analyzer) analyzeDir(dir string, rds []runData) DirResult {
 		Stations: []StationPoint{},
 	}
 	var callB bool
+	control := len(rds) > 0
 	for _, rd := range rds {
 		if rd.run.CallB != "" {
 			callB = true
+		}
+		if rd.run.Control != "calls" {
+			control = false
 		}
 		for _, ob := range rd.obs {
 			if ob.Dir == dir {
@@ -200,8 +204,9 @@ func (a analyzer) analyzeDir(dir string, rds []runData) DirResult {
 		a.verdict(&ga, o.MinStations, 0)
 		dr.Alpha, dr.Gamma = &al, &ga
 	} else if dir == DirTX && callB {
-		dr.CallMixed = len(pairs) > 0
+		dr.CallMixed = len(pairs) > 0 && !control
 	}
+	dr.Control = control
 	// order-balanced, gap-1 pairs
 	var g1 []Pair
 	for _, p := range pairs {

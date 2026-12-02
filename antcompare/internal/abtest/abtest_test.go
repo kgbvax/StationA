@@ -24,6 +24,9 @@ func TestHappyPath(t *testing.T) {
 	if !out.Started || out.Primary != "DL9ET" || out.Blocks < 10 {
 		t.Fatalf("outcome %+v", out)
 	}
+	if st := kinds(h.events(), session.KindStart); len(st) != 1 || st[0].Primary != "DL9ET" {
+		t.Errorf("start event %+v: the configured call must be recorded", st)
+	}
 	h.assertSafe(true, "DL9ET")
 	acts := actions(h.sent())
 	if acts[0] != "start_session" {

@@ -15,7 +15,7 @@ type Options struct {
 	// CallB is the second callsign of a two-call test ("" = one call). With call
 	// events in the session, the sender call of a TX spot alone gives the antenna
 	// (call A = antenna A, call B = antenna B). RX spots carry the configured call
-	// (WSJT-X reports to PSKReporter under it), the base call of Call.
+	// (WSJT-X reports to PSKReporter under it): Timeline.RXCall.
 	CallB string
 	Loc   string // own 6-character locator
 	Mode  string // mode label for the page, e.g. "FT8"
@@ -63,10 +63,11 @@ func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labell
 	}
 	own := func(c string) bool { return strings.EqualFold(c, call) || (callB != "" && strings.EqualFold(c, callB)) }
 	twoCalls := callB != "" && tl.HasCalls()
-	// In a two-call test WSJT-X still reports what it hears under the configured call.
+	// When antcompare set the call (any test with call events, one call or two),
+	// WSJT-X still reports what it hears under its configured call.
 	rxCall := call
-	if twoCalls {
-		rxCall = BaseCall(call)
+	if tl.HasCalls() {
+		rxCall = tl.RXCall(call)
 	}
 	ownRX := func(c string) bool { return own(c) || strings.EqualFold(c, rxCall) }
 	st := Stats{Fetched: len(spots), Kept: map[string]map[string]int{}, Dropped: map[string]map[string]int{}}

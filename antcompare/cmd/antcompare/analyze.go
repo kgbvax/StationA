@@ -217,7 +217,11 @@ func loadSpots(st *store.Store, p pipeline, id string, calls []string, tl export
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	spots, err := p.fetch(ctx, calls, tl.ExpectsB(), t0, t1)
+	cb := ""
+	if len(calls) > 1 {
+		cb = calls[1]
+	}
+	spots, err := p.fetch(ctx, export.QueryCalls(tl, calls[0], cb), tl.ExpectsB(), t0, t1)
 	if err != nil && spots == nil {
 		return nil, err
 	}

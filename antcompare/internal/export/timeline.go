@@ -25,6 +25,7 @@ type Timeline struct {
 	// WSJT-X reported as active (time ordered).
 	CallA, CallB string
 	Control      string // "calls": the antenna stays on A, only the calls alternate
+	Primary      string // the configured call of WSJT-X ("" in older sessions)
 	calls        []callAt
 	// Counts of what happened in the run, for the data-quality notes.
 	Quality Quality
@@ -82,7 +83,7 @@ func NewTimeline(evs []session.Event) Timeline {
 				tl.B = *e.B
 			}
 			tl.CallA, tl.CallB = strings.ToUpper(e.CallA), strings.ToUpper(e.CallB)
-			tl.Control = e.Control
+			tl.Control, tl.Primary = e.Control, strings.ToUpper(e.Primary)
 		case session.KindCall:
 			if e.Call == nil {
 				break
@@ -219,6 +220,16 @@ func floorSlot(t int64) int64 {
 		r += SlotSeconds
 	}
 	return t - r
+}
+
+// RXCall is the call that WSJT-X's own reception reports carry: the configured call
+// from the start event, else (older sessions) the base call of call (DL9ET for
+// DL9ET/A).
+func (tl Timeline) RXCall(call string) string {
+	if tl.Primary != "" {
+		return tl.Primary
+	}
+	return BaseCall(call)
 }
 
 // HasCalls reports whether the session recorded which call was active (a two-call

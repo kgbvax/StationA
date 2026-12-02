@@ -237,17 +237,14 @@ func cmdTest(args []string, log *slog.Logger) error {
 			"session", *out)
 		return runErr
 	}
-	calls := []string{cfg.CallA}
-	if cfg.CallB != "" {
-		calls = append(calls, cfg.CallB)
-	}
+	calls := export.QueryCalls(tl, cfg.CallA, cfg.CallB)
 	if *uploadWait > 0 && anaCtx.Err() == nil {
 		t0, t1 := tl.Start.Add(-time.Minute), tl.End.Add(10*time.Minute)
 		if t1.After(time.Now()) {
 			t1 = time.Now()
 		}
 		log.Info("waiting for the PSKReporter uploads", "max", *uploadWait)
-		if _, err := abtest.WaitUploads(anaCtx, clock.Real{}, hf, calls, len(calls) > 1, t0, t1, *uploadWait, log); err != nil {
+		if _, err := abtest.WaitUploads(anaCtx, clock.Real{}, hf, calls, cfg.CallB != "", t0, t1, *uploadWait, log); err != nil {
 			log.Warn("upload wait ended", "err", err)
 		}
 	}

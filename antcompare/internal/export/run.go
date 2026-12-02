@@ -25,7 +25,7 @@ func BuildRun(id string, evs []session.Event, spots []HorstSpot, o Options) (ana
 		ID: id, Band: tl.Band, Loc: strings.ToUpper(o.Loc),
 		A:     analysis.Antenna{Port: tl.A.Port, Label: tl.A.Label},
 		B:     analysis.Antenna{Port: tl.B.Port, Label: tl.B.Label},
-		CallA: call, CallB: strings.ToUpper(o.CallB),
+		CallA: call, CallB: strings.ToUpper(o.CallB), Control: tl.Control,
 		Start: tl.Start, End: tl.End,
 		Blocks: blocksOf(tl),
 		Notes:  tl.Quality.notes(),

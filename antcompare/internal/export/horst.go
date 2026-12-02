@@ -157,11 +157,12 @@ func (h Horst) History(ctx context.Context, call string, t0, t1 time.Time) ([]Ho
 	return spots, errors.Join(errA, errB)
 }
 
-// Calls gets the spots of the calls of a test. horstreporter's matchCall answers
-// a query for qth=<base call> with the spots of <base call>/<suffix> too, so the
-// first query is for the base call of call A (DL9ET for DL9ET/A). A call of the
-// test that is still missing as a sender is queried on its own (call B only if
-// the run transmitted on it, expectB), and the answers are merged.
+// Calls gets the spots of the calls of a test: calls[0] is call A, calls[1] call B
+// ("" = none), calls[2] (optional) the RX call, the configured call of WSJT-X. The
+// first query is for the base call of call A (DL9ET for DL9ET/A): its receptions. The
+// horstreporter archive matches calls exactly, so call A, call B (only if the run
+// transmitted on it, expectB) and an RX call that is not the base call are queried
+// on their own when they are missing, and the answers are merged.
 func (h Horst) Calls(ctx context.Context, calls []string, expectB bool, t0, t1 time.Time) ([]HorstSpot, error) {
 	if len(calls) == 0 || calls[0] == "" {
 		return nil, errors.New("no call to query")
@@ -172,7 +173,13 @@ func (h Horst) Calls(ctx context.Context, calls []string, expectB bool, t0, t1 t
 	}
 	for i, c := range calls {
 		c = strings.ToUpper(c)
-		if c == "" || (i > 0 && !expectB) || c == BaseCall(calls[0]) {
+		if c == "" || (i == 1 && !expectB) || c == BaseCall(calls[0]) {
+			continue
+		}
+		if i >= 2 { // the RX call (configured call of WSJT-X): its spots are receptions
+			more, err2 := h.History(ctx, c, t0, t1)
+			spots = dedupe(append(spots, more...))
+			err = errors.Join(err, err2)
 			continue
 		}
 		has := false
@@ -189,6 +196,22 @@ func (h Horst) Calls(ctx context.Context, calls []string, expectB bool, t0, t1 t
 		}
 	}
 	return spots, err
+}
+
+// QueryCalls is the calls argument of Calls for a session: call A, call B ("" for
+// none) and, when WSJT-X's configured call is not the base call of call A, that RX
+// call.
+func QueryCalls(tl Timeline, callA, callB string) []string {
+	out := []string{strings.ToUpper(callA), strings.ToUpper(callB)}
+	if tl.HasCalls() {
+		if rx := tl.RXCall(callA); rx != BaseCall(callA) {
+			out = append(out, rx)
+		}
+	}
+	if len(out) == 3 || out[1] != "" {
+		return out
+	}
+	return out[:1]
 }
 
 // BaseCall is the call without a suffix after a slash (DL9ET for DL9ET/A). A

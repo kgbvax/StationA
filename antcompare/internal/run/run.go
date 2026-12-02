@@ -36,6 +36,7 @@ type Config struct {
 	// The two-call test (antcompare test) records its calls in the start event.
 	CallA, CallB string
 	Control      string
+	Primary      string // the configured call of WSJT-X (recorded in the start event)
 
 	// CheckOnly stops after the checks of the bus (nothing is recorded or sent).
 	CheckOnly bool
@@ -320,7 +321,7 @@ func Run(ctx context.Context, bus Bus, cfg Config, w *session.Writer, log *slog.
 	st.startRecording()
 	st.Record(session.Event{Kind: session.KindStart, Band: cfg.Band, A: &cfg.A, B: &cfg.B,
 		Restore: st.restore, Block: cfg.Block, CallA: cfg.CallA, CallB: cfg.CallB,
-		Control: cfg.Control})
+		Control: cfg.Control, Primary: cfg.Primary})
 	log.Info("run started", "band", cfg.Band, "a", cfg.A.Port, "b", cfg.B.Port,
 		"block_slots", cfg.Block, "duration", cfg.Duration, "restore", st.restore, "port_now", s.Port)
 	if cfg.Boundary != nil {

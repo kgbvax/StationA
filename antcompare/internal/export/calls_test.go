@@ -1,6 +1,7 @@
 package export
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -182,5 +183,67 @@ func TestTimelineExpectsB(t *testing.T) {
 	}
 	if NewTimeline(fixtureEvents()).ExpectsB() {
 		t.Error("one-call session expects B")
+	}
+}
+
+// renameCalls gives twoCallEvents other calls, a configured call and an optional
+// one-call layout (call B events become call A).
+func renameCalls(evs []session.Event, a, b, primary string) []session.Event {
+	ren := map[string]string{"DL9ET": a, "DL9ET/P": b}
+	if b == "" {
+		ren["DL9ET/P"] = a
+	}
+	out := append([]session.Event(nil), evs...)
+	for i := range out {
+		e := &out[i]
+		if e.Kind == session.KindStart {
+			e.CallA, e.CallB, e.Primary = a, b, primary
+		}
+		if e.Call != nil {
+			c := *e.Call
+			c.Call = ren[c.Call]
+			e.Call = &c
+		}
+	}
+	return out
+}
+
+// A one-call test also switches WSJT-X to call A, and its RX reports still carry the
+// configured call.
+func TestOneCallTestKeepsRXOfConfiguredCall(t *testing.T) {
+	evs := renameCalls(twoCallEvents(""), "DL9ET/A", "", "DL9ET")
+	spots := []HorstSpot{spot(75, "ON4XX", "DL9ET", -12), spot(15, "OK1XX", "DL9ET", -7)}
+	_, _, st := BuildRun("r", evs, spots, Options{Call: "DL9ET/A", Loc: "JO32WE"})
+	if st.Kept[DirRX]["Vertical"] != 1 || st.Kept[DirRX]["Fan dipole"] != 1 {
+		t.Errorf("rx kept %+v skipped %d dropped %+v", st.Kept[DirRX], st.Skipped, st.Dropped)
+	}
+}
+
+// The RX call is the configured call recorded in the start event, also when it is
+// not the base call of call A.
+func TestRXCallFromStartEvent(t *testing.T) {
+	evs := renameCalls(twoCallEvents(""), "DL9ET/A", "DL9ET/B", "DL9ET/P")
+	spots := []HorstSpot{spot(75, "ON4XX", "DL9ET/P", -12), spot(15, "OK1XX", "DL9ET", -7)}
+	_, _, st := BuildRun("r", evs, spots, Options{Call: "DL9ET/A", CallB: "DL9ET/B", Loc: "JO32WE"})
+	if st.Kept[DirRX]["Fan dipole"] != 1 || st.Kept[DirRX]["Vertical"] != 0 || st.Skipped != 1 {
+		t.Errorf("rx kept %+v skipped %d", st.Kept[DirRX], st.Skipped)
+	}
+}
+
+func TestQueryCalls(t *testing.T) {
+	cases := []struct {
+		evs        []session.Event
+		a, b, want string
+	}{
+		{renameCalls(twoCallEvents(""), "DL9ET/A", "DL9ET/B", "DL9ET"), "DL9ET/A", "DL9ET/B", "DL9ET/A,DL9ET/B"},
+		{renameCalls(twoCallEvents(""), "DL9ET/A", "DL9ET/B", "DL9ET/P"), "DL9ET/A", "DL9ET/B", "DL9ET/A,DL9ET/B,DL9ET/P"},
+		{renameCalls(twoCallEvents(""), "DL9ET/A", "", "DL9ET/P"), "DL9ET/A", "", "DL9ET/A,,DL9ET/P"},
+		{renameCalls(twoCallEvents(""), "DL9ET/A", "", ""), "DL9ET/A", "", "DL9ET/A"},
+		{fixtureEvents(), "DL9ET", "", "DL9ET"},
+	}
+	for i, c := range cases {
+		if got := strings.Join(QueryCalls(NewTimeline(c.evs), c.a, c.b), ","); got != c.want {
+			t.Errorf("case %d: %s, want %s", i, got, c.want)
+		}
 	}
 }

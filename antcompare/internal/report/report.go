@@ -255,6 +255,9 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 	if dr.Strong != nil {
 		bx.Sub = append(bx.Sub, fmt.Sprintf("Strong signals only (both SNR >= %d dB): %s dB %s, %d stations", opt.StrongSNR, fsigned(dr.Strong.Theta, 1), ciText(*dr.Strong), dr.Strong.Stations))
 	}
+	if dr.Control {
+		bx.Warn = append(bx.Warn, "Control run: both calls ran on antenna A, so B minus A is the effect of the callsign itself, not of an antenna.")
+	}
 	if dr.CallMixed {
 		bx.Warn = append(bx.Warn, "Call A always ran on antenna A and call B on antenna B, so the overall figure includes any effect of the callsign itself. A control run (-control calls) measures that effect.")
 	}

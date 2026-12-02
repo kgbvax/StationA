@@ -107,6 +107,9 @@ type Event struct {
 	CallA   string `json:"call_a,omitempty"`
 	CallB   string `json:"call_b,omitempty"`
 	Control string `json:"control,omitempty"` // "calls": the antenna stays on A, only the calls alternate
+	// Primary is the configured call of WSJT-X: it reports what it hears to
+	// PSKReporter under this call, whatever call it transmits.
+	Primary string `json:"primary,omitempty"`
 
 	// Payloads of the two-call test kinds; nil (and absent) in old files.
 	AutoOp *AutoOpEvent `json:"autoop,omitempty"`
