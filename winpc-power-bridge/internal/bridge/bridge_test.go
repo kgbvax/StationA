@@ -53,6 +53,8 @@ type harness struct {
 	idleErr  error
 	suspends int
 	suspErr  error
+	shuts    int
+	shutErr  error
 	progs    *fakePrograms
 }
 
@@ -66,6 +68,7 @@ func newHarness() *harness {
 	}, h.pub,
 		func() (time.Duration, error) { return h.idle, h.idleErr },
 		func() error { h.suspends++; return h.suspErr },
+		func() error { h.shuts++; return h.shutErr },
 		h.progs,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return h
@@ -129,11 +132,11 @@ func TestRetainedCmdIgnored(t *testing.T) {
 func TestUnknownActionIgnored(t *testing.T) {
 	h := newHarness()
 	h.idle = 10 * time.Hour
-	for _, p := range []string{`{"action":"shutdown"}`, `{"action":""}`, `not json`, ``} {
+	for _, p := range []string{`{"action":"reboot"}`, `{"action":""}`, `not json`, ``} {
 		h.b.HandleCommand(false, []byte(p))
 	}
-	if h.suspends != 0 {
-		t.Fatalf("suspend called for a non-sleep cmd")
+	if h.suspends != 0 || h.shuts != 0 {
+		t.Fatalf("suspend or shutdown called for an unknown cmd")
 	}
 	if len(h.pub.msgs) != 0 {
 		t.Errorf("non-sleep cmd published %d messages", len(h.pub.msgs))
@@ -251,7 +254,7 @@ func TestMeta(t *testing.T) {
 	if meta.Role != "pc-power" || meta.Host != "bwpc" {
 		t.Errorf("role/host = %q/%q", meta.Role, meta.Host)
 	}
-	if strings.Join(meta.Capabilities.Actions, ",") != "sleep,ensure_program,stop_program" {
+	if strings.Join(meta.Capabilities.Actions, ",") != "sleep,shutdown,ensure_program,stop_program" {
 		t.Errorf("capabilities.actions = %v", meta.Capabilities.Actions)
 	}
 	if len(meta.Expose.Actions) != 1 || meta.Expose.Actions[0].Command["action"] != "sleep" {
@@ -392,5 +395,62 @@ func TestTickRefreshesPrograms(t *testing.T) {
 	h.b.Tick()
 	if h.progs.refreshs != 1 || len(h.pub.rawStates(t)) != 1 {
 		t.Errorf("refreshs = %d", h.progs.refreshs)
+	}
+}
+
+var shutdownCmd = []byte(`{"action":"shutdown"}`)
+
+func TestShutdownRefusedWhenUserActive(t *testing.T) {
+	h := newHarness()
+	h.idle = 5 * time.Minute
+	h.b.HandleCommand(false, shutdownCmd)
+	if h.shuts != 0 || h.suspends != 0 {
+		t.Fatalf("shutdown %d / suspend %d calls, want 0/0", h.shuts, h.suspends)
+	}
+	if st := h.pub.lastState(t); st.Error != "user active, shutdown refused" {
+		t.Errorf("state.error = %q", st.Error)
+	}
+}
+
+func TestShutdownWhenIdle(t *testing.T) {
+	h := newHarness()
+	h.idle = 31 * time.Minute
+	h.b.HandleCommand(false, shutdownCmd)
+	if h.shuts != 1 || h.suspends != 0 {
+		t.Fatalf("shutdown %d / suspend %d calls, want 1/0", h.shuts, h.suspends)
+	}
+	if st := h.pub.lastState(t); st.Error != "" {
+		t.Errorf("state.error = %q, want empty", st.Error)
+	}
+}
+
+func TestShutdownFailureSetsError(t *testing.T) {
+	h := newHarness()
+	h.idle = time.Hour
+	h.shutErr = errors.New("cancelled")
+	h.b.HandleCommand(false, shutdownCmd)
+	if st := h.pub.lastState(t); st.Error != "shutdown failed: cancelled" {
+		t.Errorf("state.error = %q", st.Error)
+	}
+}
+
+func TestShutdownIdleSourceErrorRefuses(t *testing.T) {
+	h := newHarness()
+	h.idleErr = errors.New("boom")
+	h.b.HandleCommand(false, shutdownCmd)
+	if h.shuts != 0 {
+		t.Fatal("shutdown called without a known idle time")
+	}
+	if st := h.pub.lastState(t); st.Error != "user idle time unavailable, shutdown refused" {
+		t.Errorf("state.error = %q", st.Error)
+	}
+}
+
+func TestRetainedShutdownIgnored(t *testing.T) {
+	h := newHarness()
+	h.idle = 10 * time.Hour
+	h.b.HandleCommand(true, shutdownCmd)
+	if h.shuts != 0 || len(h.pub.msgs) != 0 {
+		t.Fatalf("retained shutdown: %d calls, %d publishes", h.shuts, len(h.pub.msgs))
 	}
 }

@@ -11,7 +11,7 @@ takes every fronted slot offline with no stale-online gap.
 
 The Shelies today are the **13.8 V PSU** (`power/psu-13v8`, the TRX PSU), the **antenna power**
 (`power/antennas`) and the **shack PC mains** (`power/shack-pc-mains`, bwpc —
-powerseq switches it on at cold start and never off). The PSU is a site-level DC rail feeding both HF and UHF
+powerseq switches it on at cold start and off at the end of the manual stop, after bwpc shut down). The PSU is a site-level DC rail feeding both HF and UHF
 (radio, tuner, ant-switch, the M5 Stamps); the antenna-power plug feeds the HF
 and UHF rotators and the Ultrabeam RCU-06 (powerseq switches it off in idle
 standby). That is why the power layer sits at site level rather than under

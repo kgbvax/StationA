@@ -327,7 +327,8 @@ action = "set_enabled"
 value = "true"
 
 # --- shutdown (reverse, short staggers for inrush) ----------------------------
-# power/shack-pc-mains is deliberately absent: the PC stays powered.
+# The station steps first, then the shack PC: shut Windows down, confirm that
+# it is off, and only then cut the PC mains (pc-wake .. pc-mains-off at the end).
 [[shutdown]]
 name = "pa-arm-disable"
 kind = "cmd"
@@ -385,6 +386,57 @@ slot = "power/psu-13v8"
 action = "set_power"
 value = "off"
 
+# Shack PC (bwpc) off, then its mains. Cutting the mains of a running or
+# sleeping Windows is a hard power-off, so the mains go off only after the
+# agent confirmed the shutdown.
+# 1. Wake bwpc from sleep (Modern Standby needs the poke), so that the agent
+#    can take the shutdown. Nothing happens to an awake PC.
+[[shutdown]]
+name = "pc-wake"
+kind = "wol"
+mac = "00:00:00:00:00:00"    # REPLACE with the bwpc NIC MAC (same as pc-boot)
+broadcast = "192.168.1.255:9"
+poke = "192.168.1.197:3389"
+
+[[shutdown]]
+name = "wait-pc-online"
+kind = "wait_status"
+slots = ["power/shack-pc"]
+timeout_s = 180
+
+# 2. Shut Windows down. NOT retained (the agent drops retained commands). The
+#    agent refuses while someone used its keyboard or mouse within
+#    min_user_idle_minutes: then wait-pc-off times out, the stop ends with a
+#    fault and the PC mains stay on.
+[[shutdown]]
+name = "pc-shutdown"
+kind = "cmd"
+slot = "power/shack-pc"
+action = "shutdown"
+value = "now"
+retain = false
+
+# 3. The agent goes offline only after Windows accepted the shutdown. When a
+#    program cancels the shutdown, the agent comes back online after 90 s.
+#    The hold (150 s offline without a break) is longer, so a cancelled
+#    shutdown never passes. It also gives Windows the time to power off.
+[[shutdown]]
+name = "wait-pc-off"
+kind = "wait_status"
+slots = ["power/shack-pc"]
+state = "offline"
+hold_ms = 150000
+timeout_s = 300
+
+# 4. Cut the PC mains. The next startup switches them on first (pc-mains-on)
+#    and boots the PC with Wake-on-LAN (pc-boot).
+[[shutdown]]
+name = "pc-mains-off"
+kind = "cmd"
+slot = "power/shack-pc-mains"
+action = "set_power"
+value = "off"
+
 # --- idle standby -------------------------------------------------------------
 # antenna-select has already grounded the antenna when this runs.
 [[standby]]
@@ -406,8 +458,9 @@ value = "now"
 retain = false
 
 # --- idle shutdown -----------------------------------------------------------
-# The [[shutdown]] list plus a shack PC sleep (the operator's manual stop never
-# sleeps the PC; here nobody is using the station). Antenna power is already
+# The station steps of [[shutdown]] plus a shack PC sleep (the operator's
+# manual stop shuts the PC down and cuts its mains; the idle shutdown only
+# sleeps it, so the next start is fast). Antenna power is already
 # off from standby; switching it off again is harmless and keeps this list
 # correct on its own.
 [[idle_shutdown]]

@@ -1,5 +1,6 @@
 // Package winpower is the Windows platform layer of winpc-power-bridge: the
-// user-idle time of the interactive session and system suspend (S3 sleep).
+// user-idle time of the interactive session, system suspend (S3 sleep) and
+// system shutdown (power off).
 //
 // The Windows implementation is in winpower_windows.go. On other platforms
 // (the developer Mac) every function returns ErrUnsupported, so the module

@@ -250,8 +250,8 @@ func TestExampleFileDecodesAndValidates(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate example: %v", err)
 	}
-	if len(cfg.Startup) != 12 || len(cfg.Shutdown) != 9 {
-		t.Errorf("example sequence = %d/%d steps, want 12/9", len(cfg.Startup), len(cfg.Shutdown))
+	if len(cfg.Startup) != 12 || len(cfg.Shutdown) != 14 {
+		t.Errorf("example sequence = %d/%d steps, want 12/14", len(cfg.Startup), len(cfg.Shutdown))
 	}
 	if cfg.Idle.ShutdownMinutes != 120 || len(cfg.IdleShutdown) != 10 {
 		t.Errorf("example idle shutdown = %d min / %d steps, want 120 / 10", cfg.Idle.ShutdownMinutes, len(cfg.IdleShutdown))
@@ -273,9 +273,30 @@ func TestExampleFileDecodesAndValidates(t *testing.T) {
 			t.Errorf("pc-sleep must be retain=false (a retained sleep replays on wake)")
 		}
 	}
-	// The shack PC plug is switched on at cold start and never off by the
-	// sequencer: cutting mains hard-powers-off Windows.
-	for name, steps := range map[string][]Step{"shutdown": cfg.Shutdown, "standby": cfg.Standby, "wake": cfg.Wake} {
+	// The shack PC plug is switched off only by the manual shutdown, as its
+	// last step, after the PC shut down and stayed offline longer than the
+	// agent's 90 s reconnect after a cancelled shutdown: cutting mains of a
+	// running Windows is a hard power-off.
+	var tail []string
+	for _, st := range cfg.Shutdown[len(cfg.Shutdown)-5:] {
+		tail = append(tail, st.Name)
+	}
+	if got := strings.Join(tail, " "); got != "pc-wake wait-pc-online pc-shutdown wait-pc-off pc-mains-off" {
+		t.Errorf("shutdown tail = %s", got)
+	}
+	off := cfg.Shutdown[len(cfg.Shutdown)-2]
+	if off.State != "offline" || off.HoldMs == nil || *off.HoldMs < 120000 || off.Slots[0] != "power/shack-pc" {
+		t.Errorf("wait-pc-off = %+v, want power/shack-pc offline held >= 120 s", off)
+	}
+	if sd := cfg.Shutdown[len(cfg.Shutdown)-3]; sd.Action != "shutdown" || sd.Retain == nil || *sd.Retain {
+		t.Errorf("pc-shutdown = %+v, want action shutdown, retain=false", sd)
+	}
+	for i, st := range cfg.Shutdown[:len(cfg.Shutdown)-1] {
+		if st.Slot == "power/shack-pc-mains" {
+			t.Errorf("shutdown step %d %q touches the PC mains before the last step", i, st.Name)
+		}
+	}
+	for name, steps := range map[string][]Step{"idle_shutdown": cfg.IdleShutdown, "standby": cfg.Standby, "wake": cfg.Wake} {
 		for _, st := range steps {
 			if st.Slot == "power/shack-pc-mains" && st.Value == "off" {
 				t.Errorf("%s step %q switches the shack PC mains off", name, st.Name)

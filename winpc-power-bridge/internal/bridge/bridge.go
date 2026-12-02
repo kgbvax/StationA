@@ -1,7 +1,7 @@
 // Package bridge owns the canonical muehle/power/shack-pc slot: the /meta
-// birth certificate, the retained /state snapshot, the /cmd "sleep" action
-// with its user-idle guard, and the program actions ensure_program and
-// stop_program.
+// birth certificate, the retained /state snapshot, the /cmd "sleep" and
+// "shutdown" actions with their user-idle guard, and the program actions
+// ensure_program and stop_program.
 //
 // The package has no MQTT client and no Windows dependency. The idle-time
 // source and the suspend sequence are injected, so the guard and the command
@@ -31,6 +31,7 @@ const PowerAwake = "awake"
 // under value.
 const (
 	ActionSleep         = "sleep"
+	ActionShutdown      = "shutdown"
 	ActionEnsureProgram = "ensure_program"
 	ActionStopProgram   = "stop_program"
 )
@@ -53,6 +54,9 @@ type Programs interface {
 // the configured minimum idle time.
 var ErrUserActive = errors.New("user active, sleep refused")
 
+// ErrUserActiveShutdown is the guard refusal of a shutdown.
+var ErrUserActiveShutdown = errors.New("user active, shutdown refused")
+
 // ErrNotConnected is returned by a Publisher while the MQTT client is down. The
 // bridge logs it at Debug: the LWT already shows /status offline.
 var ErrNotConnected = errors.New("mqtt not connected")
@@ -65,6 +69,13 @@ type IdleFunc func() (time.Duration, error)
 // reconnect) and returns after resume. A non-nil error means the PC did not
 // sleep, or the agent could not reconnect.
 type SuspendFunc func() error
+
+// ShutdownFunc runs the whole shutdown sequence (start the Windows shutdown,
+// bus offline, disconnect). It returns nil when the shutdown started; the
+// process normally ends during the wait that follows. A non-nil error means
+// the PC did not shut down (refused at once, or cancelled by a program) and
+// the agent is connected again.
+type ShutdownFunc func() error
 
 // Publisher is the minimal MQTT surface the bridge uses. All bridge topics are
 // retained.
@@ -99,6 +110,7 @@ type Bridge struct {
 	pub     Publisher
 	idle    IdleFunc
 	suspend SuspendFunc
+	shut    ShutdownFunc
 	progs   Programs
 	log     *slog.Logger
 
@@ -109,8 +121,8 @@ type Bridge struct {
 }
 
 // New constructs a Bridge. progs may be nil (no programs configured).
-func New(cfg Config, pub Publisher, idle IdleFunc, suspend SuspendFunc, progs Programs, log *slog.Logger) *Bridge {
-	return &Bridge{cfg: cfg, pub: pub, idle: idle, suspend: suspend, progs: progs, log: log}
+func New(cfg Config, pub Publisher, idle IdleFunc, suspend SuspendFunc, shut ShutdownFunc, progs Programs, log *slog.Logger) *Bridge {
+	return &Bridge{cfg: cfg, pub: pub, idle: idle, suspend: suspend, shut: shut, progs: progs, log: log}
 }
 
 // State is the /state JSON document. Each program adds the flat top-level
@@ -204,6 +216,8 @@ func (b *Bridge) HandleCommand(retained bool, payload []byte) {
 	switch c.Action {
 	case ActionSleep:
 		b.handleSleep()
+	case ActionShutdown:
+		b.handleShutdown()
 	case ActionEnsureProgram:
 		b.handleEnsure(c.Value)
 	case ActionStopProgram:
@@ -237,6 +251,36 @@ func (b *Bridge) handleSleep() {
 	} else {
 		b.cmdErr = ""
 		b.log.Info("resumed from sleep", "slept", time.Since(start).Round(time.Second))
+	}
+	b.PublishState()
+}
+
+// handleShutdown shuts the PC down under the same user-idle guard as sleep.
+// After a successful start the process normally ends while shut waits; when
+// it returns nil anyway (the stub on other platforms never does), /state
+// follows as usual.
+func (b *Bridge) handleShutdown() {
+	idle, err := b.idle()
+	if err != nil {
+		b.cmdErr = "user idle time unavailable, shutdown refused"
+		b.log.Warn("shutdown refused: user idle time unavailable", "err", err)
+		b.PublishState()
+		return
+	}
+	if Decide(idle, b.cfg.MinUserIdle) != nil {
+		b.cmdErr = ErrUserActiveShutdown.Error()
+		b.log.Warn("shutdown refused: user active",
+			"user_idle", idle.Round(time.Second), "min_user_idle", b.cfg.MinUserIdle)
+		b.PublishState()
+		return
+	}
+
+	b.log.Info("shutdown: starting the Windows shutdown and going offline", "user_idle", idle.Round(time.Second))
+	if err := b.shut(); err != nil {
+		b.cmdErr = "shutdown failed: " + err.Error()
+		b.log.Error("shutdown failed", "err", err)
+	} else {
+		b.cmdErr = ""
 	}
 	b.PublishState()
 }
@@ -373,7 +417,7 @@ func (b *Bridge) meta() metaPayload {
 		Location: b.cfg.Location,
 		Host:     b.cfg.Host,
 		Capabilities: metaCapabilities{
-			Actions:            []string{ActionSleep, ActionEnsureProgram, ActionStopProgram},
+			Actions:            []string{ActionSleep, ActionShutdown, ActionEnsureProgram, ActionStopProgram},
 			MinUserIdleMinutes: int(b.cfg.MinUserIdle / time.Minute),
 			Programs:           names,
 		},

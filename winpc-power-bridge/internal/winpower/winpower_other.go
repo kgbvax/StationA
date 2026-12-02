@@ -12,3 +12,6 @@ func CanSuspend() error { return ErrUnsupported }
 
 // Suspend returns ErrUnsupported on non-Windows platforms.
 func Suspend() error { return ErrUnsupported }
+
+// Shutdown returns ErrUnsupported on non-Windows platforms.
+func Shutdown() error { return ErrUnsupported }

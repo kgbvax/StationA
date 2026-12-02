@@ -20,9 +20,11 @@ var (
 	procGetTickCount64       = kernel32.NewProc("GetTickCount64")
 	procSetSuspendState      = powrprof.NewProc("SetSuspendState")
 	procIsPwrSuspendAllowed  = powrprof.NewProc("IsPwrSuspendAllowed")
+	procExitWindowsEx        = user32.NewProc("ExitWindowsEx")
 	errSuspendNotAllowed     = errors.New("system reports no S1-S3 sleep state (IsPwrSuspendAllowed=false; Modern Standby machine or sleep disabled?)")
 	errLastInputInfoFailed   = errors.New("GetLastInputInfo failed")
 	errSetSuspendStateFailed = errors.New("SetSuspendState failed")
+	errExitWindowsExFailed   = errors.New("ExitWindowsEx failed")
 )
 
 // lastInputInfo is the Win32 LASTINPUTINFO struct.
@@ -70,6 +72,30 @@ func Suspend() error {
 	r1, _, e1 := procSetSuspendState.Call(0, 0, 0)
 	if r1 == 0 {
 		return fmt.Errorf("%w: %v", errSetSuspendStateFailed, e1)
+	}
+	return nil
+}
+
+// ExitWindowsEx flags and shutdown reason (winuser.h, reason.h).
+const (
+	ewxPowerOff     = 0x00000008 // EWX_POWEROFF: shut down and switch the power off
+	ewxForceIfHung  = 0x00000010 // EWX_FORCEIFHUNG: end programs that do not answer
+	shtdnReasonFlag = 0x80000000 // SHTDN_REASON_FLAG_PLANNED
+	// SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER = 0.
+)
+
+// Shutdown enables SeShutdownPrivilege and calls
+// ExitWindowsEx(EWX_POWEROFF|EWX_FORCEIFHUNG, planned). The call only starts
+// the shutdown and returns at once. Programs get WM_QUERYENDSESSION and can
+// save their data; a program that does not answer is ended. A program that
+// refuses (for example an unsaved document) can still stop the shutdown.
+func Shutdown() error {
+	if err := enableShutdownPrivilege(); err != nil {
+		return fmt.Errorf("enable SeShutdownPrivilege: %w", err)
+	}
+	r1, _, e1 := procExitWindowsEx.Call(ewxPowerOff|ewxForceIfHung, shtdnReasonFlag)
+	if r1 == 0 {
+		return fmt.Errorf("%w: %v", errExitWindowsExFailed, e1)
 	}
 	return nil
 }

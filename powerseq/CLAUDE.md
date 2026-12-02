@@ -89,9 +89,15 @@ set_power on → wait `hf/radio` online → wait `hf/pa` `state.power` on →
 `hf/pa-arm` set_enabled true → `phase=running`.
 The site master mains is out of scope (Home Assistant; it powers the Pis and
 the network too) — no step touches it.
-**Shutdown** is the reverse with short staggers for inrush → `phase=idle`. It
-never switches `power/shack-pc-mains` off (a hard power-off of Windows); neither
-does standby.
+**Shutdown** is the reverse with short staggers for inrush, then the shack PC
+(2026-12-02): `pc-wake` (wol + poke) → `wait-pc-online` → `pc-shutdown`
+(`power/shack-pc` `shutdown`, `retain=false`) → `wait-pc-off` (`/status`
+`offline`, `hold_ms = 150000`) → `pc-mains-off` → `phase=idle`. The mains go
+off only after the PC is off: cutting mains is a hard power-off of Windows. The
+agent goes offline only after Windows accepted the shutdown and reconnects
+after 90 s when a program cancels it, so the 150 s hold cannot pass then. A
+refused shutdown (user active on bwpc) faults the stop with the PC mains on.
+Standby and the idle shutdown never switch `power/shack-pc-mains` off.
 
 **Idle standby** (optional `[[standby]]`/`[[wake]]` + `[idle]`): from `running`,
 when `hf/antenna-select` reports `activity=inactive` (antenna grounded), no
@@ -308,7 +314,9 @@ Migrations: 1. idle shutdown (`shutdown_minutes`, env `SHUTDOWN_MINUTES`
 default 120, + `[[idle_shutdown]]` = the live `[[shutdown]]` + bwpc sleep);
 2. auto_start chain (`[mqtt]` `auto_op_slot`/`auto_op_beat_s`/`pa_slot` + the
 example `[[auto_start]]` list; its bwpc `wol` step copies mac/broadcast/poke
-from the live `[[startup]]` wol step, so the real MAC stays).
+from the live `[[startup]]` wol step, so the real MAC stays); 3. PC shutdown
+on stop (the five `pc-*` steps appended to `[[shutdown]]`, same MAC copy;
+deploy winpc-power-bridge with the `shutdown` action first).
 Add future migrations to that script as their own idempotent block.
 
 The unit is hardened like tgxl-tuner-bridge (network-only):
