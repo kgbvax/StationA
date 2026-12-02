@@ -54,8 +54,18 @@ func (o *orch) preflight(ctx context.Context) error {
 		fmt.Sprintf("meta commands=%q signed=%t", s.Meta.Capabilities.Commands, s.Meta.Capabilities.Signed))
 	check(s.HaveBeat && now.Sub(s.BeatAt) < 12*time.Second, "fresh /beat", "no /beat in the last 12 s")
 	if s.HaveBeat {
-		skew := time.Duration(s.Beat.NowMs-s.BeatAt.UnixMilli()) * time.Millisecond
-		check(skew.Abs() <= time.Second, "clock skew", fmt.Sprintf("auto-op clock is %s off, the limit is 1 s", skew.Round(time.Millisecond)))
+		running := s.HaveState && s.State.Session.State == autoop.SessionRunning
+		skew, precise, ok := s.Beat.Skew(s.BeatAt, running)
+		switch {
+		case !ok:
+			check(false, "clock skew", fmt.Sprintf("/beat has no usable time (ts %q)", s.Beat.TS))
+		case precise:
+			check(skew.Abs() <= time.Second, "clock skew", fmt.Sprintf("auto-op clock is %s off, the limit is 1 s", skew.Round(time.Millisecond)))
+		default:
+			// Whole seconds only: in step is -1 s .. 0 s; allow one more second each way.
+			check(skew >= -2*time.Second && skew <= time.Second, "clock skew (whole seconds; exact check after the start)",
+				fmt.Sprintf("auto-op clock is about %s off, the limit is 1 s", skew.Round(time.Second)))
+		}
 	}
 	if s.HaveState {
 		st := s.State.Session.State
