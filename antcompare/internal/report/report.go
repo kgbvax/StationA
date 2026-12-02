@@ -286,6 +286,9 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, ns names, opt 
 		bx.Sub = append(bx.Sub, fmt.Sprintf("%d stations, %d pairs; median of station means: %s; %s stronger at %d stations, %s stronger at %d (by more than %s dB)",
 			dr.Overall.Stations, dr.Overall.Pairs, nm.Diff(dr.Overall.Median), nm.B, dr.Overall.Better, nm.A, dr.Overall.Worse, fnum(opt.Practical, 1)))
 	}
+	if line := analysis.RXSourceText(res.RXSource, res.RXDecodes); dr.Dir == analysis.DirRX && line != "" {
+		bx.Sub = append(bx.Sub, line)
+	}
 	if dr.Alpha != nil {
 		bx.Sub = append(bx.Sub, "Antenna effect (alpha, call effect removed): "+verdictLine(nm, *dr.Alpha))
 	}
@@ -422,6 +425,9 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, ns names, opt 
 		keys = append(keys, k)
 	}
 	dv.Offsets = countBarsSVG(keys, oh, "report time stamp, whole seconds after slot start", "Timing offset histogram, "+dv.Name)
+	if dr.Dir == analysis.DirRX && res.RXSource == analysis.RXDecodes {
+		dv.Offsets = noData("RX comes from the own WSJT-X decodes: each decode carries its exact period, so there is no report time stamp to check")
+	}
 	return dv
 }
 

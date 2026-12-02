@@ -12,6 +12,8 @@ of FT8 slots and records what the station did. Afterwards it gets the PSKReporte
 horstreporter and labels each spot with the antenna that was on the air in its slot. In the
 two-call test, call A always goes with antenna A and call B with antenna B, so the sender
 call of a TX spot alone gives its antenna; the time stamp only places the spot in a block.
+`test` and `analyze` take RX (who I hear) from the WSJT-X decodes that 75auto records on
+the shack PC, not from PSKReporter (see "RX from the 75auto decodes").
 
 ## How it works
 
@@ -103,7 +105,8 @@ operation; the session must start on it and the cleanup goes back to it), `-call
 `-warmup 3m`, `-upload-wait 12m` (at most; 0 = none), `-control calls` (control run: the antenna stays on A
 and only the calls alternate), `-mode auto|observe`, `-no-autoop`, `-preflight-only`, `-wake`
 (TCP poke to the shack PC when auto-op is offline), `-tag`, `-dir`, `-key`, `-rule-set`,
-`-autoop-prefix muehle/hf/auto-op`, `-broker`, `-user`, `-password-file`, `-out`. On macOS
+`-autoop-prefix muehle/hf/auto-op`, `-broker`, `-user`, `-password-file`, `-out`,
+`-recordings-host iotte@bwpc`, `-recordings-dir C:/Users/iotte/75auto/recordings`. On macOS
 `test` runs `caffeinate -i -w <pid>` so the Mac stays awake.
 
 `-mode observe` runs the same sequence (signed commands, call changes, antenna switching)
@@ -130,9 +133,10 @@ time stamp. The time stamp only picks the block: the latest slot, at most 5 minu
 the stamp, in which that call was transmitted. If the recorded port of that slot is not the
 call's antenna, the spot is dropped and counted. A TX spot stamped more than 20 s after the end
 of the test is dropped and counted, whatever its call: call A can be the configured call, and
-after the test the station transmits under it again. RX spots carry the configured call (WSJT-X
-reports to PSKReporter under it; the start event records it), so they are labelled by the port
-of their receive slot, and in a control run by the call that was active in it.
+after the test the station transmits under it again. RX comes from the own decodes (see "RX
+from the 75auto decodes"): each decode is labelled by the port of its own period, and in a
+control run by the call that was active in it. Without decodes, RX comes from the PSKReporter
+spots of the configured call (WSJT-X reports under it; the start event records it).
 
 ### Safety
 
@@ -163,6 +167,10 @@ of their receive slot, and in a control run by the call that was active in it.
   there is nothing to compare. Then `test` skips the upload wait and the analysis and keeps
   the session file.
 - After a stop you can run the analysis later: `antcompare analyze -session <file>`.
+- Right after the 75auto session ends, before the upload wait (powerseq can put the shack PC
+  to sleep later), `test` copies the decodes of the run from the shack PC and keeps them
+  next to the session file (`<session>.decodes.json`). `analyze -session` takes them from
+  there. If the copy fails, `test` logs a warning and `analyze` tries again.
 
 The session file also holds what 75auto reported (call changes, transmitted periods, halts,
 command results). The report counts deferred and failed call changes, halts and odd
@@ -186,13 +194,15 @@ report. `pool` joins several stored runs. `runs` lists them.
 ```bash
 go run ./cmd/antcompare analyze -session tonight.jsonl -call DL9ET -tag night-1 -open
 go run ./cmd/antcompare analyze -run 20261130-1905-40m -refetch   # redo a stored run
+go run ./cmd/antcompare analyze -run 20261202-1150-40m -recording 75auto-20261202-115049.jsonl
 go run ./cmd/antcompare pool -since 2026-11-01 -band 40m -open
 go run ./cmd/antcompare runs [-reindex] [-tag T] [-band 40m] [-since 2026-11-01]
 ```
 
 - `analyze -session F` copies the session into the store. If the same session content is
   already there (same SHA-256), it reuses that run. It fetches the horstreporter spots
-  once and keeps them in `horst.json`. `-refetch` fetches again. It writes the HB9HIT file,
+  once and keeps them in `horst.json`, and the 75auto decodes in `decodes.json` (see "RX
+  from the 75auto decodes"). `-refetch` fetches both again. It writes the HB9HIT file,
   `analysis.json`, `report.html` and `summary.txt`, and prints the summary and the report
   path. `-call` and `-loc` are stored in `meta.json`, so later `analyze -run` and `pool`
   need no flags. `-wire-az 135` is the azimuth of the B antenna's wire for the polar plot
@@ -202,6 +212,57 @@ go run ./cmd/antcompare runs [-reindex] [-tag T] [-band 40m] [-since 2026-11-01]
   `<dir>/pooled-<timestamp>.html` (or `-out F`). Pairs never cross runs.
 - `runs` prints id, start, band, tag and the TX and RX verdict of every stored run.
   `-reindex` rebuilds `index.json`.
+
+### RX from the 75auto decodes
+
+PSKReporter lists a station that I hear only about once in 20 minutes (run
+20261202-1150-40m: at least 1185 s between two reports of the same station, median about
+23 min). With 2-minute blocks, no station is then heard on both antennas in neighbouring
+blocks, and RX gets no pairs. So RX comes from the WSJT-X decodes:
+
+- 75auto writes one recording per session on the shack PC,
+  `C:/Users/iotte/75auto/recordings/75auto-YYYYMMDD-HHMMSS.jsonl` (UTC start time). Its
+  `wsjtx` lines hold the raw WSJT-X UDP datagrams. antcompare reads the Decode messages
+  (type 2; replays and off-air decodes are skipped) and the dial frequency of the Status
+  messages (type 1).
+- Choice of the recordings: the newest one that started at or before the run start + 2 min,
+  and every later one that started before the run end (75auto restarted). antcompare lists
+  them with `ssh` and copies them with `scp` (key authentication, no prompt) to a temporary
+  folder. It keeps only the decodes of the run window in `decodes.json`, never the full
+  recording (about 100 MB per hour).
+- The sender of a decode is the counterpart: `CQ [modifier] CALL [GRID]` gives CALL,
+  `TO FROM [GRID|report|RRR|RR73|73]` gives FROM. Hashed calls (`<...>`), free text,
+  telemetry and Fox/Hound messages give no sender. Own calls are not counterparts.
+- Each decode carries its period start, so it is labelled with exactly that period: no own
+  transmission in it, the port stable over the FT8 signal (start to +13.2 s), and the
+  period in a block of the same side. A decode on another band (Status dial frequency) is
+  dropped. A station counts once per period (a second decode of it in the same period, a
+  multi-stream reply or a re-decode, is dropped), and low-confidence decodes are dropped.
+  The locator comes from a grid that the station sent in the run, else from a
+  PSKReporter RX spot of it, else the station has no location.
+- With decodes, the PSKReporter RX spots are not used for RX (the summary counts them). TX
+  still comes from PSKReporter. The timing histogram of the report has no RX part: a decode
+  has no report time stamp.
+- The summary, the verdict lines, the report (RX verdict and notes) and `meta.json`
+  (`rx_source`: `decodes` or `pskreporter`) say where RX came from. The HB9HIT file holds the
+  decode-based RX spots with `src` `antcompare-75auto-decode`.
+
+Flags of `analyze`: `-recordings-host` [iotte@bwpc], `-recordings-dir`
+[C:/Users/iotte/75auto/recordings], `-recording F` (a local recording instead of ssh, for
+example a copy for an offline analysis; comma-separated or repeated; read again on every
+analyze), `-rx-source auto|pskreporter` [auto] (`pskreporter` = RX from PSKReporter only,
+the old way).
+
+Fallback: when the shack PC is not reachable (for example asleep), no recording covers the
+run, or the recording has no decodes in the window, the analysis does not fail. RX then
+comes from PSKReporter, and the log, the summary and the report notes say so and why.
+`decodes.json` is then not written, so the next `analyze` tries again. When
+`analyze -refetch` cannot fetch again but the run has a `decodes.json`, it logs a warning
+and keeps using the cached decodes. ssh and scp give up after about 60 s without an
+answer (a PC that goes to sleep during the copy). `analyze` logs the names of the
+recordings it copies and warns when the first one started more than 1 h before the run
+(probably not the run's session; it is copied in full). `pool` uses the
+stored `decodes.json` of each run; older runs without one use the PSKReporter RX spots.
 
 ### Summary
 
@@ -214,6 +275,8 @@ B = Fan dipole):
 Antenna A: Vertical (port3), antenna B: Fan dipole (port6)
 Calls: DL9ET on Vertical, DL9ET/P on Fan dipole
 ...
+RX: WSJT-X decodes from the 75auto recording (5120 decodes in RX slots)
+...
 TX (who hears me): Vertical 1480 spots, Fan dipole 1622 spots
   312 stations heard on both antennas: Fan dipole stronger by 3.4 dB on average (median 3.0 dB); Fan dipole stronger at 215 stations, Vertical at 68 (by more than 0.5 dB)
   In the rows below: Fan dipole minus Vertical in dB, positive = Fan dipole stronger, negative = Vertical stronger.
@@ -223,6 +286,8 @@ TX (who hears me): Vertical 1480 spots, Fan dipole 1622 spots
 ...
 Overall (blocks paired close in time, 95% CI):
   TX (who hears me)  Fan dipole stronger by 3.5 dB (95% CI 2.8 .. 4.1 dB), 297 stations, 297 pairs: Fan dipole better
+  RX (who I hear)    Fan dipole stronger by 2.6 dB (95% CI 1.5 .. 3.7 dB), 90 stations, 128 pairs: Fan dipole better
+  RX: WSJT-X decodes from the 75auto recording (1050 decodes in RX slots)
 ```
 
 `runs` shows the verdicts in the same words, for example "Fan dipole stronger by 3.5 dB,
@@ -250,19 +315,21 @@ Store directory: `-dir`, else `$ANTCOMPARE_DIR`, else `$XDG_DATA_HOME/antcompare
 <dir>/index.json              rebuilt from the meta.json files
 <dir>/runs/<id>/session.jsonl the recorded session
               horst.json      the fetched spots (JSON array)
+              decodes.json    the own WSJT-X decodes of the run window (75auto recording)
               hb9hit.json     HB9HIT import file
               analysis.json   statistics
               report.html     the report
               summary.txt     text summary
               meta.json       id, band, times, call, locator, antennas, tag, spot
-                              counts, overall TX and RX estimate and verdict
+                              counts, RX source, overall TX and RX estimate and verdict
 ```
 
 Pairing: for each station, a block on A is paired with a block on B. For TX the two
 blocks may be at most 3 blocks and 6 minutes (block mid-times) apart; for RX they must be
 neighbours. With one callsign, PSKReporter lists a reporter's spot of that call only about
 once in 20 minutes, so a run with 5-minute blocks gives few TX pairs (run1: 12 pairs from
-98 stations that heard both antennas). The verdict needs 15 stations overall, and 8
+98 stations that heard both antennas). For RX the decodes give many observations per block
+(run 20261202-1150-40m: 5120 decodes in RX slots, 837 pairs from 251 stations). The verdict needs 15 stations overall, and 8
 stations and 12 pairs in a stratum; strata get no verdict while the overall estimate has
 too few stations.
 

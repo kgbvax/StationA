@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"antcompare/internal/analysis"
+	"antcompare/internal/decodes"
 	"antcompare/internal/export"
 	"antcompare/internal/report"
 	"antcompare/internal/session"
@@ -32,11 +33,15 @@ type pipeline struct {
 	// fetch gets the spots of the calls (call A first); expectB says the run
 	// transmitted on call B, so a missing /P in the answer needs a second query.
 	fetch func(ctx context.Context, calls []string, expectB bool, t0, t1 time.Time) ([]export.HorstSpot, error)
-	now   func() time.Time
-	log   *slog.Logger
+	// decodes reads the own WSJT-X decodes of a run from the local recordings, or
+	// fetches them from the shack PC when local is empty (nil = none: RX from PSK
+	// Reporter).
+	decodes func(ctx context.Context, local []string, start, end time.Time) (decodes.File, error)
+	now     func() time.Time
+	log     *slog.Logger
 }
 
-func realPipeline(horstURL string, log *slog.Logger) pipeline {
+func realPipeline(horstURL string, rem decodes.Remote, log *slog.Logger) pipeline {
 	return pipeline{
 		analyze: analysis.Analyze,
 		render:  report.Write,
@@ -44,8 +49,9 @@ func realPipeline(horstURL string, log *slog.Logger) pipeline {
 			return export.Horst{HC: &http.Client{Timeout: 45 * time.Second}, Base: strings.TrimRight(horstURL, "/")}.
 				Calls(ctx, calls, expectB, t0, t1)
 		},
-		now: time.Now,
-		log: log,
+		decodes: decodeFetcher(rem, log),
+		now:     time.Now,
+		log:     log,
 	}
 }
 
@@ -60,6 +66,11 @@ type analyzeInput struct {
 	Refetch bool
 	WireAz  float64 // < 0: no wire drawn
 	Mode    string
+	// RXSource is "auto" (or "": the decodes when available) or "pskreporter".
+	RXSource string
+	// Recordings are local 75auto recordings to read the decodes from (re-read on
+	// every analyze, instead of the cache and the remote).
+	Recordings []string
 }
 
 func wireOptions(az float64) analysis.Options {
@@ -150,7 +161,11 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 	if mode == "" {
 		mode = "FT8"
 	}
-	run, hb, counts := export.BuildRun(id, evs, spots, export.Options{Call: call, CallB: callB, Loc: loc, Mode: mode})
+	ds, rxNote, err := loadDecodes(st, p, id, tl, in)
+	if err != nil {
+		return "", err
+	}
+	run, hb, counts := export.BuildRun(id, evs, spots, export.Options{Call: call, CallB: callB, Loc: loc, Mode: mode, RXDecodes: ds, RXNote: rxNote})
 	opts := wireOptions(in.WireAz)
 	res := p.analyze([]analysis.Run{run}, opts)
 
@@ -177,6 +192,7 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 
 	meta.Spots = &store.SpotCounts{Fetched: counts.Fetched, Skipped: counts.Skipped, Kept: counts.Kept, Dropped: counts.Dropped}
 	meta.TX, meta.RX = verdictOf(res.TX.Overall), verdictOf(res.RX.Overall)
+	meta.RXSource = counts.RXSource
 	if err := st.WriteMeta(meta); err != nil {
 		return "", err
 	}
@@ -263,6 +279,9 @@ func writeVerdicts(w io.Writer, res analysis.Result, calls []string) {
 		fmt.Fprintf(w, "  %-18s %s (95%% CI %s), %d stations, %d pairs: %s\n",
 			d.name, nm.Diff(e.Theta), nm.CI(e.Theta, e.CILo, e.CIHi, " .. "), e.Stations, e.Pairs, nm.Verdict(e.Verdict))
 	}
+	if line := analysis.RXSourceText(res.RXSource, res.RXDecodes); line != "" {
+		fmt.Fprintf(w, "  %s\n", line)
+	}
 }
 
 // resultNames names the sides of a result: the antennas, or the calls when every
@@ -296,17 +315,19 @@ func cmdAnalyze(args []string, log *slog.Logger) error {
 	loc := fs.String("loc", "", "own locator (default: stored with the run, else JO32WE)")
 	dir := fs.String("dir", "", "store directory (default $ANTCOMPARE_DIR, $XDG_DATA_HOME/antcompare, ~/.local/share/antcompare)")
 	tag := fs.String("tag", "", "tag stored with the run")
-	refetch := fs.Bool("refetch", false, "fetch the spots again even if horst.json exists")
+	refetch := fs.Bool("refetch", false, "fetch the spots and the 75auto decodes again even if horst.json and decodes.json exist")
 	horst := fs.String("horst", export.DefaultHorstURL, "horstreporter base URL")
 	wire := fs.Float64("wire-az", 135, "azimuth of the B antenna's wire in degrees for the polar plot, negative = not drawn")
 	open := fs.Bool("open", false, "open the report afterwards (macOS open)")
+	rec := addRecFlags(fs, true)
 	_ = fs.Parse(args)
 	st, err := store.Open(store.ResolveDir(*dir))
 	if err != nil {
 		return err
 	}
-	path, err := doAnalyze(st, realPipeline(*horst, log), analyzeInput{
+	path, err := doAnalyze(st, realPipeline(*horst, rec.remote(), log), analyzeInput{
 		Session: *sess, RunID: *runID, Call: *call, CallB: *callB, Loc: *loc, Tag: *tag, Refetch: *refetch, WireAz: *wire,
+		RXSource: *rec.source, Recordings: localPaths(*rec.local),
 	}, os.Stdout)
 	if err != nil {
 		return err
@@ -414,7 +435,11 @@ func rebuildRun(st *store.Store, m store.Meta) (analysis.Run, error) {
 	if loc == "" {
 		loc = "JO32WE"
 	}
-	run, _, _ := export.BuildRun(m.ID, evs, spots, export.Options{Call: m.Call(), CallB: m.CallB(), Loc: loc, Mode: "FT8"})
+	ds, err := storedDecodes(st, m)
+	if err != nil {
+		return analysis.Run{}, err
+	}
+	run, _, _ := export.BuildRun(m.ID, evs, spots, export.Options{Call: m.Call(), CallB: m.CallB(), Loc: loc, Mode: "FT8", RXDecodes: ds})
 	return run, nil
 }
 
@@ -462,7 +487,7 @@ func cmdPool(args []string, log *slog.Logger) error {
 	if *runs != "" {
 		in.IDs = strings.Split(*runs, ",")
 	}
-	path, err := doPool(st, realPipeline(export.DefaultHorstURL, log), in, os.Stdout)
+	path, err := doPool(st, realPipeline(export.DefaultHorstURL, nil, log), in, os.Stdout)
 	if err != nil {
 		return err
 	}

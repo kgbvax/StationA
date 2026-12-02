@@ -74,6 +74,7 @@ func cmdTest(args []string, log *slog.Logger) error {
 	wire := fs.Float64("wire-az", 135, "azimuth of the B antenna's wire in degrees for the polar plot, negative = not drawn")
 	open := fs.Bool("open", false, "open the report afterwards (macOS open)")
 	out := fs.String("out", "", "session file (default <dir>/incoming/test-<time>.jsonl)")
+	rec := addRecFlags(fs, false)
 	_ = fs.Parse(args)
 
 	cfg := abtest.Config{
@@ -237,6 +238,10 @@ func cmdTest(args []string, log *slog.Logger) error {
 			"session", *out)
 		return runErr
 	}
+	// The RX decodes first: powerseq may put the shack PC to sleep during the wait.
+	if !cfg.NoAutoop && anaCtx.Err() == nil {
+		fetchSidecar(anaCtx, rec.remote(), tl, *out, log)
+	}
 	calls := export.QueryCalls(tl, cfg.CallA, cfg.CallB)
 	if *uploadWait > 0 && anaCtx.Err() == nil {
 		t0, t1 := tl.Start.Add(-time.Minute), tl.End.Add(10*time.Minute)
@@ -252,7 +257,7 @@ func cmdTest(args []string, log *slog.Logger) error {
 		fmt.Printf("\nAnalysis skipped. Later: antcompare analyze -session %s -call %s -call-b %s -tag %q\n", *out, cfg.CallA, cfg.CallB, *tag)
 		return runErr
 	}
-	path, err := doAnalyze(st, realPipeline(*horst, log), analyzeInput{
+	path, err := doAnalyze(st, realPipeline(*horst, rec.remote(), log), analyzeInput{
 		Session: *out, Call: cfg.CallA, CallB: cfg.CallB, Loc: *loc, Tag: *tag, WireAz: *wire,
 	}, os.Stdout)
 	if err != nil {

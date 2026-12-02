@@ -62,6 +62,9 @@ func BuildRun(id string, evs []session.Event, spots []HorstSpot, o Options) (ana
 			Block: bi, Slot: l.Slot, SNR: l.Spot.SNR, Locator: l.Spot.Locator,
 			Offset: float64(l.Spot.T - l.Slot.Unix()),
 		}
+		if l.Decode {
+			ob.Source, ob.Offset = analysis.SourceDecode, 0
+		}
 		if la, lo, ok := LocatorLatLon(l.Spot.Locator); ok {
 			ob.HasLoc, ob.Lat, ob.Lon = true, la, lo
 			if haveOwn {
@@ -72,6 +75,16 @@ func BuildRun(id string, evs []session.Event, spots []HorstSpot, o Options) (ana
 		return true
 	})
 	run.Dropped = st.Dropped
+	run.RXSource = st.RXSource
+	for _, ob := range run.Obs {
+		if ob.Source == analysis.SourceDecode {
+			run.RXDecodes++
+		}
+	}
+	run.Notes = append(run.Notes, analysis.RXSourceText(run.RXSource, run.RXDecodes))
+	if st.RXNote != "" {
+		run.Notes = append(run.Notes, "75auto decodes not used: "+st.RXNote)
+	}
 	return run, hb, st
 }
 

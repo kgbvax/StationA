@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -110,7 +111,12 @@ func Analyze(runs []Run, o Options) Result {
 			}
 			res.Notes = append(res.Notes, n)
 		}
+		res.RXSource = mergeSource(res.RXSource, r.RXSource, i == 0)
+		res.RXDecodes += r.RXDecodes
 		for _, ob := range rds[i].obs {
+			if ob.Source == SourceDecode {
+				continue // no report time stamp
+			}
 			s := int(math.Floor(ob.Offset))
 			if s < -2 {
 				s = -2
@@ -353,4 +359,29 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// mergeSource combines the RX sources of pooled runs.
+func mergeSource(cur, src string, first bool) string {
+	switch {
+	case first:
+		return src
+	case cur == src:
+		return cur
+	}
+	return RXMixed
+}
+
+// RXSourceText is the line that says where the RX data come from. n is the number
+// of decode observations.
+func RXSourceText(src string, n int) string {
+	switch src {
+	case RXDecodes:
+		return fmt.Sprintf("RX: WSJT-X decodes from the 75auto recording (%d decodes in RX slots)", n)
+	case RXPSK:
+		return "RX: PSK Reporter reports (each station about once per 20 minutes, so few or no pairs)"
+	case RXMixed:
+		return fmt.Sprintf("RX: mixed sources, WSJT-X decodes in some runs (%d decodes in RX slots) and PSK Reporter reports in the others", n)
+	}
+	return ""
 }

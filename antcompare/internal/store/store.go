@@ -1,7 +1,7 @@
 // Package store keeps test runs on disk:
 //
-//	<dir>/runs/<id>/{session.jsonl, horst.json, hb9hit.json, analysis.json,
-//	                 report.html, summary.txt, meta.json}
+//	<dir>/runs/<id>/{session.jsonl, horst.json, decodes.json, hb9hit.json,
+//	                 analysis.json, report.html, summary.txt, meta.json}
 //	<dir>/index.json   (rebuilt from the meta.json files)
 //
 // All writes are atomic (temporary file in the same directory, then rename).
@@ -27,6 +27,7 @@ import (
 const (
 	FileSession  = "session.jsonl"
 	FileHorst    = "horst.json"
+	FileDecodes  = "decodes.json" // the own WSJT-X decodes of the run window (75auto recording)
 	FileHB9HIT   = "hb9hit.json"
 	FileAnalysis = "analysis.json"
 	FileReport   = "report.html"
@@ -75,8 +76,11 @@ type Meta struct {
 	Control       string      `json:"control,omitempty"`
 	SessionSHA256 string      `json:"session_sha256,omitempty"`
 	Spots         *SpotCounts `json:"spots,omitempty"`
-	TX            *Verdict    `json:"tx,omitempty"`
-	RX            *Verdict    `json:"rx,omitempty"`
+	// RXSource is where RX came from in the last analysis: "decodes" (the 75auto
+	// recording) or "pskreporter".
+	RXSource string   `json:"rx_source,omitempty"`
+	TX       *Verdict `json:"tx,omitempty"`
+	RX       *Verdict `json:"rx,omitempty"`
 }
 
 // Call is the primary callsign ("" if none recorded).

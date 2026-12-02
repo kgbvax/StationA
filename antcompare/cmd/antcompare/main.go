@@ -15,6 +15,10 @@
 // DL9ET/P on antenna B, DL9ET before and after), changed through 75auto together
 // with the antenna.
 //
+// test and analyze take RX (who I hear) from the WSJT-X decodes that 75auto records on
+// the shack PC (copied with ssh/scp, or -recording for a local copy); without them RX
+// comes from the PSKReporter spots.
+//
 // analyze, pool and runs keep every run in a store directory (-dir, $ANTCOMPARE_DIR,
 // $XDG_DATA_HOME/antcompare or ~/.local/share/antcompare): the session, the fetched
 // spots, the HB9HIT file, the statistics, the HTML report and a summary.

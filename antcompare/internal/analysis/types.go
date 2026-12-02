@@ -54,7 +54,20 @@ type Obs struct {
 	DistKm      float64   `json:"dist_km,omitempty"`
 	AzDeg       float64   `json:"az_deg,omitempty"`
 	Offset      float64   `json:"offset_s"` // report time stamp minus Slot, seconds (timing check)
+	// Source is SourceDecode for an own decode (exact slot, no report time stamp,
+	// Offset unused), "" for a PSK Reporter spot.
+	Source string `json:"source,omitempty"`
 }
+
+// SourceDecode marks an Obs made from an own WSJT-X decode.
+const SourceDecode = "decode"
+
+// RX sources of a run (Run.RXSource, Result.RXSource).
+const (
+	RXDecodes = "decodes"     // WSJT-X decodes from the 75auto recording
+	RXPSK     = "pskreporter" // PSK Reporter reports of the own call
+	RXMixed   = "mixed"       // pooled runs with both sources
+)
 
 // Run is the input of one test run.
 type Run struct {
@@ -77,6 +90,10 @@ type Run struct {
 	Dropped map[string]map[string]int `json:"dropped,omitempty"`
 	// Quality notes recorded during the run (deferred call changes, halts, parity, ...).
 	Notes []string `json:"notes,omitempty"`
+	// RXSource is where the RX observations come from: RXDecodes or RXPSK
+	// ("" = unknown, older callers). RXDecodes counts the decode observations.
+	RXSource  string `json:"rx_source,omitempty"`
+	RXDecodes int    `json:"rx_decodes,omitempty"`
 }
 
 // Options controls Analyze. Zero values pick the documented defaults.
@@ -260,5 +277,9 @@ type Result struct {
 	OffsetHist map[string]map[int]int    `json:"offset_hist"`
 	Dropped    map[string]map[string]int `json:"dropped"`
 	Notes      []string                  `json:"notes,omitempty"`
-	Options    Options                   `json:"options"`
+	// RXSource is the RX source of all runs (RXMixed when they differ, "" when
+	// unknown); RXDecodes is the number of decode observations.
+	RXSource  string  `json:"rx_source,omitempty"`
+	RXDecodes int     `json:"rx_decodes,omitempty"`
+	Options   Options `json:"options"`
 }
