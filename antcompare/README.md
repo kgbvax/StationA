@@ -5,7 +5,7 @@ antcompare runs an FT8 antenna A/B test on the station and exports the result fo
 tool for the operator. It is not a slot and not a service.
 
 There are two ways to run it. `test` is the automatic one: it drives 75auto, changes the
-test callsign (DL9ET on antenna A, DL9ET/P on antenna B; DL9ET before and after) together with the antenna, waits for the
+test callsign (DL9ET on antenna A, DC2W on antenna B; DL9ET before and after) together with the antenna, waits for the
 uploads and writes the report (see "Two-call test"). `run` and `export` are the manual way:
 you keep one callsign and call CQ yourself. antcompare alternates the two antennas in blocks
 of FT8 slots and records what the station did. Afterwards it gets the PSKReporter spots from
@@ -82,7 +82,7 @@ What you need first:
 
 - 75auto runs on bwpc with `[remote] enabled = true`, `commands = "operate"`, and both calls
   of the test in `[remote] my_calls`, the configured call too (for example
-  `my_calls = ["DL9ET", "DL9ET/P"]`; the cleanup sends `my_call` with the configured call).
+  `my_calls = ["DL9ET", "DC2W"]`; the cleanup sends `my_call` with the configured call).
   The default is empty, and 75auto then refuses `my_call` with `not allowed`. The rule set `antcompare.gess` and the `set-my-call` extension of wsjtx8 must be
   there.
 - The signing key is in `~/.config/stationa/auto-op.key` (64 hex digits, also `-key`).
@@ -91,16 +91,16 @@ What you need first:
   needs presence time for the whole test, and antcompare never extends it (see Safety).
 - WSJT-X is set to "Tx even/1st". The MQTT password comes from `MQTT_PASSWORD` or
   `~/.config/stationa/mqtt-password`.
-- The test calls are DL9ET on antenna A and DL9ET/P on antenna B. `/P` is a standard FT8 suffix,
-  so a CQ of DL9ET/P carries the grid like a CQ of DL9ET, and PSKReporter knows the sender
-  locator of both. Nonstandard calls such as DL9ET/A carry no grid, and the PSKReporter MQTT
-  feed that horstreporter reads had no spot without a sender locator in a sample of 2026-12-02.
-  Whether `/P` is allowed at the home station under the German amateur radio rules (AFuV) is for
-  the operator to settle. QSOs are logged under the test call that was active.
+- The test calls are DL9ET on antenna A and DC2W on antenna B, two standard calls. A CQ of
+  either call carries the grid, and PSKReporter knows the sender locator of both.
+  Nonstandard calls such as DL9ET/A carry no grid, and the PSKReporter MQTT feed that
+  horstreporter reads had no spot without a sender locator in a sample of 2026-12-02. QSOs
+  are logged under the test call that was active. Each call is queried on its own at
+  horstreporter, so call B does not need the base call of call A.
 
 Flags (defaults in brackets): `-call` [DL9ET] (the configured call of WSJT-X for regular
 operation; the session must start on it and the cleanup goes back to it), `-call-a` [DL9ET],
-`-call-b` [DL9ET/P] (empty = one call, the same barrier with the same call each time), `-a port3:Vertical`, `-b "port6:Fan dipole"`,
+`-call-b` [DC2W] (empty = one call, the same barrier with the same call each time), `-a port3:Vertical`, `-b "port6:Fan dipole"`,
 `-band 40m`, `-block 8` (slots per block: even, 6 or more), `-duration 90m` (the block loop),
 `-warmup 3m`, `-upload-wait 12m` (at most; 0 = none), `-control calls` (control run: the antenna stays on A
 and only the calls alternate), `-mode auto|observe`, `-no-autoop`, `-preflight-only`, `-wake`
@@ -273,7 +273,7 @@ B = Fan dipole):
 
 ```text
 Antenna A: Vertical (port3), antenna B: Fan dipole (port6)
-Calls: DL9ET on Vertical, DL9ET/P on Fan dipole
+Calls: DL9ET on Vertical, DC2W on Fan dipole
 ...
 RX: WSJT-X decodes from the 75auto recording (5120 decodes in RX slots)
 ...
@@ -304,7 +304,7 @@ direction with no pairs prints "no data". An antenna without a label is named by
 ("port 3"), and without a port "A" or "B".
 
 In a control run (`-control calls`, both calls on antenna A) the summary, the verdicts,
-`runs` and the report name the calls instead of the antennas, for example "call DL9ET/P
+`runs` and the report name the calls instead of the antennas, for example "call DC2W
 stronger by 0.4 dB". The call effect (gamma, secondary call minus primary call) in the
 report also names the calls.
 

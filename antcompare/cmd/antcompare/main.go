@@ -1,7 +1,7 @@
 // Command antcompare runs an FT8 antenna A/B test on the station and exports the
 // result for the HB9HIT FT8 Antenna Comparator.
 //
-//	antcompare test   -call DL9ET -call-a DL9ET -call-b DL9ET/P  # two-call test through 75auto, analysis at the end
+//	antcompare test   -call DL9ET -call-a DL9ET -call-b DC2W  # two-call test through 75auto, analysis at the end
 //	antcompare test   -preflight-only                       # the checks only, nothing is sent
 //	antcompare run    -out session.jsonl          # alternate the antennas, record the bus
 //	antcompare export -session session.jsonl -call DL9ET -out hb9hit.json
@@ -12,7 +12,7 @@
 //
 // run and export need one callsign: every PSKReporter spot is labelled with the
 // antenna that was on the air in its FT8 slot. test uses two (DL9ET on antenna A,
-// DL9ET/P on antenna B, DL9ET before and after), changed through 75auto together
+// DC2W on antenna B, DL9ET before and after), changed through 75auto together
 // with the antenna.
 //
 // test and analyze take RX (who I hear) from the WSJT-X decodes that 75auto records on
