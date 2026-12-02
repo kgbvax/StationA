@@ -59,6 +59,7 @@ var (
 	ErrAntennaHalts  = errors.New("third antenna halt")
 	ErrSafetyHalt    = errors.New("75auto made a safety halt")
 	ErrPresence      = errors.New("operator presence too short for the test")
+	ErrClockSkew     = errors.New("the clock of 75auto is more than 1 s off")
 	ErrNoTX          = errors.New("no transmission")
 	ErrSessionEnded  = errors.New("the 75auto session ended")
 	ErrBand          = errors.New("radio left the test band")
