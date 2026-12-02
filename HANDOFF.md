@@ -23,7 +23,7 @@ callsign together in 2-minute blocks:
 | RX comes from the WSJT-X decodes that 75auto records on bwpc, not from PSK Reporter. | stationa b5947a4, merge 3fb5ffc | pushed |
 | Call B is DC2W (was DL9ET/P). | stationa 545c18a | pushed |
 | DC2W added to `[remote] my_calls` in `C:\Users\iotte\75auto\75auto.toml` on bwpc. 75auto restarted at 15:46 local time and is online. | bwpc | live, backup `75auto.toml.bak-20261202-154625` |
-| The old QSY rules (moves of the TX offset) are removed from the rule sets `everyday.gess` and `antcompare.gess`. Congestion is now measured only. | 75auto f864423, merge 96b251d (75auto main is at 51c105d) | merged, not pushed, not deployed |
+| The old QSY rules (moves of the TX offset) are removed from the rule sets `everyday.gess` and `antcompare.gess`. Congestion is now measured only. | 75auto f864423, merge 96b251d | deployed on bwpc as e958260, pushed |
 
 Runs 20261202-1150-40m and 20261202-1052-40m were analyzed again with the decodes:
 
@@ -42,49 +42,41 @@ The Fan dipole is better in both directions. Its advantage on RX is smaller than
 - The run store is `~/.local/share/antcompare`. A copy from before the new analysis is in
   `/tmp/ac-store-backup-*`. The recordings used for the analysis are in `/tmp/ac-rec/`.
   macOS can delete both `/tmp` copies.
-- bwpc runs 75auto version 2ceffdd. That version still has the old QSY rules.
+- bwpc runs 75auto version e958260, without the old QSY rules.
+- antcompare also runs on scmino (README, "Running on scmino"), with its own run store.
 - The 75auto worktree `~/dev/75auto/.claude/worktrees/no-qsy-rules` still exists.
 
 ## Open problems
 
-1. The old QSY rules are still live on bwpc, because 75auto main is not deployed. In earlier
-   runs these moves made the TX frequency worse and disturbed the antenna test. Only the
-   operator decides a 75auto deploy. A deploy stops the running 75auto session.
-2. The rule `block-busy-offset` stays in both rule sets. It takes the own periods from
+1. The rule `block-busy-offset` stays in both rule sets. It takes the own periods from
    the even/odd periods of the next batch, not from the Tx period of the CQ. After a pause
    in the CQ periods, stations that answer on the own frequency count as busy. The global
    `*busy-offset-check*` switches the rule off.
-3. No call change to DC2W ran yet. 75auto does not publish its `my_calls` list, so nobody
+2. No call change to DC2W ran yet. 75auto does not publish its `my_calls` list, so nobody
    could read the new list back. If DC2W is missing, 75auto refuses the change with
    `not allowed`. The antcompare preflight does not check `my_calls`.
-4. No live `antcompare test` has run with the automatic copy of the decodes. The copy over
-   ssh/scp ran once by hand for run 1052 (about 9 s).
-5. The 75auto log files on bwpc are empty (64 bytes). For the earlier QSYs, nobody can
+3. No live `antcompare test` has run with the automatic copy of the decodes. The copy ran
+   through `analyze -refetch` for run 1052, on the Mac and on scmino (about 9 s).
+4. The 75auto log files on bwpc are empty (64 bytes). For the earlier QSYs, nobody can
    confirm which rule fired.
-6. Runs before today use DL9ET/P as call B, and new runs use DC2W. A pooled report
+5. Runs before today use DL9ET/P as call B, and new runs use DC2W. A pooled report
    (`antcompare pool`) therefore mixes two calls for antenna B.
 
 ## Next steps
 
-1. Decide whether to deploy 75auto main before the next test, to remove the QSY rules on
-   bwpc. If yes, run it in `~/dev/75auto`, then push 75auto main:
-
-   ```bash
-   scripts/deploy.sh --operator-asked
-   ```
-
-2. Touch the 75AUTO page at the station, then start the test from the binary folder. The
-   defaults are 40 m, DL9ET on port 3, DC2W on port 6, and 90 minutes:
+1. Touch the 75AUTO page at the station, then start the test from the binary folder. The
+   defaults are 40 m, DL9ET on port 3, DC2W on port 6, and 90 minutes. On scmino, use
+   `~/antcompare/start-test.sh` with the same arguments.
 
    ```bash
    ./antcompare test -open
    ```
 
-3. Watch the first DC2W block. Make sure that WSJT-X shows DC2W and that 75auto reports no
+2. Watch the first DC2W block. Make sure that WSJT-X shows DC2W and that 75auto reports no
    `not allowed`.
-4. In the summary, make sure that the RX source line says "WSJT-X decodes from the 75auto
+3. In the summary, make sure that the RX source line says "WSJT-X decodes from the 75auto
    recording" and not PSK Reporter.
-5. Optional: change `block-busy-offset` so that it uses the Tx period of the CQ.
+4. Optional: change `block-busy-offset` so that it uses the Tx period of the CQ.
 
 ## Key decisions and why
 

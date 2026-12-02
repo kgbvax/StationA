@@ -70,3 +70,36 @@ func TestFetch(t *testing.T) {
 		t.Errorf("unreachable: %v", err)
 	}
 }
+
+func TestScpArgsUseLegacyProtocol(t *testing.T) {
+	args := scpArgs("h:src", "dst")
+	if len(args) < 2 || args[1] != "-O" {
+		t.Fatalf("scp args %v: want -O (the SFTP mode truncates copies from Windows)", args)
+	}
+	if args[len(args)-2] != "h:src" || args[len(args)-1] != "dst" {
+		t.Fatalf("scp args %v: source and destination last", args)
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	if n, err := parseSize("f", "17747998\r\n"); err != nil || n != 17747998 {
+		t.Fatalf("parseSize = %d, %v", n, err)
+	}
+	for _, bad := range []string{"", "File Not Found", "-1"} {
+		if _, err := parseSize("f", bad); err == nil {
+			t.Fatalf("parseSize(%q): want an error", bad)
+		}
+	}
+}
+
+func TestCheckCopy(t *testing.T) {
+	if err := checkCopy("f", 17747998, 204800); err == nil {
+		t.Fatal("short copy: want an error")
+	}
+	if err := checkCopy("f", 100, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkCopy("f", 100, 150); err != nil { // the file grew during the copy
+		t.Fatal(err)
+	}
+}

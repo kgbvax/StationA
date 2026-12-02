@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -64,12 +65,56 @@ func (s SSH) List(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
-// Copy copies one recording to dst with scp.
+// Copy copies one recording to dst with scp and checks the size of the copy.
+// It reads the size on the host before the copy: a recording that 75auto still
+// writes can only grow, so a copy smaller than that size is short.
 func (s SSH) Copy(ctx context.Context, name, dst string) error {
+	want, err := s.size(ctx, name)
+	if err != nil {
+		return err
+	}
 	src := s.Host + ":" + strings.TrimRight(s.Dir, "/") + "/" + name
-	args := append(append([]string{"-q"}, sshOpts...), src, dst)
-	if out, err := exec.CommandContext(ctx, "scp", args...).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, "scp", scpArgs(src, dst)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("scp %s: %w: %s", src, err, strings.TrimSpace(string(out)))
+	}
+	fi, err := os.Stat(dst)
+	if err != nil {
+		return err
+	}
+	return checkCopy(name, want, fi.Size())
+}
+
+// scpArgs are the scp arguments. -O selects the legacy scp protocol: in its
+// default SFTP mode, OpenSSH 9.2 scp (Debian 12, scmino) stops after 204800
+// bytes of a file from the Windows OpenSSH server and still exits with 0.
+func scpArgs(src, dst string) []string {
+	return append(append([]string{"-q", "-O"}, sshOpts...), src, dst)
+}
+
+// size reads the size in bytes of one recording on the Windows host.
+func (s SSH) size(ctx context.Context, name string) (int64, error) {
+	win := strings.ReplaceAll(strings.TrimRight(s.Dir, "/")+"/"+name, "/", `\`)
+	args := append(append([]string{}, sshOpts...), s.Host, `cmd /c for %I in ("`+win+`") do @echo %~zI`)
+	out, err := exec.CommandContext(ctx, "ssh", args...).Output()
+	if err != nil {
+		return 0, fmt.Errorf("ssh %s: size of %s: %w", s.Host, name, cmdErr(err))
+	}
+	return parseSize(name, string(out))
+}
+
+// parseSize reads the output of the size command: one decimal number.
+func parseSize(name, out string) (int64, error) {
+	n, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("size of %s: unexpected answer %q", name, strings.TrimSpace(out))
+	}
+	return n, nil
+}
+
+// checkCopy fails when the copy has fewer bytes than the file on the host.
+func checkCopy(name string, want, got int64) error {
+	if got < want {
+		return fmt.Errorf("copy of %s is short: %d of %d bytes", name, got, want)
 	}
 	return nil
 }
