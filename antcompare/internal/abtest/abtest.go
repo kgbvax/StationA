@@ -168,6 +168,11 @@ type Outcome struct {
 	Preflown bool
 }
 
+// Compared reports whether the run reached its second block, so that both antennas
+// carried a block. A run that stopped earlier has nothing to compare: the upload wait
+// and the analysis are skipped.
+func (o *Outcome) Compared() bool { return o != nil && o.Blocks > 0 }
+
 type orch struct {
 	cfg Config
 	d   Deps
