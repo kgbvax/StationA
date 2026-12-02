@@ -169,6 +169,24 @@ func (o *orch) checkSession(ctx context.Context) error {
 	o.primary = de
 	o.out.Primary = o.primary
 	o.note("primary call %s", o.primary)
+	// The exact clock check: now_ms of /beat only moves while a session runs, so
+	// the preflight could only check whole seconds.
+	since := o.now()
+	if _, err := o.waitUntil(ctx, 10*time.Second, func() bool {
+		return o.d.Auto.Snapshot().BeatAt.After(since)
+	}); err != nil {
+		return err
+	}
+	if snap := o.d.Auto.Snapshot(); snap.BeatAt.After(since) {
+		if skew, precise, ok := snap.Beat.Skew(snap.BeatAt, true); ok && precise {
+			o.note("clock skew %s", skew.Round(time.Millisecond))
+			if skew.Abs() > time.Second {
+				return fmt.Errorf("%w: %s", ErrClockSkew, skew.Round(time.Millisecond))
+			}
+		}
+	} else {
+		o.note("no /beat within 10 s after the start: exact clock check skipped")
+	}
 	if !s.Station.CanSetCall {
 		return ErrNoCapability
 	}

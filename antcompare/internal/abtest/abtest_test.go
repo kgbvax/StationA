@@ -104,6 +104,43 @@ func TestPreflightOnlySendsNothing(t *testing.T) {
 	}
 }
 
+// Without a session 75auto keeps now_ms of /beat at its last view update, so a
+// stale now_ms must not fail the preflight; the exact check runs after the start.
+func TestIdleBeatWithStaleNowMs(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{IdleNowMs: 1}, func(c *Config) { c.PreflightOnly = true })
+	if _, err := h.run(); err != nil {
+		t.Fatalf("preflight: %v\n%s", err, h.out.String())
+	}
+	if !strings.Contains(h.out.String(), "ok   clock skew (whole seconds") {
+		t.Errorf("preflight output:\n%s", h.out.String())
+	}
+}
+
+// A clock that is off by less than the whole-second check can see passes the
+// preflight; the exact check after the start stops the test and cleans up.
+func TestExactSkewAfterStart(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{SkewMs: 1500, IdleNowMs: 1}, nil)
+	_, err := h.run()
+	if !errors.Is(err, ErrClockSkew) {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+}
+
+// The live 75auto answered start_session while its retained /state still said
+// "ended"; that must not end the test.
+func TestStaleEndedStateAfterStart(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{StaleEndedOnStart: true}, func(c *Config) { c.Duration = 6 * time.Minute })
+	out, err := h.run()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, h.fake.Describe())
+	}
+	if out.Blocks < 2 {
+		t.Errorf("blocks %d", out.Blocks)
+	}
+	h.assertSafe(true, "DL9ET")
+}
+
 func TestPreflightRefuses(t *testing.T) {
 	cases := []struct {
 		name string

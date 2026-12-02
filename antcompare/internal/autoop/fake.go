@@ -98,9 +98,16 @@ type FakeOptions struct {
 	DeferAlways      bool            // never executes
 	FailEcho         int             // the next n call changes get no echo (failed)
 	SkewMs           int64
-	LatchAfter       time.Duration // latch this long after the session start
-	OfflineAfter     time.Duration // go silent this long after the session start
-	AntennaHalts     int           // log this many antenna halts, one per minute from the session start
+	// StaleEndedOnStart publishes the accepted start_session result with the
+	// session still "ended", as the live 75auto did once: the running state
+	// follows with the next /state.
+	StaleEndedOnStart bool
+	// IdleNowMs is the now_ms of /beat while no session runs, as 75auto keeps
+	// the time of its last view update there (0 = the true time).
+	IdleNowMs    int64
+	LatchAfter   time.Duration // latch this long after the session start
+	OfflineAfter time.Duration // go silent this long after the session start
+	AntennaHalts int           // log this many antenna halts, one per minute from the session start
 	// HaltTookEffect turns each antenna halt line into took-effect 500 ms later, with
 	// a new time_ms and the same id (as 75auto does).
 	HaltTookEffect bool
@@ -492,6 +499,12 @@ func (f *Fake) cmdStart(w fakeWire) {
 	if f.o.AntennaHalts > 0 {
 		f.halts, f.nextHalt = f.o.AntennaHalts, f.now.Add(time.Minute)
 	}
+	if f.o.StaleEndedOnStart {
+		f.sess = SessionEnded
+		f.answer(w, true, "")
+		f.sess, f.dirty = SessionRunning, true
+		return
+	}
 	f.answer(w, true, "")
 }
 
@@ -590,7 +603,11 @@ func (f *Fake) Tick(now time.Time) {
 		}
 		if !f.o.NoBeat && now.Sub(f.lastBeat) >= 2*time.Second {
 			f.lastBeat = now
-			f.put(f.o.AutoPrefix+"/beat", Beat{TS: now.UTC().Format(time.RFC3339), StateSeq: f.seq, NowMs: f.nowMs(),
+			nowMs := f.nowMs()
+			if f.o.IdleNowMs != 0 && f.sess != SessionRunning {
+				nowMs = f.o.IdleNowMs
+			}
+			f.put(f.o.AutoPrefix+"/beat", Beat{TS: time.UnixMilli(f.nowMs()).UTC().Format(time.RFC3339), StateSeq: f.seq, NowMs: nowMs,
 				SlotOffsetMs: now.Sub(slotStart(now)).Milliseconds()}, false)
 		}
 	}

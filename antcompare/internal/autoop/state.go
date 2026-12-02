@@ -1,6 +1,9 @@
 package autoop
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // The subset of the 75auto documents that antcompare reads.
 
@@ -142,4 +145,20 @@ func parseState(b []byte) (State, error) {
 	var s State
 	err := json.Unmarshal(b, &s)
 	return s, err
+}
+
+// Skew is the clock offset of 75auto against the local clock from a /beat
+// received at local time at. While a session runs, now_ms is exact. Without a
+// session 75auto keeps now_ms at the time of its last view update, so the skew
+// comes from ts instead, which has whole seconds only (precise false): ts is the
+// time truncated to the second, so a clock in step gives -1 s .. 0 s.
+func (b Beat) Skew(at time.Time, running bool) (skew time.Duration, precise, ok bool) {
+	if running && b.NowMs > 0 {
+		return time.Duration(b.NowMs-at.UnixMilli()) * time.Millisecond, true, true
+	}
+	ts, err := time.Parse(time.RFC3339, b.TS)
+	if err != nil {
+		return 0, false, false
+	}
+	return ts.Sub(at), false, true
 }
