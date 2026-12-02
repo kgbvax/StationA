@@ -346,6 +346,7 @@ type Server struct {
 	cfgFn    func() config.PreviewConfig
 	log      *slog.Logger
 	cmdFn    func(action string) error // publishes a radio /cmd; nil = controls disabled
+	touchFn  func()                    // marks viewer demand (page / HLS request); nil = none
 	statusFn func() RadioStatus        // nil = /api/radio-status reports zeros
 	rec      Recordings                // nil = recording endpoints return 503
 }
@@ -387,6 +388,19 @@ func (s *Server) WithCmd(fn func(string) error) *Server {
 	return s
 }
 
+// WithTouch sets the callback that marks viewer demand. The player page and
+// every /hls/ request call it; the preview ffmpeg runs while it is fresh.
+func (s *Server) WithTouch(fn func()) *Server {
+	s.touchFn = fn
+	return s
+}
+
+func (s *Server) touch() {
+	if s.touchFn != nil {
+		s.touchFn()
+	}
+}
+
 // ListenAndServe runs until ctx is done. Always-on: with the preview sink
 // disabled it serves the player page with a playlist that is simply absent —
 // the page says "offline".
@@ -416,6 +430,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		s.touch()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(pageHTML))
@@ -465,6 +480,7 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write(b)
 	})
 	mux.HandleFunc("GET /hls/", func(w http.ResponseWriter, r *http.Request) {
+		s.touch()
 		name := strings.TrimPrefix(r.URL.Path, "/hls/")
 		if name == "" || strings.Contains(name, "/") || strings.Contains(name, "..") {
 			http.NotFound(w, r)
@@ -508,6 +524,7 @@ func (s *Server) recRoutes(mux *http.ServeMux) {
 	}
 	control := func(fn func() (recorder.Status, error)) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
+			s.touch() // a start while the preview is idle also wakes it
 			if noRecorder(w) {
 				return
 			}

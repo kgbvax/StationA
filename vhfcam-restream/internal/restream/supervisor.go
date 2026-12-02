@@ -38,6 +38,9 @@ type Supervisor struct {
 	lastBeat  atomic.Int64                       // unix nanos of the last ffmpeg progress line
 	enabledFn func() bool                        // nil = always enabled (sink gate)
 	argsFn    func(*config.Config, string) []string
+	demand    *Demand     // nil = run whenever enabled
+	onIdle    func()      // called after a run stopped for lack of demand
+	idleStop  atomic.Bool // the current run was cancelled for lack of demand
 }
 
 // New builds a Supervisor. reload is called on SIGHUP to re-read the config.
@@ -67,7 +70,24 @@ func (s *Supervisor) WithArgsFn(fn func(*config.Config, string) []string) *Super
 	return s
 }
 
+// WithDemand makes the sink demand-driven: ffmpeg starts when d becomes active
+// and stops when it lapses. onIdle (may be nil) runs after each idle stop, for
+// example to remove the stale playlist.
+func (s *Supervisor) WithDemand(d *Demand, onIdle func()) *Supervisor {
+	s.demand, s.onIdle = d, onIdle
+	return s
+}
+
 func (s *Supervisor) enabled() bool { return s.enabledFn == nil || s.enabledFn() }
+
+func (s *Supervisor) demanded() bool { return s.demand == nil || s.demand.Active() }
+
+func (s *Supervisor) demandWake() <-chan struct{} {
+	if s.demand == nil {
+		return nil
+	}
+	return s.demand.Wake()
+}
 
 // Reload requests a config re-read and stream restart (SIGHUP). Coalesces.
 func (s *Supervisor) Reload() {
@@ -114,12 +134,17 @@ func (s *Supervisor) Run(ctx context.Context) error {
 
 	backoff := time.Duration(s.cfg().RestartMinSec) * time.Second
 	for {
-		if !s.enabled() {
-			s.log.Info("sink disabled — idle")
+		if !s.enabled() || !s.demanded() {
+			if s.enabled() {
+				s.log.Info("no demand — idle")
+			} else {
+				s.log.Info("sink disabled — idle")
+			}
 			select {
 			case <-ctx.Done():
 				return nil
 			case <-s.wake: // config reload may have enabled the sink
+			case <-s.demandWake(): // a viewer or a recording wants the stream
 			}
 			backoff = time.Duration(s.cfg().RestartMinSec) * time.Second
 			continue
@@ -134,6 +159,24 @@ func (s *Supervisor) Run(ctx context.Context) error {
 
 		runCtx, cancel := context.WithCancel(ctx)
 		s.curCancel.Store(&cancel)
+		if s.demand != nil {
+			go func() {
+				t := time.NewTicker(time.Second)
+				defer t.Stop()
+				for {
+					select {
+					case <-runCtx.Done():
+						return
+					case <-t.C:
+						if !s.demand.Active() {
+							s.idleStop.Store(true)
+							cancel()
+							return
+						}
+					}
+				}
+			}()
+		}
 		start := time.Now()
 		err := s.runOnce(runCtx, cfg, src)
 		cancel()
@@ -141,12 +184,22 @@ func (s *Supervisor) Run(ctx context.Context) error {
 			return nil // service shutdown, not a stream failure
 		}
 
+		if s.idleStop.Swap(false) {
+			s.reloadHit.Store(false)
+			s.log.Info("no demand — stream stopped", "runtime", time.Since(start).Round(time.Second))
+			if s.onIdle != nil {
+				s.onIdle()
+			}
+			backoff = time.Duration(cfg.RestartMinSec) * time.Second
+			continue
+		}
+
 		if s.reloadHit.Swap(false) {
 			backoff = time.Duration(cfg.RestartMinSec) * time.Second
 			continue // restart immediately with the freshly-loaded config
 		}
 
-		if !s.enabled() { // sink was disabled by the reload — stop cleanly
+		if !s.enabled() || !s.demanded() { // sink was disabled by the reload — stop cleanly
 			continue
 		}
 

@@ -80,6 +80,11 @@ type PreviewConfig struct {
 	HlsTimeS int    `toml:"hls_time_s"`
 	ListSize int    `toml:"hls_list_size"`
 
+	// IdleStopS makes the preview demand-driven: ffmpeg runs only while a
+	// page or HLS request arrived in the last IdleStopS seconds, or a
+	// recording runs. 0 = always on (the behavior before 2026-12-02).
+	IdleStopS int `toml:"idle_stop_s"`
+
 	// RadioAudio is the UDP bind address receiving the IC-9700's
 	// demodulated audio from the icom9700-radio-bridge (S16LE 48 kHz mono,
 	// e.g. ":45031"). Empty (default) = the preview carries the camera's
@@ -144,6 +149,7 @@ func Default() Config {
 			Dir:                "/run/vhfcam-restream/preview",
 			HlsTimeS:           2,
 			ListSize:           6,
+			IdleStopS:          60,
 			RadioAudioCmdTopic: "muehle/uhf/radio/cmd",
 		},
 		Record: RecordConfig{
@@ -233,6 +239,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Preview.Enabled && (c.Preview.Dir == "" || c.Preview.HlsTimeS <= 0 || c.Preview.ListSize <= 0) {
 		return fmt.Errorf("config: preview.dir, preview.hls_time_s and preview.hls_list_size must be set when enabled")
+	}
+	if c.Preview.IdleStopS < 0 {
+		return fmt.Errorf("config: preview.idle_stop_s must be >= 0 (0 = always on)")
 	}
 	return c.Record.validate()
 }

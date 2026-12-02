@@ -143,6 +143,16 @@ which copies the preview's segments (see Recording):
    posture as testui. The preview is deliberately a separate process so a
    YouTube/internet outage never blanks the LAN view; sink toggles apply via
    SIGHUP (the idle supervisor waits on the reload wake).
+   **Demand-driven since 2026-12-02** (`[preview] idle_stop_s`, default 60,
+   0 = always on): the preview ffmpeg (x264 + overlay, ~40 % of a core) runs
+   only while `GET /` or `GET /hls/*` was requested in the last `idle_stop_s`
+   seconds, or a recording runs (holder `recording` in `restream.Demand`).
+   After the last viewer it stops and the stale playlist/segments are
+   removed, so the page says "offline"; the next request starts it again
+   (~10 s until video, the page retries every 5 s). `/api/radio-status`
+   polls do NOT count as demand. `POST /api/rec/start` while idle wakes the
+   preview but still answers 503 `ErrNoPreview`; retry after ~10 s. The
+   YouTube sink is independent and unaffected.
    **Radio audio** (`radio_audio`, e.g. ":45031"): replaces the camera's
    audio track with the IC-9700's demodulated audio. The bridge publishes
    S16LE/48 kHz/mono UDP datagrams; `internal/preview.StartAudioSource` binds

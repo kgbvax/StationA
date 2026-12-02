@@ -48,6 +48,10 @@ youtube_enabled = true
 [preview]
 enabled   = true
 http_addr = ":8083"
+# Demand-driven: the preview ffmpeg runs only while the player page or an
+# HLS request arrived within the last idle_stop_s seconds, or a recording
+# runs. 0 = always on. The first viewer waits ~10 s for the stream to start.
+idle_stop_s = 60
 # Radio audio (optional): UDP bind receiving the IC-9700's demodulated
 # audio from icom9700-radio-bridge (S16LE 48 kHz mono). When set, the
 # preview audio is the RADIO's audio (camera audio is replaced) and the

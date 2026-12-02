@@ -121,6 +121,11 @@ func main() {
 	// Radio-audio demand holders: the page's connect button and a running
 	// recording. The radio audio flows while anyone holds it.
 	demand := &preview.AudioDemand{}
+	// Preview demand: the preview ffmpeg runs while a page or HLS request is
+	// fresh (preview.idle_stop_s) or a recording runs.
+	pvDemand := restream.NewDemand(func() time.Duration {
+		return time.Duration(curCfg.Load().Preview.IdleStopS) * time.Second
+	})
 	// Recorder: follows the preview's HLS; wired to the demand below.
 	rec := recorder.New(func() config.Config { return *curCfg.Load() },
 		logger.With("component", componentName, "subcomponent", "recorder")).
@@ -135,7 +140,8 @@ func main() {
 			st.AudioHolders = demand.Holders()
 			return st
 		}).
-		WithRecorder(rec)
+		WithRecorder(rec).
+		WithTouch(pvDemand.Touch)
 	go func() {
 		if err := pvSrv.ListenAndServe(ctx); err != nil {
 			logger.Error("preview http server", "err", err)
@@ -183,7 +189,18 @@ func main() {
 		WithEnabled(func() bool { return ytEnabled.Load() })
 	pvSup := restream.New(cfg, reload, sinkLog.With("sink", "preview")).
 		WithEnabled(func() bool { return curCfg.Load().Preview.Enabled }).
-		WithArgsFn(restream.BuildPreviewArgs)
+		WithArgsFn(restream.BuildPreviewArgs).
+		WithDemand(pvDemand, func() {
+			// Remove the stale playlist and segments so a late viewer sees
+			// "offline" instead of replaying old video.
+			dir := curCfg.Load().Preview.Dir
+			for _, pat := range []string{"live.m3u8*", "seg_*.ts*"} {
+				old, _ := filepath.Glob(filepath.Join(dir, pat))
+				for _, f := range old {
+					_ = os.Remove(f)
+				}
+			}
+		})
 
 	sighup := make(chan os.Signal, 1)
 	signal.Notify(sighup, syscall.SIGHUP)
@@ -260,6 +277,7 @@ func main() {
 	// A recording holds the radio audio for its whole duration; audio_on
 	// goes out at once instead of waiting for the next heartbeat.
 	rec.WithOnActive(func(active bool) {
+		pvDemand.Hold(preview.HolderRecording, active)
 		before, after := demand.Set(preview.HolderRecording, active)
 		switch {
 		case !before && after:
