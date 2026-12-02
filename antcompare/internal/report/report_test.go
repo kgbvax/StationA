@@ -138,7 +138,7 @@ func TestRenderFull(t *testing.T) {
 	out := render(t, fixture(), meta)
 	text := html.UnescapeString(out)
 	for _, want := range []string{"<html", "</html>", "</body>", "</head>", "<title>40 m vertical vs fan dipole</title>",
-		"fan dipole vs vertical: +1.4 dB [+0.6, +2.2], B better", "DL9ET, DL9ET/P", "JO32WE", "includes any effect of the callsign itself",
+		"fan dipole stronger by 1.4 dB (95 % CI 0.6 to 2.2 dB): fan dipole better", "▲ fan dipole better", "▼ vertical better", "outward: fan dipole better", "DL9ET, DL9ET/P", "JO32WE", "includes any effect of the callsign itself",
 		"Drift:", "wire axis 315", "Holm", "20 minutes", "<b>escaped</b>", "run1", "no-slot", "<title>DL3X"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q", want)
@@ -160,6 +160,22 @@ func TestRenderFull(t *testing.T) {
 	}
 	if strings.Count(out, `id="land"`) != 1 {
 		t.Errorf("land must be defined once")
+	}
+	// B minus A appears only in the explanatory sentences, never on a chart,
+	// in a table or in a verdict.
+	for _, bad := range []string{"B−A", "B − A", ">B better", ">A better", ", B better", ", A better"} {
+		if strings.Contains(text, bad) {
+			i := strings.Index(text, bad)
+			t.Errorf("report contains %q near %q", bad, text[max(0, i-60):min(len(text), i+60)])
+		}
+	}
+	if got := strings.Count(text, "B minus A"); got != 2 {
+		t.Errorf("\"B minus A\" %d times, want 2 (verdict and pairing explanation)", got)
+	}
+	for _, want := range []string{"fan dipole − vertical (dB)", "stations: fan dipole better / vertical better", "class=\"tick hint-b\"", "class=\"tick hint-a\""} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q", want)
+		}
 	}
 	t.Logf("report size %d bytes", len(out))
 }
@@ -258,5 +274,86 @@ func TestGolden(t *testing.T) {
 	}
 	if string(want) != out {
 		t.Errorf("output differs from %s (run go test -update and review the diff)", path)
+	}
+}
+
+func TestRenderLongLabels(t *testing.T) {
+	res := fixture()
+	res.A.Label = "Vertical with elevated radials at the garden fence"
+	res.B.Label = "Fan dipole 80/40 m inverted V at 12 m"
+	text := html.UnescapeString(render(t, res, meta))
+	// The lower series panel (100 px) and the hour bars cannot hold the full axis
+	// title: they get the short one.
+	if !strings.Contains(text, ">difference (dB)<") {
+		t.Error("no short axis title")
+	}
+	for _, m := range regexp.MustCompile(`rotate\(-90[^>]*>([^<]*)<`).FindAllStringSubmatch(text, -1) {
+		if float64(len([]rune(m[1])))*charW > 276 {
+			t.Errorf("axis title %q too long for any panel", m[1])
+		}
+	}
+	// Chart text shortens the names; captions and tooltips keep them in full.
+	if !strings.Contains(text, "▲ "+chartName(res.B.Label)+" better") || !strings.HasSuffix(chartName(res.B.Label), "…") {
+		t.Errorf("hint does not use the shortened name %q", chartName(res.B.Label))
+	}
+	if strings.Contains(text, "▲ "+res.B.Label) {
+		t.Error("hint carries the full long name")
+	}
+	if !strings.Contains(text, res.B.Label+" stronger by") {
+		t.Error("full name missing from the text")
+	}
+}
+
+func TestRenderControlAndNames(t *testing.T) {
+	res := fixture()
+	res.TX.Control, res.RX.Control = true, true
+	res.TX.CallMixed, res.RX.CallMixed = false, false
+	text := html.UnescapeString(render(t, res, meta))
+	for _, want := range []string{"call DL9ET/P stronger by 1.4 dB", "▲ call DL9ET/P better", "▼ call DL9ET better",
+		"Control run: both calls ran on antenna A (vertical)", "control run, both calls on vertical", "block gap between the call DL9ET and the call DL9ET/P observation"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("control run: missing %q", want)
+		}
+	}
+	if strings.Contains(text, "fan dipole stronger") || strings.Contains(text, "fan dipole better") {
+		t.Error("control run names the antenna B")
+	}
+
+	// Unknown calls: gamma and the call-mixed warning fall back to neutral names.
+	res = fixture()
+	m := meta
+	m.Calls = nil
+	text = html.UnescapeString(render(t, res, m))
+	for _, want := range []string{"Call effect (gamma, secondary call minus primary call): secondary call stronger by 0.3 dB",
+		"Call A always ran on vertical and call B on fan dipole"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("unknown calls: missing %q", want)
+		}
+	}
+}
+
+func TestRenderNoStations(t *testing.T) {
+	res := fixture()
+	res.TX.Overall = analysis.Estimate{Verdict: analysis.VerdictTooFew}
+	text := html.UnescapeString(render(t, res, meta))
+	if !strings.Contains(text, "<li>0 stations, 0 pairs</li>") {
+		t.Error("no-data sub-line is not just the counts")
+	}
+	if strings.Contains(text, "stronger at 0 stations") {
+		t.Error("no-data sub-line names a stronger antenna")
+	}
+}
+
+func TestDiffCINoDifference(t *testing.T) {
+	nm := analysis.Names{A: "vertical", B: "fan dipole"}
+	got := diffCI(nm, analysis.Estimate{Theta: -0.02, CILo: -1.04, CIHi: 0.9})
+	if want := "no difference (95 % CI -1.0 to +0.9 dB, positive = fan dipole stronger)"; got != want {
+		t.Errorf("diffCI = %q, want %q", got, want)
+	}
+	if got := diffCI(nm, analysis.Estimate{Theta: -2, CILo: -3, CIHi: -0.04}); got != "vertical stronger by 2.0 dB (95 % CI 0.0 to 3.0 dB)" {
+		t.Errorf("diffCI = %q", got)
+	}
+	if got := diffClass(nm, 0.01); got != "dn" {
+		t.Errorf("diffClass(0.01) = %q", got)
 	}
 }

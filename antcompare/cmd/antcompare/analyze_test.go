@@ -94,7 +94,7 @@ func TestAnalyzePoolRuns(t *testing.T) {
 			t.Errorf("missing %s", name)
 		}
 	}
-	if !strings.Contains(out.String(), "B better") || !strings.Contains(out.String(), "Report: "+path) {
+	if !strings.Contains(out.String(), "TX (who hears me)  Fan dipole stronger by 2.5 dB (95% CI 1.0 .. 4.0 dB), 20 stations, 30 pairs: Fan dipole better") || !strings.Contains(out.String(), "Report: "+path) {
 		t.Errorf("output:\n%s", out.String())
 	}
 	id := filepath.Base(filepath.Dir(path))
@@ -133,7 +133,7 @@ func TestAnalyzePoolRuns(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := doRuns(st, true, store.Filter{}, &out); err != nil || !strings.Contains(out.String(), id) || !strings.Contains(out.String(), "B better") {
+	if err := doRuns(st, true, store.Filter{}, &out); err != nil || !strings.Contains(out.String(), id) || !strings.Contains(out.String(), "Fan dipole stronger by 2.5 dB, Fan dipole better") {
 		t.Errorf("runs: %v\n%s", err, out.String())
 	}
 }
@@ -221,5 +221,37 @@ func TestAnalyzeTwoCallSession(t *testing.T) {
 	}
 	if strings.Join(gotCalls, ",") != "DL9ET,DL9ET/P" || !gotExpectB {
 		t.Errorf("-call dl9et: fetch calls %v expectB %v", gotCalls, gotExpectB)
+	}
+}
+
+func TestWriteVerdictsNames(t *testing.T) {
+	res := analysis.Result{
+		A:  analysis.Antenna{Port: "port3", Label: "Vertical"},
+		B:  analysis.Antenna{Port: "port6", Label: "Fan dipole"},
+		TX: analysis.DirResult{Overall: analysis.Estimate{Theta: 0.02, CILo: -1.04, CIHi: 0.94, Stations: 20, Pairs: 30, Verdict: analysis.VerdictEqual}},
+		RX: analysis.DirResult{Overall: analysis.Estimate{Verdict: analysis.VerdictTooFew}},
+	}
+	var b strings.Builder
+	writeVerdicts(&b, res, []string{"DL9ET", "DL9ET/P"})
+	out := b.String()
+	for _, want := range []string{
+		"TX (who hears me)  no difference (95% CI -1.0 .. +0.9 dB, positive = Fan dipole stronger), 20 stations, 30 pairs",
+		"RX (who I hear)    no data\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "too few data") {
+		t.Errorf("no-data line repeats the verdict:\n%s", out)
+	}
+
+	// control run: the sides are the calls
+	res.TX.Control, res.RX.Control = true, true
+	res.TX.Overall.Theta, res.TX.Overall.Verdict = -2, analysis.VerdictABetter
+	b.Reset()
+	writeVerdicts(&b, res, []string{"DL9ET", "DL9ET/P"})
+	if out := b.String(); !strings.Contains(out, "call DL9ET stronger by 2.0 dB") || !strings.Contains(out, ": call DL9ET better") || strings.Contains(out, "Vertical") {
+		t.Errorf("control run:\n%s", out)
 	}
 }

@@ -61,16 +61,18 @@ type SpotCounts struct {
 
 // Meta describes one stored run (meta.json).
 type Meta struct {
-	ID            string      `json:"id"`
-	Created       time.Time   `json:"created"`
-	Band          string      `json:"band"`
-	Start         time.Time   `json:"start"`
-	End           time.Time   `json:"end"`
-	Calls         []string    `json:"calls,omitempty"`
-	Loc           string      `json:"loc,omitempty"`
-	A             Antenna     `json:"a"`
-	B             Antenna     `json:"b"`
-	Tag           string      `json:"tag,omitempty"`
+	ID      string    `json:"id"`
+	Created time.Time `json:"created"`
+	Band    string    `json:"band"`
+	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
+	Calls   []string  `json:"calls,omitempty"`
+	Loc     string    `json:"loc,omitempty"`
+	A       Antenna   `json:"a"`
+	B       Antenna   `json:"b"`
+	Tag     string    `json:"tag,omitempty"`
+	// Control is "calls" for a control run (both calls on antenna A).
+	Control       string      `json:"control,omitempty"`
 	SessionSHA256 string      `json:"session_sha256,omitempty"`
 	Spots         *SpotCounts `json:"spots,omitempty"`
 	TX            *Verdict    `json:"tx,omitempty"`

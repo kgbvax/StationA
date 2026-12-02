@@ -180,7 +180,22 @@ func TestBuildAndHB9HITShape(t *testing.T) {
 
 	var buf bytes.Buffer
 	WriteSummary(&buf, tl, f, st)
-	if !strings.Contains(buf.String(), "mean +6.0 dB") {
-		t.Errorf("summary:\n%s", buf.String())
+	sum := buf.String()
+	for _, want := range []string{
+		"Antenna A: Vertical (port3), antenna B: Fan dipole (port6)",
+		// TX: positive difference, B is stronger.
+		"1 stations heard on both antennas: Fan dipole stronger by 6.0 dB on average (median 6.0 dB)",
+		"NW              1 stations   +6.0 dB (median  +6.0)  Fan dipole stronger",
+		// RX: negative difference, A is stronger.
+		"1 stations heard on both antennas: Vertical stronger by 3.0 dB on average (median 3.0 dB)",
+		"<500 km         1 stations   -3.0 dB (median  -3.0)  Vertical stronger",
+		"positive = Fan dipole stronger, negative = Vertical stronger",
+	} {
+		if !strings.Contains(sum, want) {
+			t.Errorf("summary misses %q:\n%s", want, sum)
+		}
+	}
+	if strings.Contains(sum, " minus Vertical, ") || strings.Contains(sum, "better, ") {
+		t.Errorf("summary still has the old wording:\n%s", sum)
 	}
 }
