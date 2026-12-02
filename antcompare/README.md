@@ -126,7 +126,8 @@ Labels: a TX spot of call A is antenna A and a TX spot of call B is antenna B, w
 time stamp. The time stamp only picks the block: the latest slot, at most 5 minutes before
 the stamp, in which that call was transmitted. If the recorded port of that slot is not the
 call's antenna, the spot is dropped and counted. RX spots carry the configured call (WSJT-X
-reports to PSKReporter under it), so they are labelled by the port of their receive slot.
+reports to PSKReporter under it; the start event records it), so they are labelled by the port
+of their receive slot, and in a control run by the call that was active in it.
 
 ### Safety
 
