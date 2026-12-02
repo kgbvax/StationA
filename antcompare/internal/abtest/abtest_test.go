@@ -619,20 +619,20 @@ func TestNoAutoopSwitchesOnly(t *testing.T) {
 	}
 }
 
-func TestSwapAndControl(t *testing.T) {
-	// Swap after 2 blocks: block 2 (side A) carries call B on port A.
+func TestFixedCallsAndControl(t *testing.T) {
+	// Call A always goes with antenna A and call B with antenna B, for every block.
 	h := newHarness(t, autoop.FakeOptions{}, nil)
 	o := &orch{cfg: h.cfg}
-	o.cfg.SwapEvery = 2
-	want := []struct{ call, port string }{
-		{"DL9ET/A", "port3"}, {"DL9ET/B", "port6"}, {"DL9ET/B", "port3"}, {"DL9ET/A", "port6"}, {"DL9ET/A", "port3"},
-	}
-	for j, w := range want {
-		if c, p := o.assign(j); c != w.call || p != w.port {
-			t.Errorf("block %d: %s/%s, want %s/%s", j, c, p, w.call, w.port)
+	for j := 0; j < 40; j++ {
+		want, wantPort := "DL9ET/A", "port3"
+		if j%2 == 1 {
+			want, wantPort = "DL9ET/B", "port6"
+		}
+		if c, p := o.assign(j); c != want || p != wantPort {
+			t.Errorf("block %d: %s/%s, want %s/%s", j, c, p, want, wantPort)
 		}
 	}
-	o.cfg.SwapEvery, o.cfg.Control = 0, "calls"
+	o.cfg.Control = "calls"
 	for j, c := range []string{"DL9ET/A", "DL9ET/B", "DL9ET/A", "DL9ET/B"} {
 		if got, p := o.assign(j); got != c || p != "port3" {
 			t.Errorf("control block %d: %s/%s", j, got, p)

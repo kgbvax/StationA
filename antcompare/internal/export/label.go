@@ -1,6 +1,9 @@
 package export
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Direction of a spot relative to the station under test.
 const (
@@ -18,7 +21,52 @@ const (
 	// Two-call test: the sender call is checked against the call WSJT-X had active.
 	DropCallNotActive = "call not active in the slot"
 	DropCallPort      = "call and port disagree"
+	DropNoCallTX      = "no transmission of the call before the report"
 )
+
+// callReportWindow is how far back a TX report of a two-call test looks for a slot in
+// which its call was transmitted.
+const callReportWindow = 5 * 60 // seconds
+
+// labelByCall labels a TX report of a two-call test by its sender call alone: call A
+// is antenna A and call B is antenna B (in a control run both use antenna A and the
+// call is the side). The report's time stamp does not decide the antenna. It only
+// picks the slot, and so the block, the report belongs to: the latest slot that
+// starts at or before t+2 s in which this call was transmitted, at most 5 minutes
+// back. The recorded port of that slot must be the call's antenna.
+func (tl Timeline) labelByCall(used string, t int64) (label, port string, slot time.Time, reason string) {
+	switch tl.callSide(used) {
+	case "A":
+		label, port = tl.A.Label, tl.A.Port
+	case "B":
+		label, port = tl.B.Label, tl.B.Port
+	default:
+		return "", "", time.Time{}, DropCallNotActive
+	}
+	if tl.Control == "calls" {
+		port = tl.A.Port
+	}
+	found := false
+	for s := floorSlot(t + earlySlack); s >= t-callReportWindow; s -= SlotSeconds {
+		from := time.Unix(s, 0)
+		if from.Before(tl.Start) {
+			break
+		}
+		if from.After(tl.End) || !tl.TXIn(from, from.Add(SlotSeconds*time.Second)) ||
+			!strings.EqualFold(callAtSlot(tl, from), used) {
+			continue
+		}
+		slot, found = from, true
+		break
+	}
+	if !found {
+		return "", "", time.Time{}, DropNoCallTX
+	}
+	if tl.StablePort(slot, slot.Add(slotSignal)) != port {
+		return "", "", time.Time{}, DropCallPort
+	}
+	return label, port, slot, ""
+}
 
 // LabelSpot finds the antenna that was on the air for a spot at unix time t.
 //

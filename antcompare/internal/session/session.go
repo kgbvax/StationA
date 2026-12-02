@@ -104,10 +104,9 @@ type Event struct {
 	Block   int       `json:"block,omitempty"`
 
 	// Start event of a two-call test.
-	CallA     string `json:"call_a,omitempty"`
-	CallB     string `json:"call_b,omitempty"`
-	Control   string `json:"control,omitempty"` // "calls": the antenna stays on A, only the calls alternate
-	SwapEvery int    `json:"swap_every,omitempty"`
+	CallA   string `json:"call_a,omitempty"`
+	CallB   string `json:"call_b,omitempty"`
+	Control string `json:"control,omitempty"` // "calls": the antenna stays on A, only the calls alternate
 
 	// Payloads of the two-call test kinds; nil (and absent) in old files.
 	AutoOp *AutoOpEvent `json:"autoop,omitempty"`

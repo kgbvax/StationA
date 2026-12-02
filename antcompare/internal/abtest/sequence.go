@@ -16,8 +16,9 @@ import (
 func (o *orch) guard(ctx context.Context, _ *run.Station) error { return o.supervise(ctx) }
 
 // assign is the call and the port of block j (block 0 = A side). Block j is on side
-// A when j is even. With -swap-every S the calls swap over the antennas every S
-// blocks; with -control calls the antenna stays on A and only the calls alternate.
+// A when j is even. Call A always goes with antenna A and call B with antenna B, so a
+// report's sender call alone tells the antenna. With -control calls the antenna stays
+// on A and only the calls alternate.
 func (o *orch) assign(j int) (call, port string) {
 	cfg := o.cfg
 	callA, callB := strings.ToUpper(cfg.CallA), strings.ToUpper(cfg.CallB)
@@ -28,17 +29,9 @@ func (o *orch) assign(j int) (call, port string) {
 		}
 		return callA, cfg.A.Port
 	}
-	swapped := cfg.SwapEvery > 0 && (j/cfg.SwapEvery)%2 == 1
 	call, port = callA, cfg.A.Port
 	if sideB {
 		call, port = callB, cfg.B.Port
-	}
-	if swapped {
-		if sideB {
-			call = callA
-		} else {
-			call = callB
-		}
 	}
 	if cfg.Control == "calls" {
 		port = cfg.A.Port

@@ -13,8 +13,9 @@ import (
 type Options struct {
 	Call string // own callsign as sent to PSKReporter (call A)
 	// CallB is the second callsign of a two-call test ("" = one call). With call
-	// events in the session, a TX spot counts only when its sender is the call that
-	// was active in its slot and the antenna of that call agrees with the port.
+	// events in the session, the sender call of a TX spot alone gives the antenna
+	// (call A = antenna A, call B = antenna B). RX spots carry the configured call
+	// (WSJT-X reports to PSKReporter under it), the base call of Call.
 	CallB string
 	Loc   string // own 6-character locator
 	Mode  string // mode label for the page, e.g. "FT8"
@@ -50,24 +51,6 @@ func callAtSlot(tl Timeline, slot time.Time) string {
 	return c
 }
 
-// checkCall is the callsign-first check of a spot in a two-call test. A TX spot
-// must carry the call that was active in its slot, and the antenna requested for
-// that call must be the port on the air. An RX spot (the receiver call stays the
-// configured call) needs no call check.
-func (tl Timeline) checkCall(dir, used, port string, slot time.Time) string {
-	if dir != DirTX {
-		return ""
-	}
-	active, reqPort := tl.CallAt(slot.Add(500 * time.Millisecond))
-	if !strings.EqualFold(active, used) {
-		return DropCallNotActive
-	}
-	if reqPort != "" && reqPort != port && tl.Control != "calls" {
-		return DropCallPort
-	}
-	return ""
-}
-
 // buildLabelled is the labelling loop shared by Build and BuildRun. accept (may be
 // nil) is called for every labelled spot; if it returns false the spot is counted as
 // dropped (DropNoSlot) instead of kept.
@@ -79,6 +62,13 @@ func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labell
 		rowB = callB
 	}
 	own := func(c string) bool { return strings.EqualFold(c, call) || (callB != "" && strings.EqualFold(c, callB)) }
+	twoCalls := callB != "" && tl.HasCalls()
+	// In a two-call test WSJT-X still reports what it hears under the configured call.
+	rxCall := call
+	if twoCalls {
+		rxCall = BaseCall(call)
+	}
+	ownRX := func(c string) bool { return own(c) || strings.EqualFold(c, rxCall) }
 	st := Stats{Fetched: len(spots), Kept: map[string]map[string]int{}, Dropped: map[string]map[string]int{}}
 	f := HBFile{
 		App: "hb9hit-ft8-compare", Version: 1, AppVersion: "1.68",
@@ -99,34 +89,33 @@ func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labell
 		switch {
 		case own(s.Sender):
 			dir, other, used = DirTX, s.Receiver, strings.ToUpper(s.Sender)
-		case own(s.Receiver):
+		case ownRX(s.Receiver):
 			dir, other, used = DirRX, s.Sender, strings.ToUpper(s.Receiver)
 		default:
 			st.Skipped++
 			continue
 		}
-		label, port, slot, reason := tl.labelSpotSlot(dir, s.T)
+		var label, port, reason string
+		var slot time.Time
+		if twoCalls && dir == DirTX {
+			label, port, slot, reason = tl.labelByCall(used, s.T)
+		} else {
+			label, port, slot, reason = tl.labelSpotSlot(dir, s.T)
+			if label != "" && twoCalls && tl.Control == "calls" {
+				// RX in a control run: the antenna stays on A; the call decides the side.
+				switch tl.callSide(callAtSlot(tl, slot)) {
+				case "A":
+					label = tl.A.Label
+				case "B":
+					label = tl.B.Label
+				default:
+					label, reason = "", DropCallNotActive
+				}
+			}
+		}
 		if label == "" {
 			bump(st.Dropped, dir, reason)
 			continue
-		}
-		if tl.HasCalls() {
-			if reason := tl.checkCall(dir, used, port, slot); reason != "" {
-				bump(st.Dropped, dir, reason)
-				continue
-			}
-			if tl.Control == "calls" {
-				// The antenna stays on A; the call decides the side.
-				side := tl.callSide(callAtSlot(tl, slot))
-				if side == "" {
-					bump(st.Dropped, dir, DropCallNotActive)
-					continue
-				}
-				label = tl.A.Label
-				if side == "B" {
-					label = tl.B.Label
-				}
-			}
 		}
 		if accept != nil && !accept(labelled{Spot: s, Dir: dir, Other: other, Label: label, Port: port, Slot: slot, Call: used}) {
 			bump(st.Dropped, dir, DropNoSlot)

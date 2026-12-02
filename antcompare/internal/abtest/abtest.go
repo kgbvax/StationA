@@ -90,15 +90,14 @@ type Config struct {
 	CallA, CallB string // call B "" = one call (the same barrier, the same call each time)
 	// Primary is the configured call of WSJT-X, used for regular operation. The
 	// session must start on it, and the cleanup goes back to it. "" = CallA.
-	Primary   string
-	Block     int // slots per block: even, at least 6
-	Duration  time.Duration
-	Warmup    time.Duration
-	SwapEvery int    // blocks; 0 = never swap the calls over the antennas
-	Control   string // "calls": the antenna stays on A, only the calls alternate
-	Mode      string // "auto" (CQ through 75auto) or "observe" (no TX)
-	NoAutoop  bool   // antenna switching only, no 75auto
-	RuleSet   string
+	Primary  string
+	Block    int // slots per block: even, at least 6
+	Duration time.Duration
+	Warmup   time.Duration
+	Control  string // "calls": the antenna stays on A, only the calls alternate
+	Mode     string // "auto" (CQ through 75auto) or "observe" (no TX)
+	NoAutoop bool   // antenna switching only, no 75auto
+	RuleSet  string
 	// PreflightOnly stops after the preflight.
 	PreflightOnly bool
 	// Wake, if set, is called when auto-op is offline (the shack PC sleeps); the
@@ -121,8 +120,6 @@ func (c *Config) Validate() error {
 		return errors.New("-control calls needs two calls and 75auto")
 	case c.Duration <= 0:
 		return errors.New("duration must be positive")
-	case c.SwapEvery < 0:
-		return errors.New("swap-every must not be negative")
 	case c.Warmup < 0:
 		return errors.New("warmup must not be negative")
 	case !c.NoAutoop && c.maxS() > maxSessionS:
@@ -243,7 +240,7 @@ func Test(ctx context.Context, d Deps, cfg Config) (*Outcome, error) {
 	rc := run.Config{
 		Prefix: cfg.Prefix, Band: cfg.Band, A: cfg.A, B: cfg.B, Block: cfg.Block, Duration: cfg.Duration,
 		Clock: d.Clock, CallA: strings.ToUpper(cfg.CallA), CallB: strings.ToUpper(cfg.CallB),
-		Control: cfg.Control, SwapEvery: cfg.SwapEvery, CheckOnly: cfg.PreflightOnly,
+		Control: cfg.Control, CheckOnly: cfg.PreflightOnly,
 		Prepare: o.prepare, Boundary: o.boundary, Guard: o.guard, OnEnd: o.cleanup,
 	}
 	err := run.Run(ctx, d.Bus, rc, d.Writer, d.Log)

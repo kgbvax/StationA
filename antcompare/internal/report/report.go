@@ -256,7 +256,7 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 		bx.Sub = append(bx.Sub, fmt.Sprintf("Strong signals only (both SNR >= %d dB): %s dB %s, %d stations", opt.StrongSNR, fsigned(dr.Strong.Theta, 1), ciText(*dr.Strong), dr.Strong.Stations))
 	}
 	if dr.CallMixed {
-		bx.Warn = append(bx.Warn, "Only one call mapping was used, so the overall figure mixes the antenna effect with the effect of the callsign itself.")
+		bx.Warn = append(bx.Warn, "Call A always ran on antenna A and call B on antenna B, so the overall figure includes any effect of the callsign itself. A control run (-control calls) measures that effect.")
 	}
 	if dr.DriftFlag {
 		bx.Warn = append(bx.Warn, "Drift: the order-balanced estimate differs from the overall one, so conditions changed between neighbouring blocks. Treat the result with care.")

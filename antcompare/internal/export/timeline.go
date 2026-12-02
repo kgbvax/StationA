@@ -25,7 +25,6 @@ type Timeline struct {
 	// WSJT-X reported as active (time ordered).
 	CallA, CallB string
 	Control      string // "calls": the antenna stays on A, only the calls alternate
-	SwapEvery    int
 	calls        []callAt
 	// Counts of what happened in the run, for the data-quality notes.
 	Quality Quality
@@ -83,7 +82,7 @@ func NewTimeline(evs []session.Event) Timeline {
 				tl.B = *e.B
 			}
 			tl.CallA, tl.CallB = strings.ToUpper(e.CallA), strings.ToUpper(e.CallB)
-			tl.Control, tl.SwapEvery = e.Control, e.SwapEvery
+			tl.Control = e.Control
 		case session.KindCall:
 			if e.Call == nil {
 				break
