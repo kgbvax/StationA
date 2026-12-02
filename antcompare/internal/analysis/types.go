@@ -58,18 +58,21 @@ type Obs struct {
 
 // Run is the input of one test run.
 type Run struct {
-	ID       string    `json:"id"`
-	Band     string    `json:"band"`
-	Loc      string    `json:"loc"` // own locator
-	Lat, Lon float64   `json:"-"`   // own position (centre of Loc)
-	A        Antenna   `json:"a"`
-	B        Antenna   `json:"b"`
-	CallA    string    `json:"call_a,omitempty"` // primary call (A side unless swapped)
-	CallB    string    `json:"call_b,omitempty"` // secondary call ("" = one-call run)
-	Start    time.Time `json:"start"`
-	End      time.Time `json:"end"`
-	Blocks   []Block   `json:"blocks"`
-	Obs      []Obs     `json:"-"`
+	ID       string  `json:"id"`
+	Band     string  `json:"band"`
+	Loc      string  `json:"loc"` // own locator
+	Lat, Lon float64 `json:"-"`   // own position (centre of Loc)
+	A        Antenna `json:"a"`
+	B        Antenna `json:"b"`
+	CallA    string  `json:"call_a,omitempty"` // the call on side A
+	CallB    string  `json:"call_b,omitempty"` // the call on side B ("" = one-call run)
+	// Control is "calls" for a control run: both calls on antenna A, so B minus A is
+	// the effect of the callsign itself.
+	Control string    `json:"control,omitempty"`
+	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
+	Blocks  []Block   `json:"blocks"`
+	Obs     []Obs     `json:"-"`
 	// Dropped counts reports that could not be labelled, per direction and reason.
 	Dropped map[string]map[string]int `json:"dropped,omitempty"`
 	// Quality notes recorded during the run (deferred call changes, halts, parity, ...).
@@ -208,6 +211,7 @@ type DirResult struct {
 	DriftFlag bool           `json:"drift_flag,omitempty"`
 	Strong    *Estimate      `json:"strong,omitempty"`     // both SNRs >= StrongSNR
 	CallMixed bool           `json:"call_mixed,omitempty"` // Overall includes the call effect (one mapping only)
+	Control   bool           `json:"control,omitempty"`    // every run is a control run: Overall is the call effect
 	Sectors   []Stratum      `json:"sectors"`
 	Distance  []Stratum      `json:"distance"`
 	PathClass []Stratum      `json:"path_class"`

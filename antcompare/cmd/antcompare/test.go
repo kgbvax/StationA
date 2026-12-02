@@ -47,7 +47,6 @@ func cmdTest(args []string, log *slog.Logger) error {
 	primary := fs.String("call", "DL9ET", "configured call of WSJT-X for regular operation; the test starts and ends on it")
 	callA := fs.String("call-a", "DL9ET/A", "test call on antenna A (base call + suffix, in [remote] my_calls)")
 	callB := fs.String("call-b", "DL9ET/B", "test call on antenna B; empty = one call (call A on both antennas)")
-	swap := fs.Int("swap-every", 10, "swap which call goes on which antenna every N blocks (0 = never)")
 	control := fs.String("control", "", "\"calls\": the antenna stays on A and only the calls alternate (control run)")
 	a := fs.String("a", "port3:Vertical", "reference antenna port:label")
 	b := fs.String("b", "port6:Fan dipole", "compared antenna port:label")
@@ -79,7 +78,7 @@ func cmdTest(args []string, log *slog.Logger) error {
 
 	cfg := abtest.Config{
 		Prefix: *prefix, Band: *band, CallA: strings.ToUpper(*callA), CallB: strings.ToUpper(*callB), Primary: strings.ToUpper(*primary),
-		Block: *block, Duration: *dur, Warmup: *warmup, SwapEvery: *swap, Control: *control,
+		Block: *block, Duration: *dur, Warmup: *warmup, Control: *control,
 		Mode: *mode, NoAutoop: *noAutoop, RuleSet: *ruleSet, PreflightOnly: *preflightOnly,
 	}
 	var err error
@@ -202,7 +201,7 @@ func cmdTest(args []string, log *slog.Logger) error {
 	}
 	deps := abtest.Deps{Clock: clock.Real{}, Auto: ac, Bus: pah, Fetch: hf, Writer: w, Log: log, Out: os.Stdout}
 	log.Info("test", "call_a", cfg.CallA, "call_b", cfg.CallB, "block_slots", cfg.Block, "duration", cfg.Duration,
-		"warmup", cfg.Warmup, "mode", cfg.Mode, "swap_every", cfg.SwapEvery, "control", cfg.Control, "session", *out)
+		"warmup", cfg.Warmup, "mode", cfg.Mode, "control", cfg.Control, "session", *out)
 	outcome, runErr := abtest.Test(runCtx, deps, cfg)
 	w.Close()
 
@@ -238,17 +237,14 @@ func cmdTest(args []string, log *slog.Logger) error {
 			"session", *out)
 		return runErr
 	}
-	calls := []string{cfg.CallA}
-	if cfg.CallB != "" {
-		calls = append(calls, cfg.CallB)
-	}
+	calls := export.QueryCalls(tl, cfg.CallA, cfg.CallB)
 	if *uploadWait > 0 && anaCtx.Err() == nil {
 		t0, t1 := tl.Start.Add(-time.Minute), tl.End.Add(10*time.Minute)
 		if t1.After(time.Now()) {
 			t1 = time.Now()
 		}
 		log.Info("waiting for the PSKReporter uploads", "max", *uploadWait)
-		if _, err := abtest.WaitUploads(anaCtx, clock.Real{}, hf, calls, len(calls) > 1, t0, t1, *uploadWait, log); err != nil {
+		if _, err := abtest.WaitUploads(anaCtx, clock.Real{}, hf, calls, cfg.CallB != "", t0, t1, *uploadWait, log); err != nil {
 			log.Warn("upload wait ended", "err", err)
 		}
 	}

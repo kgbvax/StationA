@@ -1,6 +1,7 @@
 package export
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,8 +14,8 @@ func callEv(t int64, call, port string) session.Event {
 }
 
 // twoCallEvents: A (port3) with DL9ET for slots 0 and 30; the call changes at 44 s,
-// the antenna at 58.5 s; B (port6) with DL9ET/P for slots 60 and 90. At 100 s the
-// call events claim DL9ET/P belongs on port3 while the switch sits on port6 (slot 120).
+// the antenna at 58.5 s; B (port6) with DL9ET/P for slots 60, 90 and 120. At 100 s a
+// call event names port3 for DL9ET/P; the switch stays on port6, B's antenna.
 func twoCallEvents(control string) []session.Event {
 	evs := []session.Event{
 		{T: at(-5), Kind: session.KindStart, Band: "40m", CallA: "DL9ET", CallB: "DL9ET/P", Control: control,
@@ -45,30 +46,35 @@ func spot(t int64, sender, receiver string, snr int) HorstSpot {
 }
 
 func TestCallsFirstLabelling(t *testing.T) {
+	// The sender call alone gives the antenna of a TX report; its time stamp only
+	// picks the slot (the latest transmission of that call at or before it).
 	spots := []HorstSpot{
-		spot(0, "DL9ET", "W1AW", -10),      // call A in an A slot: kept, Vertical
-		spot(60, "DL9ET/P", "W1AW", -8),    // call B in a B slot: kept, Fan dipole
-		spot(60, "DL9ET", "K1ABC", -3),     // the old call in a B slot: not active
-		spot(0, "DL9ET/P", "K1ABC", -3),    // B call in an A slot
-		spot(120, "DL9ET/P", "W1AW", -5),   // call says port3, switch says port6
+		spot(0, "DL9ET", "W1AW", -10),      // call A: Vertical, slot 0
+		spot(60, "DL9ET/P", "W1AW", -8),    // call B: Fan dipole, slot 60
+		spot(60, "DL9ET", "K1ABC", -3),     // call A stamped in the B block: still Vertical, slot 30
+		spot(0, "DL9ET/P", "K1ABC", -3),    // call B before any B transmission: dropped
+		spot(120, "DL9ET/P", "W1AW", -5),   // call B, switch on B's antenna: Fan dipole
 		spot(75, "ON4XX", "DL9ET", -12),    // RX: the receiver stays the configured call
 		spot(75, "ON4XX", "DL9ET/P", -12),  // RX spot of the second call is accepted too
-		spot(30, "DL9ET", "W1AW", -9),      // another kept A spot
-		spot(90, "DL9ET/P", "VK2XX", -20),  // kept B
-		spot(200, "DL9ET/P", "VK2XX", -20), // after the run
+		spot(30, "DL9ET", "W1AW", -9),      // call A: Vertical
+		spot(90, "DL9ET/P", "VK2XX", -20),  // call B: Fan dipole
+		spot(200, "DL9ET/P", "VK2XX", -20), // late report of call B: Fan dipole, slot 120
 	}
 	run, hb, st := BuildRun("r", twoCallEvents(""), spots, Options{Call: "DL9ET", CallB: "dl9et/p", Loc: "JO32WE", Mode: "FT8"})
-	if st.Kept[DirTX]["Vertical"] != 2 || st.Kept[DirTX]["Fan dipole"] != 2 {
+	if st.Kept[DirTX]["Vertical"] != 3 || st.Kept[DirTX]["Fan dipole"] != 4 {
 		t.Errorf("kept %+v", st.Kept)
 	}
-	if st.Dropped[DirTX][DropCallNotActive] != 2 {
-		t.Errorf("not active: %+v", st.Dropped)
+	if len(st.Dropped[DirTX]) != 1 || st.Dropped[DirTX][DropNoCallTX] != 1 {
+		t.Errorf("dropped %+v", st.Dropped)
 	}
-	if st.Dropped[DirTX][DropCallPort] != 1 {
-		t.Errorf("disagree: %+v", st.Dropped)
+	slots := map[string]int64{}
+	for _, o := range run.Obs {
+		if o.Dir == DirTX {
+			slots[o.Counterpart+" "+o.Call+" "+o.Side] = o.Slot.Unix() - base
+		}
 	}
-	if st.Dropped[DirTX][DropNoSlot] != 1 {
-		t.Errorf("no slot: %+v", st.Dropped)
+	if slots["K1ABC DL9ET A"] != 30 || slots["VK2XX DL9ET/P B"] != 120 {
+		t.Errorf("slots %v", slots)
 	}
 	if st.Kept[DirRX]["Fan dipole"] != 2 {
 		t.Errorf("rx kept %+v", st.Kept[DirRX])
@@ -114,7 +120,7 @@ func TestOneCallSessionIgnoresTheCallCheck(t *testing.T) {
 func TestControlRunLabelsByCall(t *testing.T) {
 	spots := []HorstSpot{spot(0, "DL9ET", "W1AW", -10), spot(60, "DL9ET/P", "W1AW", -8), spot(60, "DL9ET", "K1ABC", -3)}
 	run, _, st := BuildRun("r", twoCallEvents("calls"), spots, Options{Call: "DL9ET", CallB: "DL9ET/P", Loc: "JO32WE"})
-	if st.Kept[DirTX]["Vertical"] != 1 || st.Kept[DirTX]["Fan dipole"] != 1 || st.Dropped[DirTX][DropCallNotActive] != 1 {
+	if st.Kept[DirTX]["Vertical"] != 2 || st.Kept[DirTX]["Fan dipole"] != 1 || len(st.Dropped[DirTX]) != 0 {
 		t.Errorf("kept %+v dropped %+v", st.Kept, st.Dropped)
 	}
 	sides := map[string]int{}
@@ -124,8 +130,43 @@ func TestControlRunLabelsByCall(t *testing.T) {
 	if sides[analysis.SideA] == 0 || sides[analysis.SideB] == 0 {
 		t.Errorf("blocks %+v", run.Blocks)
 	}
-	if len(run.Obs) != 2 || run.Obs[0].Side == run.Obs[1].Side {
-		t.Errorf("obs %+v", run.Obs)
+	for _, o := range run.Obs {
+		if (o.Side == analysis.SideA) != (o.Call == "DL9ET") {
+			t.Errorf("obs %+v", o)
+		}
+	}
+}
+
+// With test calls DL9ET/A and DL9ET/B, WSJT-X still reports what it hears under the
+// configured call DL9ET: those RX spots count. TX spots of plain DL9ET (regular
+// operation) do not.
+func TestTestCallsKeepRXOfConfiguredCall(t *testing.T) {
+	evs := twoCallEvents("")
+	for i := range evs {
+		e := &evs[i]
+		ren := map[string]string{"DL9ET": "DL9ET/A", "DL9ET/P": "DL9ET/B"}
+		if e.Kind == session.KindStart {
+			e.CallA, e.CallB = ren[e.CallA], ren[e.CallB]
+		}
+		if e.Call != nil {
+			c := *e.Call
+			c.Call = ren[c.Call]
+			e.Call = &c
+		}
+	}
+	spots := []HorstSpot{
+		spot(75, "ON4XX", "DL9ET", -12), // RX in a B slot
+		spot(15, "OK1XX", "DL9ET", -7),  // RX in an A slot
+		spot(0, "DL9ET/A", "W1AW", -10), // TX call A
+		spot(60, "DL9ET/B", "W1AW", -8), // TX call B
+		spot(30, "DL9ET", "K1ABC", -3),  // TX of the configured call: not a test call
+	}
+	_, _, st := BuildRun("r", evs, spots, Options{Call: "DL9ET/A", CallB: "DL9ET/B", Loc: "JO32WE"})
+	if st.Kept[DirRX]["Vertical"] != 1 || st.Kept[DirRX]["Fan dipole"] != 1 {
+		t.Errorf("rx kept %+v dropped %+v", st.Kept[DirRX], st.Dropped)
+	}
+	if st.Kept[DirTX]["Vertical"] != 1 || st.Kept[DirTX]["Fan dipole"] != 1 || st.Skipped != 1 {
+		t.Errorf("tx kept %+v skipped %d", st.Kept[DirTX], st.Skipped)
 	}
 }
 
@@ -142,5 +183,67 @@ func TestTimelineExpectsB(t *testing.T) {
 	}
 	if NewTimeline(fixtureEvents()).ExpectsB() {
 		t.Error("one-call session expects B")
+	}
+}
+
+// renameCalls gives twoCallEvents other calls, a configured call and an optional
+// one-call layout (call B events become call A).
+func renameCalls(evs []session.Event, a, b, primary string) []session.Event {
+	ren := map[string]string{"DL9ET": a, "DL9ET/P": b}
+	if b == "" {
+		ren["DL9ET/P"] = a
+	}
+	out := append([]session.Event(nil), evs...)
+	for i := range out {
+		e := &out[i]
+		if e.Kind == session.KindStart {
+			e.CallA, e.CallB, e.Primary = a, b, primary
+		}
+		if e.Call != nil {
+			c := *e.Call
+			c.Call = ren[c.Call]
+			e.Call = &c
+		}
+	}
+	return out
+}
+
+// A one-call test also switches WSJT-X to call A, and its RX reports still carry the
+// configured call.
+func TestOneCallTestKeepsRXOfConfiguredCall(t *testing.T) {
+	evs := renameCalls(twoCallEvents(""), "DL9ET/A", "", "DL9ET")
+	spots := []HorstSpot{spot(75, "ON4XX", "DL9ET", -12), spot(15, "OK1XX", "DL9ET", -7)}
+	_, _, st := BuildRun("r", evs, spots, Options{Call: "DL9ET/A", Loc: "JO32WE"})
+	if st.Kept[DirRX]["Vertical"] != 1 || st.Kept[DirRX]["Fan dipole"] != 1 {
+		t.Errorf("rx kept %+v skipped %d dropped %+v", st.Kept[DirRX], st.Skipped, st.Dropped)
+	}
+}
+
+// The RX call is the configured call recorded in the start event, also when it is
+// not the base call of call A.
+func TestRXCallFromStartEvent(t *testing.T) {
+	evs := renameCalls(twoCallEvents(""), "DL9ET/A", "DL9ET/B", "DL9ET/P")
+	spots := []HorstSpot{spot(75, "ON4XX", "DL9ET/P", -12), spot(15, "OK1XX", "DL9ET", -7)}
+	_, _, st := BuildRun("r", evs, spots, Options{Call: "DL9ET/A", CallB: "DL9ET/B", Loc: "JO32WE"})
+	if st.Kept[DirRX]["Fan dipole"] != 1 || st.Kept[DirRX]["Vertical"] != 0 || st.Skipped != 1 {
+		t.Errorf("rx kept %+v skipped %d", st.Kept[DirRX], st.Skipped)
+	}
+}
+
+func TestQueryCalls(t *testing.T) {
+	cases := []struct {
+		evs        []session.Event
+		a, b, want string
+	}{
+		{renameCalls(twoCallEvents(""), "DL9ET/A", "DL9ET/B", "DL9ET"), "DL9ET/A", "DL9ET/B", "DL9ET/A,DL9ET/B"},
+		{renameCalls(twoCallEvents(""), "DL9ET/A", "DL9ET/B", "DL9ET/P"), "DL9ET/A", "DL9ET/B", "DL9ET/A,DL9ET/B,DL9ET/P"},
+		{renameCalls(twoCallEvents(""), "DL9ET/A", "", "DL9ET/P"), "DL9ET/A", "", "DL9ET/A,,DL9ET/P"},
+		{renameCalls(twoCallEvents(""), "DL9ET/A", "", ""), "DL9ET/A", "", "DL9ET/A"},
+		{fixtureEvents(), "DL9ET", "", "DL9ET"},
+	}
+	for i, c := range cases {
+		if got := strings.Join(QueryCalls(NewTimeline(c.evs), c.a, c.b), ","); got != c.want {
+			t.Errorf("case %d: %s, want %s", i, got, c.want)
+		}
 	}
 }

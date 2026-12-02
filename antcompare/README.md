@@ -9,7 +9,9 @@ test callsign (DL9ET/A on antenna A, DL9ET/B on antenna B; DL9ET before and afte
 uploads and writes the report (see "Two-call test"). `run` and `export` are the manual way:
 you keep one callsign and call CQ yourself. antcompare alternates the two antennas in blocks
 of FT8 slots and records what the station did. Afterwards it gets the PSKReporter spots from
-horstreporter and labels each spot with the antenna that was on the air in its slot.
+horstreporter and labels each spot with the antenna that was on the air in its slot. In the
+two-call test, call A always goes with antenna A and call B with antenna B, so the sender
+call of a TX spot alone gives its antenna; the time stamp only places the spot in a block.
 
 ## How it works
 
@@ -95,8 +97,7 @@ Flags (defaults in brackets): `-call` [DL9ET] (the configured call of WSJT-X for
 operation; the session must start on it and the cleanup goes back to it), `-call-a` [DL9ET/A],
 `-call-b` [DL9ET/B] (empty = one call, the same barrier with the same call each time), `-a port3:Vertical`, `-b "port6:Fan dipole"`,
 `-band 40m`, `-block 8` (slots per block: even, 6 or more), `-duration 90m` (the block loop),
-`-warmup 3m`, `-upload-wait 12m` (at most; 0 = none), `-swap-every 10` (blocks; swaps which
-call goes on which antenna, 0 = never), `-control calls` (control run: the antenna stays on A
+`-warmup 3m`, `-upload-wait 12m` (at most; 0 = none), `-control calls` (control run: the antenna stays on A
 and only the calls alternate), `-mode auto|observe`, `-no-autoop`, `-preflight-only`, `-wake`
 (TCP poke to the shack PC when auto-op is offline), `-tag`, `-dir`, `-key`, `-rule-set`,
 `-autoop-prefix muehle/hf/auto-op`, `-broker`, `-user`, `-password-file`, `-out`. On macOS
@@ -119,8 +120,14 @@ next block, an even slot.
 | b (even) | First CQ as X on antenna P. |
 
 A deferred call change stretches the block: the switch then waits for +13.5 s of a later even
-slot, where 75auto holds every CQ until the switch is at the port. The labels follow the recorded call and port, not
-the plan.
+slot, where 75auto holds every CQ until the switch is at the port.
+
+Labels: a TX spot of call A is antenna A and a TX spot of call B is antenna B, whatever its
+time stamp. The time stamp only picks the block: the latest slot, at most 5 minutes before
+the stamp, in which that call was transmitted. If the recorded port of that slot is not the
+call's antenna, the spot is dropped and counted. RX spots carry the configured call (WSJT-X
+reports to PSKReporter under it; the start event records it), so they are labelled by the port
+of their receive slot, and in a control run by the call that was active in it.
 
 ### Safety
 

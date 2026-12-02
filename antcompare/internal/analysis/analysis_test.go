@@ -144,6 +144,21 @@ func TestOneMappingIsCallMixed(t *testing.T) {
 	}
 }
 
+// A control run keeps antenna A for both calls: B minus A is the call effect itself,
+// marked as such, and not flagged as mixing antenna and call.
+func TestControlRunIsMarked(t *testing.T) {
+	r := simRun(simCfg{seed: 2, nSta: 40, nBlocks: 40, pObs: 0.4, gamma: 1, noise: 2, callB: "DL9ET/B", swapAt: -1})
+	r.Control = "calls"
+	res := Analyze([]Run{r}, fast())
+	if !res.TX.Control || res.TX.CallMixed {
+		t.Errorf("control %v mixed %v", res.TX.Control, res.TX.CallMixed)
+	}
+	r.Control = ""
+	if res := Analyze([]Run{r}, fast()); res.TX.Control || !res.TX.CallMixed {
+		t.Errorf("normal run: control %v mixed %v", res.TX.Control, res.TX.CallMixed)
+	}
+}
+
 func TestBalancedCancelsDrift(t *testing.T) {
 	r := simRun(simCfg{seed: 3, nSta: 100, nBlocks: 60, alpha: 1, drift: 1, noise: 0.3, ordered: true})
 	res := Analyze([]Run{r}, fast())

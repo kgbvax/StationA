@@ -138,7 +138,7 @@ func TestRenderFull(t *testing.T) {
 	out := render(t, fixture(), meta)
 	text := html.UnescapeString(out)
 	for _, want := range []string{"<html", "</html>", "</body>", "</head>", "<title>40 m vertical vs fan dipole</title>",
-		"fan dipole vs vertical: +1.4 dB [+0.6, +2.2], B better", "DL9ET, DL9ET/P", "JO32WE", "mixes the antenna effect",
+		"fan dipole vs vertical: +1.4 dB [+0.6, +2.2], B better", "DL9ET, DL9ET/P", "JO32WE", "includes any effect of the callsign itself",
 		"Drift:", "wire axis 315", "Holm", "20 minutes", "<b>escaped</b>", "run1", "no-slot", "<title>DL3X"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q", want)
