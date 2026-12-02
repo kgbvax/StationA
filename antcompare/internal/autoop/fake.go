@@ -41,6 +41,7 @@ type Fake struct {
 	mode         string
 	ruleSet      string
 	startedAt    time.Time
+	capAnnounced bool
 	endsAt       time.Time
 	presenceEnd  time.Time
 	latched      bool
@@ -88,16 +89,19 @@ type FakeOptions struct {
 	PresenceS  int      // presence time from a start in auto mode (default 4 h)
 	// PresenceCutAfter cuts the presence to 90 s from now, this long after the start.
 	PresenceCutAfter time.Duration
-	NoSetCall        bool   // WSJT-X lacks set-my-call
-	Odd              bool   // WSJT-X transmits in the odd slots
-	SessionOpen      bool   // a session is open from the start (an operator's)
-	StartRefuse      string // refuse start_session with this reason
-	NoAnswer         map[string]bool
-	LoseAnswer       map[string]bool // run the command but never publish its last_cmd
-	DeferN           int             // every call change is deferred for this many batches
-	DeferAlways      bool            // never executes
-	FailEcho         int             // the next n call changes get no echo (failed)
-	SkewMs           int64
+	NoSetCall        bool // WSJT-X lacks set-my-call
+	// SetCallAfter: set-my-call is announced only this long after the start (WSJT-X
+	// sends its extensions with the 15 s heartbeat).
+	SetCallAfter time.Duration
+	Odd          bool   // WSJT-X transmits in the odd slots
+	SessionOpen  bool   // a session is open from the start (an operator's)
+	StartRefuse  string // refuse start_session with this reason
+	NoAnswer     map[string]bool
+	LoseAnswer   map[string]bool // run the command but never publish its last_cmd
+	DeferN       int             // every call change is deferred for this many batches
+	DeferAlways  bool            // never executes
+	FailEcho     int             // the next n call changes get no echo (failed)
+	SkewMs       int64
 	// StaleEndedOnStart publishes the accepted start_session result with the
 	// session still "ended", as the live 75auto did once: the running state
 	// follows with the next /state.
@@ -312,6 +316,10 @@ func (f *Fake) publishStation(force bool) {
 		"band_choice": map[string]any{"band": f.o.Band, "options": f.o.Ports, "selected": f.choice}}, true)
 }
 
+func (f *Fake) canSetCall() bool {
+	return f.sess == SessionRunning && !f.o.NoSetCall && !f.now.Before(f.startedAt.Add(f.o.SetCallAfter))
+}
+
 func (f *Fake) nowMs() int64 { return f.now.UnixMilli() + f.o.SkewMs }
 
 func (f *Fake) stateDoc() State {
@@ -322,7 +330,7 @@ func (f *Fake) stateDoc() State {
 	}
 	s.Start.RuleSets = f.o.RuleSets
 	s.Station = Station{Band: f.o.Band, TxEnabled: f.txEnabled, Transmitting: f.transmitting, DeCall: f.deCall,
-		CanSetCall: f.sess == SessionRunning && !f.o.NoSetCall}
+		CanSetCall: f.canSetCall()}
 	if f.cc != nil {
 		c := *f.cc
 		s.Station.CallChange = &c
@@ -524,7 +532,7 @@ func (f *Fake) cmdMyCall(w fakeWire) {
 		f.answer(w, false, ReasonNoSession)
 	case !slices.Contains(f.o.Allowed, v.Call):
 		f.answer(w, false, ReasonNotAllowed)
-	case f.o.NoSetCall:
+	case !f.canSetCall():
 		f.answer(w, false, ReasonNotSupported)
 	case f.ccStage != "":
 		f.answer(w, false, ReasonBusy)
@@ -642,6 +650,10 @@ func (f *Fake) step(prev, now time.Time) {
 	if f.o.PresenceCutAfter > 0 && !now.Before(f.startedAt.Add(f.o.PresenceCutAfter)) &&
 		!f.presenceEnd.IsZero() && f.presenceEnd.Sub(now) > 90*time.Second {
 		f.presenceEnd = now.Add(90 * time.Second)
+		f.dirty = true
+	}
+	if f.o.SetCallAfter > 0 && !f.capAnnounced && f.canSetCall() {
+		f.capAnnounced = true
 		f.dirty = true
 	}
 	if f.o.LatchAfter > 0 && !f.latched && !now.Before(f.startedAt.Add(f.o.LatchAfter)) {

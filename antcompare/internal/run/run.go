@@ -74,8 +74,9 @@ type Station struct {
 	choice    *bandChoice
 	seen      map[string]bool
 	restore   string
-	wmu       sync.Mutex // guards recording and buf
+	wmu       sync.Mutex // guards recording, stopped and buf
 	recording bool
+	stopped   bool // the run ended: the session file may be closed, events are dropped
 	buf       []session.Event
 }
 
@@ -111,6 +112,9 @@ func (b *Station) Record(e session.Event) {
 	}
 	b.wmu.Lock()
 	defer b.wmu.Unlock()
+	if b.stopped {
+		return
+	}
 	if !b.recording {
 		b.buf = append(b.buf, e)
 		return
@@ -132,6 +136,15 @@ func (b *Station) startRecording() {
 		b.write(e)
 	}
 	b.buf = nil
+}
+
+// stopRecording ends the recording when Run returns. The MQTT subscriptions stay
+// until the client disconnects, so later snapshots must not reach the writer,
+// which the caller closes.
+func (b *Station) stopRecording() {
+	b.wmu.Lock()
+	defer b.wmu.Unlock()
+	b.stopped, b.recording, b.buf = true, false, nil
 }
 
 func (b *Station) onRadio(payload []byte) {
@@ -293,6 +306,7 @@ func (b *Station) open(ctx context.Context) error {
 // restores the band choice that was active at start.
 func Run(ctx context.Context, bus Bus, cfg Config, w *session.Writer, log *slog.Logger) error {
 	st := newStation(bus, cfg, w, log)
+	defer st.stopRecording()
 	if err := st.open(ctx); err != nil {
 		return err
 	}

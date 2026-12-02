@@ -44,7 +44,10 @@ const (
 	presenceStop     = 2 * time.Minute // stop the run when less presence is left
 	pollStep         = 250 * time.Millisecond
 	statusWait       = 20 * time.Second
-	reconnectGrace   = 15 * time.Second
+	// capabilityWait: WSJT-X announces its extensions (set-my-call) with each
+	// 15 s heartbeat, and 75auto only listens once the session started.
+	capabilityWait = 20 * time.Second
+	reconnectGrace = 15 * time.Second
 )
 
 // The reasons a test aborts. They wrap into the error Test returns.

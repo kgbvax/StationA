@@ -187,9 +187,14 @@ func (o *orch) checkSession(ctx context.Context) error {
 	} else {
 		o.note("no /beat within 10 s after the start: exact clock check skipped")
 	}
-	if !s.Station.CanSetCall {
-		return ErrNoCapability
+	if ok, err := o.waitUntil(ctx, capabilityWait, func() bool {
+		return o.d.Auto.Snapshot().State.Station.CanSetCall
+	}); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%w: not announced within %s after the start", ErrNoCapability, capabilityWait)
 	}
+	s = o.d.Auto.Snapshot().State
 	if cfg.Mode == "auto" {
 		need := cfg.Warmup + cfg.Duration + presenceReserve
 		have := time.Duration(s.PresenceEndMs-s.NowMs) * time.Millisecond
