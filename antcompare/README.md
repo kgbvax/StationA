@@ -147,6 +147,9 @@ the plan.
   band choice that was active at the start comes back once the radio receives. A second Ctrl-C
   skips the upload wait and the analysis, never the cleanup. Without the cleanup the 75auto
   deadline (`max_s`) ends the session.
+- If the test stops before its second block starts, only one antenna carried a block, so
+  there is nothing to compare. Then `test` skips the upload wait and the analysis and keeps
+  the session file.
 - After a stop you can run the analysis later: `antcompare analyze -session <file>`.
 
 The session file also holds what 75auto reported (call changes, transmitted periods, halts,

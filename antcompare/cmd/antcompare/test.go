@@ -233,6 +233,11 @@ func cmdTest(args []string, log *slog.Logger) error {
 		_ = os.Remove(*out)
 		return runErr // nothing was recorded
 	}
+	if !outcome.Compared() {
+		log.Warn("the test stopped before both antennas had a block: upload wait and analysis skipped",
+			"session", *out)
+		return runErr
+	}
 	calls := []string{cfg.CallA}
 	if cfg.CallB != "" {
 		calls = append(calls, cfg.CallB)

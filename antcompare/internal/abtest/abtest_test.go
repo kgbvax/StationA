@@ -287,9 +287,12 @@ func TestNextEvenLate(t *testing.T) {
 
 func TestNoSetCallCapability(t *testing.T) {
 	h := newHarness(t, autoop.FakeOptions{NoSetCall: true}, nil)
-	_, err := h.run()
+	out, err := h.run()
 	if !errors.Is(err, ErrNoCapability) {
 		t.Fatalf("error %v", err)
+	}
+	if out.Compared() {
+		t.Fatalf("a run that stopped before its first block counts as compared: %+v", out)
 	}
 	h.assertSafe(true, "DL9ET")
 }
@@ -411,14 +414,30 @@ func TestCallRefused(t *testing.T) {
 
 func TestLatchMidRun(t *testing.T) {
 	h := newHarness(t, autoop.FakeOptions{LatchAfter: 8 * time.Minute}, nil)
-	_, err := h.run()
+	out, err := h.run()
 	if !errors.Is(err, ErrLatched) {
 		t.Fatalf("error %v", err)
+	}
+	if !out.Compared() {
+		t.Errorf("a run stopped after several blocks does not count as compared: %+v", out)
 	}
 	h.assertSafe(true, "DL9ET")
 	if v := h.fake.View(); v.Session != autoop.SessionEnded || v.DeCall != "DL9ET" {
 		t.Errorf("end state %+v", v)
 	}
+}
+
+// A stop in the warm-up comes before block 0: only one antenna, nothing to compare.
+func TestLatchInWarmUpNotCompared(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{LatchAfter: 30 * time.Second}, nil)
+	out, err := h.run()
+	if !errors.Is(err, ErrLatched) {
+		t.Fatalf("error %v", err)
+	}
+	if out.Compared() || out.Blocks != 0 {
+		t.Errorf("outcome %+v", out)
+	}
+	h.assertSafe(true, "DL9ET")
 }
 
 func TestAutoOpOffline(t *testing.T) {
