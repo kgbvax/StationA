@@ -35,7 +35,7 @@ step with the PC's wired NIC MAC).
 | `muehle/power/shack-pc/meta` | yes | agent → bus | birth certificate |
 | `muehle/power/shack-pc/state` | yes | agent → bus | live snapshot |
 | `muehle/power/shack-pc/status` | yes | agent → bus | `online` \| `offline` (LWT + explicit) |
-| `muehle/power/shack-pc/cmd` | **no** | bus → agent | `sleep`, `ensure_program`, `stop_program` |
+| `muehle/power/shack-pc/cmd` | **no** | bus → agent | `sleep`, `shutdown`, `ensure_program`, `stop_program` |
 | `muehle/hf/power-seq/state` | yes | bus → agent | read: `chain.state` and `chain.ts` for the power request |
 | `muehle/hf/power-seq/status` | yes | bus → agent | read: while `offline`, the powerseq chain does not count for the power request |
 | `muehle/hf/auto-op/state`, `muehle/hf/auto-op/beat` | yes / no | bus → agent | read: `session.state`, `session.source` and heartbeat for the power request and the `stop_program` guard |
@@ -57,7 +57,7 @@ Published on every (re)connect.
   "location": "bauwagen",
   "host": "bwpc",
   "capabilities": {
-    "actions": ["sleep", "ensure_program", "stop_program"],
+    "actions": ["sleep", "shutdown", "ensure_program", "stop_program"],
     "min_user_idle_minutes": 30,
     "programs": ["aethersdr", "wsjtx", "75auto"]
   },
@@ -111,6 +111,9 @@ Programs also publish `/state` on every `ensure_program` (once with
 | `user active, sleep refused` | `sleep` received, `user_idle_s` < `min_user_idle_minutes` | on the next `/state` publish (refresh or next command) |
 | `user idle time unavailable, sleep refused` | `GetLastInputInfo` failed on `sleep` | on the next `/state` publish |
 | `sleep failed: <reason>` | the PC cannot suspend (no S3 / Modern Standby) or `SetSuspendState` failed | on the next `/state` publish |
+| `user active, shutdown refused` | `shutdown` received, `user_idle_s` < `min_user_idle_minutes` | on the next `/state` publish |
+| `user idle time unavailable, shutdown refused` | `GetLastInputInfo` failed on `shutdown` | on the next `/state` publish |
+| `shutdown failed: <reason>` | `ExitWindowsEx` failed, or Windows still ran 90 s after the shutdown started (a program or the user cancelled it) | on the next `/state` publish |
 | `user idle time unavailable: <reason>` | `GetLastInputInfo` fails during a refresh | when it works again |
 | `ensure_program refused: unknown program: <name>` | `ensure_program` with a name that is not configured; nothing starts | on the next `/state` publish |
 | `stop_program <name> refused: <reason>` | reason `75auto session active`, `not started by the chain`, `unknown program`, or `end: <error>` | on the next `/state` publish |
@@ -166,6 +169,25 @@ whenever `/status` is `offline`.
 If `SetSuspendState` itself fails after step 3, the agent reconnects at once
 and publishes `sleep failed: …` (a short `/status` offline flap).
 
+### Shutdown sequence
+
+`{"action":"shutdown"}`, non-retained, `value` ignored (2026-12-02).
+
+1. **Guard:** the same as for `sleep` (`user active, shutdown refused`).
+2. Enable `SeShutdownPrivilege`, call
+   `ExitWindowsEx(EWX_POWEROFF | EWX_FORCEIFHUNG, SHTDN_REASON_FLAG_PLANNED)`.
+   The call only starts the shutdown. If it fails → `shutdown failed: …`,
+   the agent stays online. Done.
+3. Publish `/status` = `offline` (retained, explicit), disconnect cleanly.
+4. Wait for Windows to end the process. Programs get `WM_QUERYENDSESSION`
+   and can save; only hung programs are ended. If the agent still runs after
+   90 s, a program or the user cancelled the shutdown: it reconnects and
+   publishes `shutdown failed: …`.
+
+`/status` goes `offline` only after Windows accepted the shutdown. A
+sequencer that cuts the PC mains must wait for `offline` held longer than
+90 s (powerseq: `hold_ms = 150000`), so that a cancelled shutdown cannot pass.
+
 ---
 
 ## 6. powerseq integration (example)
@@ -195,6 +217,34 @@ timeout_s = 120
 
 A sleep that the guard refuses does not change `/status`; a sequencer that
 waits for `/status` = `offline` after the sleep step times out in that case.
+
+The powerseq stop ends with the shutdown and the mains cut (see
+`powerseq/config.example.toml`, steps `pc-wake` … `pc-mains-off`):
+
+```toml
+[[shutdown]]
+name   = "pc-shutdown"
+kind   = "cmd"
+slot   = "power/shack-pc"
+action = "shutdown"
+value  = "now"
+retain = false
+
+[[shutdown]]
+name      = "wait-pc-off"
+kind      = "wait_status"
+slots     = ["power/shack-pc"]
+state     = "offline"
+hold_ms   = 150000      # longer than the agent's 90 s reconnect after a cancelled shutdown
+timeout_s = 300
+
+[[shutdown]]
+name   = "pc-mains-off"
+kind   = "cmd"
+slot   = "power/shack-pc-mains"
+action = "set_power"
+value  = "off"
+```
 
 ---
 

@@ -190,7 +190,7 @@ host      = "scmino"
 [[slot]]
 address   = "muehle/power/shack-pc-mains"
 component = "shelly-power-bridge"
-device    = "Shelly Plug S Gen3 (192.168.1.176) — shack PC (bwpc) mains; on at cold start, never off by powerseq"
+device    = "Shelly Plug S Gen3 (192.168.1.176) — shack PC (bwpc) mains; on at cold start, off only at the end of the manual stop (after the PC shut down)"
 link      = "wifi"
 host      = "scmino"
 

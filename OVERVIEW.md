@@ -86,7 +86,7 @@ routing among them is `ant-switch` (actuator) driven by `antenna-select` (policy
 |---|---|---|---|
 | `power/psu-13v8` | shelly-power-bridge | 13.8 V TRX PSU plug (site-level; feeds HF + UHF) | Wi-Fi (Shelly) |
 | `power/antennas` | shelly-power-bridge | antenna-power plug (HF + UHF rotators, Ultrabeam RCU-06) | Wi-Fi (Shelly) |
-| `power/shack-pc-mains` | shelly-power-bridge | shack PC (bwpc) mains plug; on at cold start, never off by powerseq | Wi-Fi (Shelly) |
+| `power/shack-pc-mains` | shelly-power-bridge | shack PC (bwpc) mains plug; on at cold start, off only at the end of the manual stop (after the PC shut down) | Wi-Fi (Shelly) |
 | `power/shack-pc` | winpc-power-bridge | shack PC (bwpc) sleep agent, Windows (offline = asleep) | Ethernet |
 | `hf/radio` | flexbridge | FLEX-8400 radio bridge (tuning state read-only; `/cmd`: `set_band`, `set_mode` cw/usb/lsb, DVK play/stop, `set_mic_profile`) | Ethernet (SmartSDR) |
 | `hf/ant-ctrl` | ultrabridge | Ultrabeam RCU-06 antenna controller | USB-serial (FTDI) |

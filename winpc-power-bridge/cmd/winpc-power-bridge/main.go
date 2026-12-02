@@ -2,7 +2,8 @@
 // the station integration-model slot muehle/power/shack-pc. It reports that
 // the PC is awake plus the user-idle time, and on /cmd {"action":"sleep"} it
 // puts the PC to sleep (S3) if nobody has used keyboard or mouse for
-// min_user_idle_minutes. powerseq wakes it again with Wake-on-LAN. On
+// min_user_idle_minutes. On /cmd {"action":"shutdown"} it shuts the PC down
+// under the same guard. powerseq wakes it again with Wake-on-LAN. On
 // /cmd ensure_program and stop_program it starts, checks and ends the station
 // programs of the [[program]] list, and it holds a power request while a
 // powerseq start chain runs or a 75auto session is active.
@@ -52,6 +53,13 @@ const (
 	disconnectQuiesceMs = 500
 	// logRotateBytes: a log file above this size is moved to <file>.1 at start.
 	logRotateBytes = 5 << 20
+	// shutdownGrace is how long the agent waits, offline, for Windows to end
+	// it after a started shutdown. A process that is still alive then means
+	// that a program or the user cancelled the shutdown: the agent reconnects
+	// and reports the failure. powerseq's wait-pc-off step holds the offline
+	// status longer than this (hold_ms 150000), so a cancelled shutdown can
+	// never pass it and the PC mains stay on.
+	shutdownGrace = 90 * time.Second
 	// holdInterval is how often the power request is re-evaluated, so that a
 	// 75auto heartbeat that stops releases it soon after the fresh window.
 	holdInterval = 5 * time.Second
@@ -132,7 +140,10 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		DeviceSerial: cfg.Device.Serial,
 		Link:         cfg.Device.Link,
 		MinUserIdle:  time.Duration(cfg.Sleep.MinUserIdleMinutes) * time.Minute,
-	}, s, winpower.UserIdle, func() error { return s.sleep(ctx) }, mgr, log)
+	}, s, winpower.UserIdle,
+		func() error { return s.sleep(ctx) },
+		func() error { return s.shutdown(ctx) },
+		mgr, log)
 
 	if err := s.connect(ctx); err != nil {
 		return err
@@ -285,6 +296,34 @@ func (s *session) sleep(ctx context.Context) error {
 		return errors.Join(suspendErr, err)
 	}
 	return suspendErr
+}
+
+// shutdown is the bridge's ShutdownFunc. It runs on the jobs worker after the
+// guard passed. ExitWindowsEx only starts the shutdown, so the agent asks
+// for it first and goes offline on the bus only when Windows accepted it: a
+// refused shutdown never shows /status offline (powerseq cuts the PC mains
+// after the offline status). Then it waits for Windows to end the process.
+// If it is still alive after shutdownGrace, the shutdown was cancelled: it
+// reconnects and returns an error.
+func (s *session) shutdown(ctx context.Context) error {
+	if err := winpower.Shutdown(); err != nil {
+		return err
+	}
+	s.disconnect()
+	t := time.NewTimer(shutdownGrace)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		// The normal end of a shutdown that ends the process cleanly.
+		return ctx.Err()
+	case <-t.C:
+	}
+	s.log.Error("shutdown did not happen; reconnecting", "waited", shutdownGrace)
+	cancelled := fmt.Errorf("Windows still running %s after the shutdown started (cancelled by a program or the user?)", shutdownGrace)
+	if err := s.connect(ctx); err != nil {
+		return errors.Join(cancelled, err)
+	}
+	return cancelled
 }
 
 func (s *session) options() *pahomqtt.ClientOptions {

@@ -34,8 +34,8 @@ created in-repo. There are no separate per-component remotes to push to.
 | shelly-power-bridge | `shelly-power-bridge/` | Shelly smart-plug bridge → `power/psu-13v8` + `power/antennas` + `power/shack-pc-mains` (supply layer; the site master mains is out of scope — HA-owned Athom plug that also powers the Pis/network) |
 | m5stamp-hf-ctrl | `m5stamp-hf-ctrl/` | M5 Stamp PLC #1 firmware → `hf/pa-arm` + `hf/switch` (PA/TRX remote-on + arm) |
 | m5stamp-pol-ctrl | `m5stamp-pol-ctrl/` | M5 Stamp PLC #2 firmware → `uhf/pol-ctrl` (X-Quad polarization, ESPHome) |
-| powerseq | `powerseq/` | Startup/shutdown sequencer → `hf/power-seq` (ordered, delay + liveness confirmations); idle standby: antenna power off + bwpc sleep when antenna-select reports inactive, WOL + antenna power on at wake; idle shutdown: full power-down 2 h after the last activity; `auto_start` chain for the 75AUTO remote start (wake bwpc, start the digimode programs), a running 75auto session holds the idle logic and puts the PA in standby once |
-| winpc-power-bridge | `winpc-power-bridge/` | Windows agent on bwpc → `power/shack-pc` (`sleep` cmd from powerseq standby, refused while the operator uses the PC; `ensure_program`/`stop_program` start and check AetherSDR, WSJT-X and 75auto for the powerseq `auto_start` chain; runs at logon via Task Scheduler) |
+| powerseq | `powerseq/` | Startup/shutdown sequencer → `hf/power-seq` (ordered, delay + liveness confirmations; the stop ends with a bwpc shutdown, and it cuts the PC mains only after bwpc stayed offline 150 s); idle standby: antenna power off + bwpc sleep when antenna-select reports inactive, WOL + antenna power on at wake; idle shutdown: full power-down 2 h after the last activity; `auto_start` chain for the 75AUTO remote start (wake bwpc, start the digimode programs), a running 75auto session holds the idle logic and puts the PA in standby once |
+| winpc-power-bridge | `winpc-power-bridge/` | Windows agent on bwpc → `power/shack-pc` (`sleep` cmd from powerseq standby and `shutdown` cmd from the powerseq stop, both refused while the operator uses the PC; `ensure_program`/`stop_program` start and check AetherSDR, WSJT-X and 75auto for the powerseq `auto_start` chain; runs at logon via Task Scheduler) |
 | antennaselect | `antennaselect/` | Antenna-selection reconciler (live on scmino since 2026-10-12, unit `antenna-select`) |
 | antmode | `antmode/` | Antenna-mode logic slot → `hf/ant-mode` (`normal`/`storm`/`maintenance`). In storm/maintenance it publishes a retained lock (ground → retract → park_az): antennaselect grounds the switch, ultrabridge retracts, wrc-rotator-bridge parks; beamsteer stands down; powerseq holds its idle logic (`power_hold`). Storm suggestion from DWD warnings via NINA, storm heading from DWD wind; `auto_enter` off by default (observe only). Runs on scmino, unit `antmode` (since 2026-10-22) |
 | beamsteer | `beamsteer/` | Smart rotation → `hf/beam-steer`: PstRotator UDP emulator (:12050) for the contest logger; station behind → Ultrabeam 180° flip, outside both lobes → rotate to the cheaper lobe (±30°, bi-dir ±45° no flips); toggle = hf_console Ultrabeam `AUTO` |
@@ -77,8 +77,8 @@ workspace.
 |-------------|-----------|-----------------|
 | `muehle/power/psu-13v8` | shelly-power-bridge | Shelly plug — 13.8 V TRX PSU (site-level; feeds HF+UHF), wifi |
 | `muehle/power/antennas` | shelly-power-bridge | Shelly plug — antenna power: HF + UHF rotators and the Ultrabeam RCU-06, wifi |
-| `muehle/power/shack-pc-mains` | shelly-power-bridge | Shelly plug — shack PC (bwpc) mains; on at cold start, never off by powerseq, wifi |
-| `muehle/power/shack-pc` | winpc-power-bridge | Shack PC bwpc (`192.168.1.197`) — sleep/wake (offline = asleep), ethernet |
+| `muehle/power/shack-pc-mains` | shelly-power-bridge | Shelly plug — shack PC (bwpc) mains; on at cold start, off only at the end of the manual stop (after the PC shut down), wifi |
+| `muehle/power/shack-pc` | winpc-power-bridge | Shack PC bwpc (`192.168.1.197`) — sleep/wake, shutdown (offline = asleep or off), ethernet |
 | `muehle/hf/radio` | flexbridge | FLEX-8400, ethernet |
 | `muehle/hf/ant-ctrl` | ultrabridge | Ultrabeam RCU-06, USB-serial via FTDI — on scmino since 2026-10-09 (HamClock took :8080 on shari) |
 | `muehle/hf/ant-switch` | waveshare_relay-antswitch-bridge | 1:6 antenna switch, wifi (ESPHome) |

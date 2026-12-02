@@ -23,6 +23,12 @@
 #      and the example [[auto_start]] list (bwpc wake, the four programs on
 #      bwpc, 75auto online). The bwpc wol step copies mac, broadcast and poke
 #      from the live [[startup]] wol step (pc-boot), so the real MAC stays.
+#   3. PC shutdown on stop (2026-12-02): a config with [[shutdown]] and no
+#      shutdown action gets five [[shutdown]] steps at the end of the file
+#      (TOML keeps the array order of the document): pc-wake (wol, mac,
+#      broadcast and poke copied from pc-boot), wait-pc-online, pc-shutdown
+#      (not retained), wait-pc-off (offline held 150 s) and pc-mains-off.
+#      Needs winpc-power-bridge with the shutdown action on bwpc.
 set -euo pipefail
 
 CFG="${1:?usage: migrate-config.sh <config.toml>}"
@@ -169,4 +175,69 @@ else
   ' "$CFG" > "$TMP2"
   cat "$TMP2" > "$CFG"   # in place: keeps owner + mode of the 0600 file
   echo "migrated: auto_start chain ([mqtt] auto_op_slot/auto_op_beat_s/pa_slot + [[auto_start]])"
+fi
+
+# --- 3. PC shutdown on stop ---------------------------------------------------
+if has '^[[:space:]]*action[[:space:]]*=[[:space:]]*"shutdown"'; then
+  : # already migrated (or hand-configured)
+elif ! has '^[[:space:]]*\[\[shutdown\]\]'; then
+  echo "migrate-config: no [[shutdown]] — PC shutdown not added"
+else
+  TMP3="$(mktemp)"
+  trap 'rm -f "${TMP:-}" "${TMP2:-}" "$TMP3"' EXIT
+  awk '
+    {
+      line = $0
+      trimmed = line; sub(/^[ \t]+/, "", trimmed)
+      # The first wol step of [[startup]] (pc-boot): keep its mac/broadcast/poke.
+      if (substr(trimmed, 1, 1) == "[") {
+        if (in_start && is_wol) done_wol = 1
+        in_start = (trimmed ~ /^\[\[startup\]\][ \t]*(#.*)?$/) && !done_wol
+        is_wol = 0; m = ""; b = ""; p = ""
+      } else if (in_start) {
+        if (trimmed ~ /^kind[ \t]*=[ \t]*"wol"/) is_wol = 1
+        if (trimmed ~ /^mac[ \t]*=/) m = line
+        if (trimmed ~ /^broadcast[ \t]*=/) b = line
+        if (trimmed ~ /^poke[ \t]*=/) p = line
+        if (is_wol) { wm = m; wb = b; wp = p }
+      }
+      print line
+    }
+    function step(name, kind) {
+      print ""
+      print "[[shutdown]]"
+      print "name = \"" name "\""
+      print "kind = \"" kind "\""
+    }
+    END {
+      if (wm == "") wm = "mac = \"00:00:00:00:00:00\"    # REPLACE with the bwpc NIC MAC"
+      print ""
+      print "# --- PC shutdown on stop (added by migrate-config.sh) ------------------------"
+      print "# The last [[shutdown]] steps: wake bwpc, shut Windows down, confirm that it"
+      print "# stays offline 150 s, then cut the PC mains. See config.example.toml."
+      step("pc-wake", "wol")
+      print wm
+      if (wb != "") print wb
+      if (wp != "") print wp
+      step("wait-pc-online", "wait_status")
+      print "slots = [\"power/shack-pc\"]"
+      print "timeout_s = 180"
+      step("pc-shutdown", "cmd")
+      print "slot = \"power/shack-pc\""
+      print "action = \"shutdown\""
+      print "value = \"now\""
+      print "retain = false"
+      step("wait-pc-off", "wait_status")
+      print "slots = [\"power/shack-pc\"]"
+      print "state = \"offline\""
+      print "hold_ms = 150000"
+      print "timeout_s = 300"
+      step("pc-mains-off", "cmd")
+      print "slot = \"power/shack-pc-mains\""
+      print "action = \"set_power\""
+      print "value = \"off\""
+    }
+  ' "$CFG" > "$TMP3"
+  cat "$TMP3" > "$CFG"   # in place: keeps owner + mode of the 0600 file
+  echo "migrated: PC shutdown on stop ([[shutdown]] + pc-wake, wait-pc-online, pc-shutdown, wait-pc-off, pc-mains-off)"
 fi

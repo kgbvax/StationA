@@ -3,9 +3,11 @@
 Sleep agent for the Windows shack PC (`bwpc`) in the Mühle station automation
 ecosystem. It publishes the station integration-model slot
 `muehle/power/shack-pc/{meta,state,status,cmd}` and puts the PC to sleep (S3)
-on a non-retained `/cmd` `{"action":"sleep"}` — but only when nobody has used
-keyboard or mouse for `min_user_idle_minutes` (default 30). `powerseq` wakes
-the PC again with Wake-on-LAN.
+on a non-retained `/cmd` `{"action":"sleep"}`, or shuts it down on
+`{"action":"shutdown"}` (the last steps of the powerseq stop, which then cuts
+the PC mains). Both only when nobody has used keyboard or mouse for
+`min_user_idle_minutes` (default 30). `powerseq` wakes or boots the PC again
+with Wake-on-LAN.
 
 It runs as a hidden Task Scheduler logon task in the interactive user session
 (not a service: the idle time is per session).

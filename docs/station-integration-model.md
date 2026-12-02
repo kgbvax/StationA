@@ -545,9 +545,11 @@ state:        power {on|off}; device_online (Shelly reachability); error (omitem
 intent:       set_power {on|off}             # /cmd retained
 ```
 The mains supply under `power/shack-pc`. The sequencer switches it on in the cold start
-(then Wake-on-LAN boots the PC) and **never off**, neither in shutdown nor in standby,
-because cutting mains powers Windows off without a clean shutdown. Off is a manual
-(confirmed) console switch.
+(then Wake-on-LAN boots the PC). The manual stop switches it off as its last step,
+after the `power/shack-pc` agent shut Windows down and `/status` stayed `offline` for
+150 s (2026-12-02). Standby and the idle shutdown never switch it off, because cutting
+mains powers Windows off without a clean shutdown. The console has a manual
+(confirmed) switch too.
 
 **`muehle/power/shack-pc`**: the shack PC bwpc (Windows), `winpc-power-bridge`
 ```
@@ -740,7 +742,11 @@ boots would collapse to `set_pa`) → `hf/switch` trx on → 1 s → `hf/switch`
 `/state.device_online` must not be `false` when the field is present, so neither a dead
 bridge nor a dead device passes the wait on a stale retained `/state`) → `hf/pa-arm`
 set_enabled true (arms when safe). Shutdown is the reverse, with short staggers for
-inrush, and leaves `power/shack-pc-mains` on. The sequencer is **one writer** of these slots but does not lock them: any
+inrush. Then it shuts bwpc down: Wake-on-LAN, wait `power/shack-pc` online, `shutdown`
+(not retained), wait `power/shack-pc` `/status` `offline` held for 150 s (the agent
+reconnects after 90 s when a program cancels the shutdown, so that cannot pass), and
+`power/shack-pc-mains` off. A refused shutdown (operator at the PC) faults the stop and
+leaves the PC mains on. The sequencer is **one writer** of these slots but does not lock them: any
 channel stays directly toggleable for troubleshooting while the sequencer is idle.
 
 **Idle standby.** From `running`, when `hf/antenna-select` reports `activity=inactive`
@@ -951,8 +957,8 @@ binding below is an optional software override / pre-position path.
   supervising feed offline. Full table: `m5stamp-hf-ctrl/docs/m5stamp-hf-ctrl-mqtt-api.md` §4
 - `power-seq.{start,stop}` ← operator one-button; the sequencer then issues the ordered
   chain `power/shack-pc-mains → power/psu-13v8 → WOL bwpc → hf/switch.trx → hf/switch.pa →
-  power/antennas → hf/pa-arm` on start (reverse on stop, leaving `power/shack-pc-mains`
-  on), gated on liveness confirmations and delays (§6, §7.1)
+  power/antennas → hf/pa-arm` on start (reverse on stop, then bwpc shutdown and, once it is
+  off, `power/shack-pc-mains` off), gated on liveness confirmations and delays (§6, §7.1)
 
 **Hardware interlock chain (enforces; software mirrors only):**
 ```

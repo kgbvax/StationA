@@ -307,7 +307,7 @@ the radio / PA confirmations before the PA is armed.
 
 | Step | Kind | Emit / wait |
 |------|------|-------------|
-| `pc-mains-on` | `cmd` | `power/shack-pc-mains` `set_power` `on` (never switched off by the sequencer) |
+| `pc-mains-on` | `cmd` | `power/shack-pc-mains` `set_power` `on` (off only as the last `stop` step) |
 | `psu-on` | `cmd` | `power/psu-13v8` `set_power` `on` |
 | `psu-settle` | `delay` | 5 s |
 | `pc-boot` | `wol` | Wake-on-LAN to the bwpc MAC (no-op when the PC already runs) |
@@ -324,8 +324,25 @@ the radio / PA confirmations before the PA is armed.
 
 Reverse, with short staggers (`duration = "stagger"`) for inrush → `phase=idle`:
 `pa-arm-disable` → stagger → `antennas-off` → stagger → `pa-off` → stagger →
-`trx-off` → stagger → `psu-off`. The site master mains is out of scope. `power/shack-pc-mains`
-is not in the shutdown: cutting mains hard-powers-off Windows.
+`trx-off` → stagger → `psu-off`. The site master mains is out of scope.
+
+Then the shack PC (2026-12-02):
+
+| Step | Kind | Emit / wait |
+|------|------|-------------|
+| `pc-wake` | `wol` | Wake-on-LAN + poke to bwpc, so that a sleeping PC can take the shutdown |
+| `wait-pc-online` | `wait_status` | `power/shack-pc` `/status` = `online` (180 s) |
+| `pc-shutdown` | `cmd` | `power/shack-pc` `shutdown`, **not retained** |
+| `wait-pc-off` | `wait_status` | `power/shack-pc` `/status` = `offline`, held 150 s without a break (300 s) |
+| `pc-mains-off` | `cmd` | `power/shack-pc-mains` `set_power` `off` |
+
+Cutting mains of a running Windows is a hard power-off, so the mains go off
+only after the agent confirmed the shutdown. The agent goes offline only after
+Windows accepted the shutdown, and it reconnects after 90 s when a program
+cancels it. The 150 s hold is longer, so a cancelled shutdown faults the stop.
+The agent refuses the shutdown while someone used bwpc within its
+`min_user_idle_minutes`: `wait-pc-off` then times out, the stop ends with a
+fault, and the PC mains stay on.
 
 ### 6.1 Idle standby (`[[standby]]` / `[[wake]]`, optional)
 

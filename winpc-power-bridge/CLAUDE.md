@@ -7,7 +7,7 @@ put the PC to **sleep (S3)** over MQTT. Waking is not its job: a sleeping PC
 runs no code. `powerseq` wakes it with Wake-on-LAN (`kind = "wol"` step, with `poke` for
 Modern Standby, see below).
 
-- Role `pc-power`; actions `sleep`, `ensure_program`, `stop_program`;
+- Role `pc-power`; actions `sleep`, `shutdown`, `ensure_program`, `stop_program`;
   `/state` = `{ts, power:"awake", user_idle_s, device_online:true, error?,
   program_<name>, program_<name>_error?}`; asleep = `/status` `offline`.
 - **Programs** (`[[program]]`, 2026-11-27): the bwpc actuator of the powerseq
@@ -36,6 +36,16 @@ Modern Standby, see below).
 - **Sleep guard:** a `sleep` is refused (`/state.error = "user active, sleep
   refused"`, `Warn` log) when the last keyboard/mouse input in the user session
   is newer than `[sleep] min_user_idle_minutes` (default 30).
+- **Shutdown** (2026-12-02): `shutdown` has the same guard (`user active,
+  shutdown refused`). `ExitWindowsEx(EWX_POWEROFF|EWX_FORCEIFHUNG)` only
+  starts the shutdown. The agent calls it first and goes offline (explicit
+  `/status` `offline`, disconnect) only when Windows accepted it, so a
+  refused shutdown never shows offline. Then it waits for Windows to end it.
+  Still alive after 90 s (`shutdownGrace`) means a program or the user
+  cancelled the shutdown: it reconnects and publishes `shutdown failed:
+  …`. powerseq's stop waits for `/status` `offline` held 150 s before it cuts
+  `power/shack-pc-mains`, so a cancelled shutdown never loses the mains.
+  Programs get `WM_QUERYENDSESSION`; only hung ones are ended.
 - **Retained `/cmd` deliveries are dropped** (`Warn`), so a stale retained
   `sleep` can never put the PC to sleep at boot or right after a wake. Send
   `sleep` non-retained (powerseq: `retain = false`).
@@ -86,13 +96,15 @@ explicitly named missing file is an error), `-log.level debug|info|warn|error`.
    blocking — stationa memory, hadiscovery deadlock).
 2. `internal/bridge` — the slot model, platform-free: `Decide` (pure guard),
    `HandleCommand(retained, payload)`, `PublishState`, `PublishMeta`. The idle
-   source (`IdleFunc`) and the sleep sequence (`SuspendFunc`) are injected, so
+   source (`IdleFunc`), the sleep sequence (`SuspendFunc`) and the shutdown
+   sequence (`ShutdownFunc`) are injected, so
    all of it is unit-tested on macOS.
 3. `internal/winpower` — the Windows layer (`//go:build windows`):
    `UserIdle` (`user32!GetLastInputInfo` + `kernel32!GetTickCount64`, 32-bit
    wrap-safe difference), `CanSuspend` (`powrprof!IsPwrSuspendAllowed`),
    `Suspend` (enable `SeShutdownPrivilege` via `golang.org/x/sys/windows`, then
-   `powrprof!SetSuspendState(FALSE,FALSE,FALSE)`). `winpower_other.go` stubs
+   `powrprof!SetSuspendState(FALSE,FALSE,FALSE)`), `Shutdown`
+   (`user32!ExitWindowsEx(EWX_POWEROFF|EWX_FORCEIFHUNG, planned)`). `winpower_other.go` stubs
    return `ErrUnsupported` elsewhere.
 4. `internal/programs` — `Manager` (the ensure/stop decisions, the owned
    record, the ready checks), `Activity` + `PowerHold` (the power request).
@@ -280,7 +292,13 @@ file in the install dir, and the bus:
    entry in `programs-owned.json`. `schtasks /end` (wait until the old
    agent PID is gone) + `/run` of the agent → the program keeps running and
    is still owned.
-6. During a 75auto session, `powercfg /requests` lists the agent's request
+6. `shutdown` with the mouse moved → `user active, shutdown refused`, PC
+   stays on. After `min_user_idle_minutes` → `/status` `offline`, the PC
+   powers off. Then a powerseq stop from `running` and from `standby`: the
+   PC wakes, shuts down, and `power/shack-pc-mains` goes off about 150 s
+   after `offline`. Check that the next start boots bwpc from a cut mains
+   (the BIOS must arm WOL after AC loss, or power on at AC restore).
+7. During a 75auto session, `powercfg /requests` lists the agent's request
    under SYSTEM; after the session it is gone. `stop_program` during the
    session is refused.
 
