@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"antcompare/internal/analysis"
+	"antcompare/internal/decodes"
 	"antcompare/internal/session"
 )
 
@@ -22,6 +23,21 @@ type Options struct {
 	CallB string
 	Loc   string // own 6-character locator
 	Mode  string // mode label for the page, e.g. "FT8"
+	// RXDecodes are the own WSJT-X decodes of the run (75auto recording). When not
+	// nil, RX comes from them alone and the PSK Reporter RX spots are not used for
+	// RX; nil = RX from PSK Reporter.
+	RXDecodes []decodes.Decode
+	// RXNote says why the decodes are not used ("" = no note), for the summary and
+	// the data-quality notes.
+	RXNote string
+}
+
+// RXSource is RXFromDecodes or RXFromPSK.
+func (o Options) RXSource() string {
+	if o.RXDecodes != nil {
+		return RXFromDecodes
+	}
+	return RXFromPSK
 }
 
 // Stats counts what happened to the fetched spots.
@@ -30,6 +46,12 @@ type Stats struct {
 	Kept    map[string]map[string]int // dir -> antenna -> spots
 	Dropped map[string]map[string]int // dir -> reason -> spots
 	Skipped int                       // not this call, not this band, not PSKReporter
+
+	RXSource    string // RXFromDecodes or RXFromPSK
+	RXNote      string // why the decodes are not used ("" = no note)
+	PSKRXUnused int    // PSK Reporter RX spots not used: RX comes from the decodes
+	Decodes     int    // decodes of other stations in the run window
+	OwnDecodes  int    // decodes with an own call as sender (not counted)
 }
 
 // Build labels every spot of the run and returns the HB9HIT file plus counts.
@@ -46,6 +68,9 @@ type labelled struct {
 	Port  string
 	Slot  time.Time // FT8 slot start the spot was assigned to
 	Call  string    // own call of the spot (upper case)
+	// Decode: the spot is an own decode, its slot is exact and it has no report
+	// time stamp.
+	Decode bool
 }
 
 // callAtSlot is the call that was active at the middle of the slot.
@@ -73,7 +98,9 @@ func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labell
 		rxCall = tl.RXCall(call)
 	}
 	ownRX := func(c string) bool { return own(c) || strings.EqualFold(c, rxCall) }
-	st := Stats{Fetched: len(spots), Kept: map[string]map[string]int{}, Dropped: map[string]map[string]int{}}
+	st := Stats{Fetched: len(spots), Kept: map[string]map[string]int{}, Dropped: map[string]map[string]int{},
+		RXSource: o.RXSource(), RXNote: o.RXNote}
+	fromDecodes := o.RXDecodes != nil
 	f := HBFile{
 		App: "hb9hit-ft8-compare", Version: 1, AppVersion: "1.68",
 		Exported: time.Now().UTC().Format(time.RFC3339),
@@ -97,6 +124,10 @@ func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labell
 			dir, other, used = DirRX, s.Sender, strings.ToUpper(s.Receiver)
 		default:
 			st.Skipped++
+			continue
+		}
+		if dir == DirRX && fromDecodes {
+			st.PSKRXUnused++
 			continue
 		}
 		var label, port, reason string
@@ -128,6 +159,9 @@ func buildLabelled(tl Timeline, spots []HorstSpot, o Options, accept func(labell
 		bump(st.Kept, dir, label)
 		f.Spots = append(f.Spots, NewHBSpot(label, dir, used, o.Loc, other, s.Locator,
 			s.T, s.SNR, tl.FreqAt(time.Unix(s.T, 0)), s.Band, o.Mode))
+	}
+	if fromDecodes {
+		labelDecodes(tl, o.RXDecodes, spots, rxCall, own, twoCalls, o, accept, &st, &f)
 	}
 	return f, st
 }
@@ -219,9 +253,14 @@ func WriteSummary(w io.Writer, tl Timeline, f HBFile, st Stats) {
 	fmt.Fprintf(w, "Run %s .. %s UTC (%s), band %s\n", tl.Start.UTC().Format("2006-01-02 15:04"),
 		tl.End.UTC().Format("15:04"), tl.End.Sub(tl.Start).Round(time.Minute), tl.Band)
 	fmt.Fprintf(w, "Spots fetched %d, other/skipped %d\n", st.Fetched, st.Skipped)
+	writeRXSource(w, st)
 	for _, dir := range []string{DirTX, DirRX} {
 		name := map[string]string{DirTX: "TX (who hears me)", DirRX: "RX (who I hear)"}[dir]
-		fmt.Fprintf(w, "\n%s: %s %d spots, %s %d spots", name, nm.A, st.Kept[dir][a], nm.B, st.Kept[dir][b])
+		unit := "spots"
+		if dir == DirRX && st.RXSource == RXFromDecodes {
+			unit = "decodes"
+		}
+		fmt.Fprintf(w, "\n%s: %s %d %s, %s %d %s", name, nm.A, st.Kept[dir][a], unit, nm.B, st.Kept[dir][b], unit)
 		if len(st.Dropped[dir]) > 0 {
 			var parts []string
 			for r, n := range st.Dropped[dir] {
@@ -259,6 +298,24 @@ func WriteSummary(w io.Writer, tl Timeline, f HBFile, st Stats) {
 			})
 			writeRow(w, nm, name, d)
 		}
+	}
+}
+
+// writeRXSource says where RX comes from and what happened to the other source.
+func writeRXSource(w io.Writer, st Stats) {
+	n := 0
+	for _, k := range st.Kept[DirRX] {
+		n += k
+	}
+	if line := analysis.RXSourceText(st.RXSource, n); line != "" {
+		fmt.Fprintln(w, line)
+	}
+	if st.RXSource == RXFromDecodes {
+		fmt.Fprintf(w, "  decodes of other stations in the run window %d (own calls %d, not counted); PSK Reporter RX spots not used for RX %d\n",
+			st.Decodes, st.OwnDecodes, st.PSKRXUnused)
+	}
+	if st.RXNote != "" {
+		fmt.Fprintf(w, "  75auto decodes not used: %s\n", st.RXNote)
 	}
 }
 

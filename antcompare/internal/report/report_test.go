@@ -357,3 +357,21 @@ func TestDiffCINoDifference(t *testing.T) {
 		t.Errorf("diffClass(0.01) = %q", got)
 	}
 }
+
+func TestRenderRXSource(t *testing.T) {
+	res := fixture()
+	res.RXSource, res.RXDecodes = analysis.RXDecodes, 5120
+	res.OffsetHist["rx"] = map[int]int{}
+	text := html.UnescapeString(render(t, res, meta))
+	if strings.Count(text, "RX: WSJT-X decodes from the 75auto recording (5120 decodes in RX slots)") != 1 {
+		t.Error("RX source line missing from the RX verdict box")
+	}
+	if !strings.Contains(text, "there is no report time stamp to check") {
+		t.Error("RX timing check does not say why it is empty")
+	}
+	res.RXSource = analysis.RXPSK
+	text = html.UnescapeString(render(t, res, meta))
+	if !strings.Contains(text, "RX: PSK Reporter reports (each station about once per 20 minutes") {
+		t.Error("PSK Reporter RX line missing")
+	}
+}
