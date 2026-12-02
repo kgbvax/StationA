@@ -163,6 +163,14 @@ class _CompassBody extends StatelessWidget {
         ? store.stateValueAs<String>('muehle/hf/ant-ctrl', 'direction') ?? 'forward'
         : 'forward';
 
+    // The radiation cones only mean something for the beam (Ultrabeam, port4).
+    // With another antenna selected (vertical, fan dipole, dummy load, ground)
+    // they are hidden; an unknown selection keeps them. HF dial only.
+    final selectedPort = store.stateValueAs<String>('muehle/hf/ant-switch', 'selected');
+    final showCone = surface?.stateSlot != hfRotator.stateSlot ||
+        selectedPort == null ||
+        selectedPort == 'port4';
+
     // The station the operator keyed in the shack logger (DXLog/Log4OM),
     // published by working-station (opsotter) on muehle/hf/station-log/working. Rendered as a pin
     // (coordinates) or a bearing ray (azimuth only) plus a bottom-left
@@ -312,6 +320,7 @@ class _CompassBody extends StatelessWidget {
                       direction: direction,
                       targetAz: targetAz,
                       showBeam: rotator != null,
+                      showCone: showCone,
                       gridSquares: dx.gridSquares,
                       centerLat: dx.centerLat,
                       centerLng: dx.centerLng,
@@ -663,6 +672,7 @@ class _CompassPainter extends CustomPainter {
   /// False on pages without a rotator: skip the beam fan, boom and target
   /// ray — the dial is a plain azimuthal DX map there.
   final bool showBeam;
+  final bool showCone;
   final List<GridSquare> gridSquares;
   final double? centerLat;
   final double? centerLng;
@@ -677,6 +687,7 @@ class _CompassPainter extends CustomPainter {
     required this.direction,
     required this.targetAz,
     this.showBeam = true,
+    this.showCone = true,
     this.gridSquares = const [],
     this.centerLat,
     this.centerLng,
@@ -726,7 +737,7 @@ class _CompassPainter extends CustomPainter {
     _label(canvas, 'S', cx, cy, 180.0, r - 20, AppTheme.txtFaint, 12, FontWeight.w500);
     _label(canvas, 'W', cx, cy, 270.0, r - 20, AppTheme.txtFaint, 12, FontWeight.w500);
 
-    final beams = showBeam ? _beams() : const <_Beam>[];
+    final beams = showBeam && showCone ? _beams() : const <_Beam>[];
     for (final b in beams) {
       final path = Path();
       path.moveTo(cx, cy);
