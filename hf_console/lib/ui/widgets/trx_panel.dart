@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../mqtt/mqtt_service.dart';
 import '../../store/bus_store.dart';
+import '../../store/tap_guard.dart';
 import '../../store/wiring.dart';
 import '../theme.dart';
 import 'mic_profile_row.dart';
@@ -15,6 +16,10 @@ import 'status_pill.dart';
 class TrxPanel extends StatelessWidget {
   static const String slot = 'hf/radio';
   static const String topic = 'muehle/hf/radio/cmd';
+
+  /// Drops a second tap on the same band button within 1.5 s (phantom touches,
+  /// [RepeatTapGuard]). Tests replace it to control the clock.
+  static RepeatTapGuard bandTapGuard = RepeatTapGuard();
 
   const TrxPanel({super.key});
 
@@ -81,6 +86,7 @@ class TrxPanel extends StatelessWidget {
         // Tapping the band the radio is already on toggles CW <-> SSB
         // (sideband by frequency, toggledSsbCwMode) instead of re-stacking.
         void onBand(String band) {
+          if (!bandTapGuard.allow(band)) return;
           final payload = band == currentBand
               ? radioSetModePayload(toggledSsbCwMode(mode, freqHz))
               : radioSetBandPayload(band);

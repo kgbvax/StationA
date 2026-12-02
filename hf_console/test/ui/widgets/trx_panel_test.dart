@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hf_console/store/bus_store.dart';
+import 'package:hf_console/store/tap_guard.dart';
 import 'package:hf_console/store/wiring.dart';
 import 'package:hf_console/ui/widgets/pulsing_amber_button.dart';
 import 'package:hf_console/ui/widgets/rx_antenna_button.dart';
@@ -11,7 +12,13 @@ import '../../support/fixtures.dart';
 import '../../support/test_harness.dart';
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  // The band taps read this clock; a test moves it past the repeat guard.
+  var now = DateTime.utc(2026, 12, 2, 17);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    now = DateTime.utc(2026, 12, 2, 17);
+    TrxPanel.bandTapGuard = RepeatTapGuard(now: () => now);
+  });
 
   Future<FakeMqttService> pump(WidgetTester tester, BusStore store) async {
     final mqtt = FakeMqttService(store);
@@ -47,9 +54,34 @@ void main() {
       store.setRadio(freqHz: 3550000, band: '80m', mode: 'cw');
       await tester.pumpAndSettle();
       mqtt.resetPublishes();
+      now = now.add(const Duration(seconds: 2));
       await tester.tap(find.widgetWithText(ElevatedButton, '80m'));
       await tester.pumpAndSettle();
       expect(mqtt.publishes.single.payload, radioSetModePayload('lsb'));
+    });
+
+    testWidgets('a repeated tap on the same band within 1.5 s sends nothing', (tester) async {
+      final store = BusStore();
+      store.setRadio(freqHz: 21284600, band: '15m', mode: 'data');
+      final mqtt = await pump(tester, store);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, '15m'));
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes.single.payload, radioSetModePayload('cw'));
+
+      // Phantom taps every second: each one restarts the window.
+      for (var i = 0; i < 3; i++) {
+        now = now.add(const Duration(seconds: 1));
+        await tester.tap(find.widgetWithText(ElevatedButton, '15m'));
+        await tester.pumpAndSettle();
+      }
+      expect(mqtt.publishes, hasLength(1));
+
+      // Another band goes through at once.
+      now = now.add(const Duration(milliseconds: 100));
+      await tester.tap(find.widgetWithText(ElevatedButton, '40m'));
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes.last.payload, radioSetBandPayload('40m'));
     });
   });
 
