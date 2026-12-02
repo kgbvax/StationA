@@ -1,7 +1,7 @@
 // Command antcompare runs an FT8 antenna A/B test on the station and exports the
 // result for the HB9HIT FT8 Antenna Comparator.
 //
-//	antcompare test   -call DL9ET -call-a DL9ET/A -call-b DL9ET/B  # two-call test through 75auto, analysis at the end
+//	antcompare test   -call DL9ET -call-a DL9ET -call-b DL9ET/P  # two-call test through 75auto, analysis at the end
 //	antcompare test   -preflight-only                       # the checks only, nothing is sent
 //	antcompare run    -out session.jsonl          # alternate the antennas, record the bus
 //	antcompare export -session session.jsonl -call DL9ET -out hb9hit.json
@@ -11,8 +11,8 @@
 //	antcompare runs                                         # list stored runs
 //
 // run and export need one callsign: every PSKReporter spot is labelled with the
-// antenna that was on the air in its FT8 slot. test uses two (DL9ET/A on antenna A,
-// DL9ET/B on antenna B, DL9ET before and after), changed through 75auto together
+// antenna that was on the air in its FT8 slot. test uses two (DL9ET on antenna A,
+// DL9ET/P on antenna B, DL9ET before and after), changed through 75auto together
 // with the antenna.
 //
 // analyze, pool and runs keep every run in a store directory (-dir, $ANTCOMPARE_DIR,
@@ -185,6 +185,9 @@ func cmdExport(args []string, log *slog.Logger) error {
 	tl := export.NewTimeline(evs)
 	if tl.A.Port == "" {
 		return fmt.Errorf("%s has no start event (the run never passed its checks)", *sess)
+	}
+	if tl.HasCalls() && tl.CallB != "" {
+		return fmt.Errorf("%s is a two-call test (%s, %s): use antcompare analyze -session, which also writes the HB9HIT file", *sess, tl.CallA, tl.CallB)
 	}
 	t0, t1 := tl.Start.Add(-time.Minute), tl.End.Add(10*time.Minute)
 	if age := time.Since(tl.End); age < 10*time.Minute {

@@ -1088,8 +1088,8 @@ default (`[remote] enabled = false`). Contract: 75auto `docs/interfaces/auto-op-
   the auto-op key (`~/.config/stationa/auto-op.key`) and sends signed `start_session` (rule set `antcompare.gess`,
   mode `auto`, deadline `max_s`), `my_call`, `end_session` and, as a last resort, `stop`. A code allowlist refuses
   every other action, so antcompare never sends `touch` or `arm_cq` and never renews presence; the run must fit the
-  presence time. `my_call` switches WSJT-X between the calls in `[remote] my_calls` (the test calls `DL9ET/A`
-  and `DL9ET/B`, and `DL9ET` for regular operation) through the wsjtx8 Set My Call extension (type 55). The override is not saved and is cleared at
+  presence time. `my_call` switches WSJT-X between the calls in `[remote] my_calls` (the test calls `DL9ET`
+  on antenna A and `DL9ET/P` on antenna B; `DL9ET` is also the call for regular operation) through the wsjtx8 Set My Call extension (type 55). The override is not saved and is cleared at
   session end, at the deadline and on a stop. The 75auto gate refuses CQ while a change is pending, and after a
   change it allows CQ only on the confirmed call with the antenna switch settled at the port named in the request;
   it halts a running CQ when either no longer matches. If the Mac dies, `max_s` ends the session. A WSJT-X restart
