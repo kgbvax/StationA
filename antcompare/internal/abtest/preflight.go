@@ -35,8 +35,9 @@ func (o *orch) preflight(ctx context.Context) error {
 		}
 		o.waitFree(ctx, 4*time.Minute, func() bool { return o.d.Auto.Snapshot().Status == "online" })
 	}
-	// A beat comes every 10 s without a session; wait for the first fresh one.
-	o.waitFree(ctx, 14*time.Second, func() bool {
+	// Without a session 75auto sends /beat every 10 s, but a /state publish counts
+	// as a beat, so two /beat messages can be 20 s apart; wait for a fresh one.
+	o.waitFree(ctx, 25*time.Second, func() bool {
 		s := o.d.Auto.Snapshot()
 		return s.Status != "" && s.HaveBeat && s.HaveState && s.HaveMeta && o.now().Sub(s.BeatAt) < 8*time.Second
 	})
@@ -52,7 +53,7 @@ func (o *orch) preflight(ctx context.Context) error {
 	check(s.Status == "online", "auto-op online", fmt.Sprintf("/status is %q", s.Status))
 	check(s.HaveMeta && s.Meta.Capabilities.Commands == "operate" && s.Meta.Capabilities.Signed, "commands=operate, signed",
 		fmt.Sprintf("meta commands=%q signed=%t", s.Meta.Capabilities.Commands, s.Meta.Capabilities.Signed))
-	check(s.HaveBeat && now.Sub(s.BeatAt) < 12*time.Second, "fresh /beat", "no /beat in the last 12 s")
+	check(s.HaveBeat && now.Sub(s.LiveAt) < 25*time.Second, "fresh /beat", "no /beat or live /state in the last 25 s")
 	if s.HaveBeat {
 		running := s.HaveState && s.State.Session.State == autoop.SessionRunning
 		skew, precise, ok := s.Beat.Skew(s.BeatAt, running)
