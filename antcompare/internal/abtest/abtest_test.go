@@ -127,6 +127,20 @@ func TestExactSkewAfterStart(t *testing.T) {
 	h.assertSafe(true, "DL9ET")
 }
 
+// The live 75auto answered start_session while its retained /state still said
+// "ended"; that must not end the test.
+func TestStaleEndedStateAfterStart(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{StaleEndedOnStart: true}, func(c *Config) { c.Duration = 6 * time.Minute })
+	out, err := h.run()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, h.fake.Describe())
+	}
+	if out.Blocks < 2 {
+		t.Errorf("blocks %d", out.Blocks)
+	}
+	h.assertSafe(true, "DL9ET")
+}
+
 func TestPreflightRefuses(t *testing.T) {
 	cases := []struct {
 		name string
