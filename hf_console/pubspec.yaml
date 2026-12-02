@@ -39,12 +39,11 @@ flutter:
     - assets/Gemini_Generated_Image_n0qlmmn0qlmmn0ql.jpg
 
   fonts:
+    # SairaCondensed: only 600 and 700. AppTheme.display defaults to w600 and
+    # no caller asks for less; the web build loads every declared font before
+    # the first frame, so unused weights cost startup time.
     - family: SairaCondensed
       fonts:
-        - asset: assets/fonts/SairaCondensed-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/SairaCondensed-Medium.ttf
-          weight: 500
         - asset: assets/fonts/SairaCondensed-SemiBold.ttf
           weight: 600
         - asset: assets/fonts/SairaCondensed-Bold.ttf

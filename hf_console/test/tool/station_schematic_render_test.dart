@@ -20,7 +20,7 @@ import '../support/test_harness.dart';
 const _families = {
   'IBMPlexMono': ['Regular', 'Medium', 'SemiBold', 'Bold'],
   'IBMPlexSans': ['Regular', 'Medium', 'SemiBold', 'Bold'],
-  'SairaCondensed': ['Regular', 'Medium', 'SemiBold', 'Bold'],
+  'SairaCondensed': ['SemiBold', 'Bold'],
 };
 
 Future<void> _loadFonts() async {

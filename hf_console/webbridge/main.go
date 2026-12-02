@@ -8,8 +8,10 @@ import (
 	"flag"
 	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
+	"path"
 	"strings"
 	"sync"
 
@@ -41,8 +43,8 @@ var upgrader = websocket.Upgrader{
 func main() {
 	flag.Parse()
 
-	fs := http.FileServer(http.Dir(*webRoot))
-	http.Handle("/", revalidate(fs))
+	root := http.Dir(*webRoot)
+	http.Handle("/", revalidate(precompressed(root, http.FileServer(root))))
 	http.HandleFunc("/mqtt", handleMQTT)
 
 	log.Printf("hf-console-web listening on %s, serving %s, broker %s", *listenAddr, *webRoot, *brokerAddr)
@@ -62,6 +64,60 @@ func revalidate(h http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		h.ServeHTTP(w, r)
 	})
+}
+
+// precompressed serves <path>.gz with Content-Encoding: gzip when the browser
+// accepts gzip and deploy.sh wrote that file next to the original. The Go file
+// server compresses nothing, and the large files compress well (main.dart.js
+// 3.3 MB to 0.95 MB, canvaskit.wasm 7.3 MB to 2.9 MB). Requests without a .gz
+// sibling, and directory requests, go to next unchanged.
+func precompressed(root http.FileSystem, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if strings.HasSuffix(p, "/") || strings.HasSuffix(p, ".gz") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Add("Vary", "Accept-Encoding")
+		if !acceptsGzip(r.Header.Get("Accept-Encoding")) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		f, err := root.Open(p + ".gz")
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || st.IsDir() {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctype := mime.TypeByExtension(path.Ext(p))
+		if ctype == "" {
+			ctype = "application/octet-stream"
+		}
+		w.Header().Set("Content-Type", ctype)
+		w.Header().Set("Content-Encoding", "gzip")
+		// ServeContent answers conditional requests with 304 from the .gz
+		// modification time, so revalidation still costs one small request.
+		http.ServeContent(w, r, p, st.ModTime(), f)
+	})
+}
+
+// acceptsGzip reports whether an Accept-Encoding header allows gzip. It honours
+// an explicit "gzip;q=0" refusal.
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
+		}
+		q := strings.ReplaceAll(params, " ", "")
+		return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+	}
+	return false
 }
 
 // handleMQTT upgrades the HTTP request to a WebSocket and then copies bytes

@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 const _families = {
   'IBMPlexMono': ['Regular', 'Medium', 'SemiBold', 'Bold'],
   'IBMPlexSans': ['Regular', 'Medium', 'SemiBold', 'Bold'],
-  'SairaCondensed': ['Regular', 'Medium', 'SemiBold', 'Bold'],
+  'SairaCondensed': ['SemiBold', 'Bold'],
 };
 
 ByteData _bytes(String path) => ByteData.view(Uint8List.fromList(File(path).readAsBytesSync()).buffer);

@@ -54,6 +54,18 @@ flutter build web --release --base-href /
 # No service worker (web/flutter_bootstrap.js); this one unregisters the
 # worker older builds left in browsers.
 cp tool/web/flutter_service_worker.js build/web/flutter_service_worker.js
+# Debug symbols (*.symbols) are only for stack-trace decoding; the browser
+# never loads them.
+find build/web -name '*.symbols' -delete
+# Precompress for the webbridge, which serves <file>.gz to browsers that accept
+# gzip (main.dart.js 3.3 MB -> 0.95 MB, canvaskit.wasm 7.3 MB -> 2.9 MB).
+# -n keeps the name and time out of the header, so an unchanged file gives the
+# same .gz on every build.
+echo ">> Precompressing static files..."
+find build/web -type f \( -name '*.js' -o -name '*.wasm' -o -name '*.json' -o -name '*.mjs' \
+  -o -name '*.ttf' -o -name '*.otf' -o -name '*.html' -o -name '*.css' -o -name '*.svg' \
+  -o -name '*.geojson' -o -name '*.bin' -o -name 'NOTICES' \) -size +1k \
+  -exec gzip -9 -n -k -f {} \;
 
 # --- build Go bridge --------------------------------------------------------
 echo ">> Building WebSocket bridge for linux/arm64..."
