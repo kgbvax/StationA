@@ -33,6 +33,7 @@ svg text{font:10px system-ui,sans-serif;fill:var(--ink2)}svg .lbl{font-size:12px
 .grid{stroke:var(--grid);stroke-width:1;fill:none}.zero{stroke:var(--muted);stroke-width:1;fill:none}
 .frame{fill:var(--surface);stroke:var(--grid)}
 .land{fill:var(--land);stroke:var(--landline);stroke-width:.5;vector-effect:non-scaling-stroke}
+.hint-a{fill:var(--a);font-weight:600}.hint-b{fill:var(--b);font-weight:600}.hint-a,.hint-b{paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
 .pa{fill:var(--a)}.pb{fill:var(--b)}.pos{fill:var(--b)}.neg{fill:var(--a)}.dn{fill:var(--ink2)}.bar{fill:var(--ink2)}
 .bandpt{fill:var(--ink);stroke:var(--surface);stroke-width:1.5}
 .ring{stroke:var(--surface);stroke-width:.8}
@@ -55,7 +56,8 @@ footer{color:var(--muted);font-size:.8rem;margin-top:3em}
 <dt>locator</dt><dd>{{.Loc}}</dd>
 <dt>band</dt><dd>{{.Band}}</dd>
 <dt>run span</dt><dd>{{.Span}}</dd>
-<dt>antennas</dt><dd><span class="sw sw-a"></span>A: {{.ALabel}} &nbsp; <span class="sw sw-b"></span>B: {{.BLabel}}</dd>
+{{if .Control}}<dt>antenna</dt><dd>{{.AntA}} for both calls (control run)</dd>
+<dt>sides</dt>{{else}}<dt>antennas</dt>{{end}}<dd><span class="sw sw-a"></span>A: {{.ALabel}} &nbsp; <span class="sw sw-b"></span>B: {{.BLabel}}</dd>
 <dt>pooled</dt><dd>{{if .Pooled}}yes, several runs{{else}}no, one run{{end}}</dd>
 </dl>
 {{if .Pooled}}{{template "table" .Runs}}{{end}}
@@ -63,7 +65,7 @@ footer{color:var(--muted);font-size:.8rem;margin-top:3em}
 
 <section id="verdict">
 <h2>Verdict</h2>
-<p>All differences are B minus A in dB, so a positive number means that {{.BLabel}} is stronger than {{.ALabel}}. TX is how well others hear me. RX is how well I hear them: that is SNR at my receiver, not antenna gain.</p>
+<p>{{if .Control}}This is a control run: both calls ran on antenna A ({{.AntA}}). Side A is <span class="sw sw-a"></span>{{.ALabel}}, side B is <span class="sw sw-b"></span>{{.BLabel}}, so every difference is the effect of the callsign itself.{{else}}Antenna A is <span class="sw sw-a"></span>{{.ALabel}}, antenna B is <span class="sw sw-b"></span>{{.BLabel}}.{{end}} All differences are B minus A in dB, that is {{.BLabel}} minus {{.ALabel}}. A positive number means that {{.BLabel}} is stronger, a negative number means that {{.ALabel}} is stronger. The charts use these two colours for the two antennas throughout. TX is how well others hear me. RX is how well I hear them: that is SNR at my receiver, not antenna gain.</p>
 <div class="verdicts">
 {{range .Dirs}}<div class="box {{.Box.Class}}">
 <h3>{{.Name}}</h3>
@@ -82,19 +84,19 @@ footer{color:var(--muted);font-size:.8rem;margin-top:3em}
 
 <h3>Maps</h3>
 <div class="figs">
-<figure>{{.MapA}}<figcaption><span class="sw sw-a"></span>Antenna A: all {{.CountA}} located stations, paired or not. Dot opacity follows the station's mean SNR (−26 dB faint to +4 dB solid). The diamond is my station.</figcaption></figure>
-<figure>{{.MapB}}<figcaption><span class="sw sw-b"></span>Antenna B: all {{.CountB}} located stations, same scale as A.</figcaption></figure>
-<figure>{{.MapD}}<figcaption><span class="sw sw-b"></span>B stronger, <span class="sw sw-a"></span>A stronger: the {{.CountD}} paired stations. Opacity grows with the difference and saturates at 10 dB. Positions come from the stored distance and azimuth on a flat latitude/longitude map.</figcaption></figure>
+<figure>{{.MapA}}<figcaption><span class="sw sw-a"></span>Antenna A, {{$.ALabel}}: all {{.CountA}} located stations, paired or not. Dot opacity follows the station's mean SNR (−26 dB faint to +4 dB solid). The diamond is my station.</figcaption></figure>
+<figure>{{.MapB}}<figcaption><span class="sw sw-b"></span>Antenna B, {{$.BLabel}}: all {{.CountB}} located stations, same scale as {{$.ALabel}}.</figcaption></figure>
+<figure>{{.MapD}}<figcaption><span class="sw sw-b"></span>{{$.BLabel}} stronger, <span class="sw sw-a"></span>{{$.ALabel}} stronger: the {{.CountD}} paired stations. Opacity grows with the difference and saturates at 10 dB. Positions come from the stored distance and azimuth on a flat latitude/longitude map.</figcaption></figure>
 </div>
 
 <h3>Direction and distance</h3>
 <div class="figs">
-<figure>{{.Polar}}<figcaption>B − A by 45 degree sector. Bars start at the zero ring: outward means B is better, inward means A is better. Whiskers are the 95 % confidence interval and small dots are single stations.{{if $.HasWire}} The dashed line is the dipole wire axis ({{$.WireAz}}° and the opposite end), the dotted line is broadside.{{end}}</figcaption></figure>
-<figure>{{.Scatter}}<figcaption>B − A for each station against distance. Large dots with bars are the distance band means with 95 % confidence intervals.</figcaption></figure>
+<figure>{{.Polar}}<figcaption>{{$.BLabel}} against {{$.ALabel}} by 45 degree sector. Bars start at the zero ring: outward (<span class="sw sw-b"></span>) means {{$.BLabel}} is better, inward (<span class="sw sw-a"></span>) means {{$.ALabel}} is better. Whiskers are the 95 % confidence interval. Small dots are single stations, coloured by the antenna that is stronger for that station.{{if $.HasWire}} The dashed line is the dipole wire axis ({{$.WireAz}}° and the opposite end), the dotted line is broadside.{{end}}</figcaption></figure>
+<figure>{{.Scatter}}<figcaption>{{$.BLabel}} minus {{$.ALabel}} for each station against distance. Dots above the zero line (<span class="sw sw-b"></span>) mean {{$.BLabel}} is stronger, dots below it (<span class="sw sw-a"></span>) mean {{$.ALabel}} is stronger. Large dots with bars are the distance band means with 95 % confidence intervals.</figcaption></figure>
 </div>
 
 <h3>By UTC hour</h3>
-<figure>{{.Hours}}<figcaption>Hour means with 95 % confidence intervals. Pale bars have too few data for a verdict.</figcaption></figure>
+<figure>{{.Hours}}<figcaption>{{$.BLabel}} minus {{$.ALabel}}, hour means with 95 % confidence intervals. Bars up (<span class="sw sw-b"></span>) mean {{$.BLabel}} is stronger, bars down (<span class="sw sw-a"></span>) mean {{$.ALabel}} is stronger. Pale bars have too few data for a verdict.</figcaption></figure>
 
 <h3>Strata</h3>
 {{range .Strata}}{{template "table" .}}{{end}}
@@ -105,7 +107,7 @@ footer{color:var(--muted);font-size:.8rem;margin-top:3em}
 {{template "table" .Windows}}
 
 <h3>Pair gaps</h3>
-<figure>{{.Gap}}<figcaption>How many blocks lay between the A and the B observation of a pair. Small gaps mean the two antennas were compared under similar conditions.</figcaption></figure>
+<figure>{{.Gap}}<figcaption>How many blocks lay between the {{$.ALabel}} and the {{$.BLabel}} observation of a pair. Small gaps mean the two antennas were compared under similar conditions.</figcaption></figure>
 
 <h3>Timing check</h3>
 <figure>{{.Offsets}}<figcaption>Seconds between the slot start and the report time stamp. Two narrow peaks are normal: some PSKReporter feeds stamp the slot start (0 s), others the decode time (about 12 to 16 s). Narrow peaks at these places show that the slot and antenna labels hold; a smeared or shifted peak means the labels are unreliable.</figcaption></figure>
@@ -114,7 +116,7 @@ footer{color:var(--muted);font-size:.8rem;margin-top:3em}
 
 <section id="time">
 <h2>Blocks over time</h2>
-<figure>{{.Series}}<figcaption>Upper panel: mean SNR per block, <span class="sw sw-a"></span>circles for antenna A, <span class="sw sw-b"></span>squares for antenna B. Lower panel: mean B − A of the pairs that end in the block. Shading: <span class="sw sw-night"></span>sun below −12° at my station (night), <span class="sw sw-tw"></span>between −12° and +6° (twilight), unshaded: day.</figcaption></figure>
+<figure>{{.Series}}<figcaption>Upper panel: mean SNR per block, <span class="sw sw-a"></span>circles for antenna A ({{.ALabel}}), <span class="sw sw-b"></span>squares for antenna B ({{.BLabel}}). Lower panel: mean of {{.BLabel}} minus {{.ALabel}} over the pairs that end in the block. Points above zero (<span class="sw sw-b"></span>) mean {{.BLabel}} is stronger, points below zero (<span class="sw sw-a"></span>) mean {{.ALabel}} is stronger. Shading: <span class="sw sw-night"></span>sun below −12° at my station (night), <span class="sw sw-tw"></span>between −12° and +6° (twilight), unshaded: day.</figcaption></figure>
 </section>
 
 <section id="quality">
@@ -126,10 +128,10 @@ footer{color:var(--muted);font-size:.8rem;margin-top:3em}
 <section id="methods">
 <h2>Methods</h2>
 <p><b>Observations.</b> The test switches between antenna A and antenna B in blocks of FT8 slots. Each report from PSKReporter (TX: someone heard me) or from my own decoder (RX: I heard someone) belongs to the block that was active in its slot. In a two-call test the callsign of a TX report alone gives its antenna (call A on antenna A, call B on antenna B); the time stamp only places it in a block. The mean SNR of one station in one block is one observation. Slots around a switch are left out.</p>
-<p><b>Pairing.</b> For each station, blocks on different antennas are paired when they lie close together in time: at most {{.Opt.MaxGapTX}} blocks and {{.TXGapMin}} minutes (between the block mid-times) apart for TX, and {{.Opt.MaxGapRX}} block apart for RX. Pairs are made from the nearest blocks outward and each block is used once. A pair gives one difference, B minus A. Pairs never cross runs.</p>
-<p><b>Estimate.</b> The main figure is the mean over stations of each station's mean difference, so a station that is heard often counts no more than a station that is heard rarely. The median of the station means, and the number of stations that are better or worse by more than {{.Opt.Practical}} dB, are shown next to it. Call A always runs on antenna A and call B on antenna B, so B minus A includes any effect of the callsign itself. A control run (-control calls) keeps antenna A for both calls and measures that effect. An order-balanced estimate from neighbouring blocks checks for drift, and a strong-signal row keeps only pairs with both SNR at or above {{.Opt.StrongSNR}} dB, away from the decoder limit.</p>
+<p><b>Pairing.</b> For each station, blocks on different antennas are paired when they lie close together in time: at most {{.Opt.MaxGapTX}} blocks and {{.TXGapMin}} minutes (between the block mid-times) apart for TX, and {{.Opt.MaxGapRX}} block apart for RX. Pairs are made from the nearest blocks outward and each block is used once. A pair gives one difference, B minus A ({{.BLabel}} minus {{.ALabel}}). Pairs never cross runs.</p>
+<p><b>Estimate.</b> The main figure is the mean over stations of each station's mean difference, so a station that is heard often counts no more than a station that is heard rarely. The median of the station means, and the number of stations that are better or worse by more than {{.Opt.Practical}} dB, are shown next to it. Call A always runs on antenna A and call B on antenna B, so the difference includes any effect of the callsign itself. A control run (-control calls) keeps antenna A for both calls and measures that effect. An order-balanced estimate from neighbouring blocks checks for drift, and a strong-signal row keeps only pairs with both SNR at or above {{.Opt.StrongSNR}} dB, away from the decoder limit.</p>
 <p><b>Confidence intervals.</b> The interval is a 95 % percentile interval from a cluster bootstrap over stations ({{.Opt.Bootstrap}} resamples overall, {{.Opt.BootstrapStr}} per stratum). The random seed comes from the run identifiers, so the same data always gives the same report.</p>
-<p><b>Verdicts.</b> At least {{.Opt.MinStations}} stations are needed overall, and {{.Opt.MinStratumSta}} stations and {{.Opt.MinStratumPrs}} pairs in a stratum; below that the verdict is “too few data”. A stratum, the strong-signal row and the drift check are subsets of the overall pairs, so they get no verdict while the overall estimate has too few stations. p-values are corrected with the Holm method within each family of strata (sectors, distance bands, path classes, hours). “B better” or “A better” needs a Holm-significant result and a difference of at least {{.Opt.Practical}} dB. “Equal within ±{{.Opt.Equivalence}} dB” needs the whole interval inside ±{{.Opt.Equivalence}} dB. Anything else is “no clear difference”. “Nominal” marks a result that is significant before the Holm correction only.</p>
+<p><b>Verdicts.</b> At least {{.Opt.MinStations}} stations are needed overall, and {{.Opt.MinStratumSta}} stations and {{.Opt.MinStratumPrs}} pairs in a stratum; below that the verdict is “too few data”. A stratum, the strong-signal row and the drift check are subsets of the overall pairs, so they get no verdict while the overall estimate has too few stations. p-values are corrected with the Holm method within each family of strata (sectors, distance bands, path classes, hours). “{{.BLabel}} better” or “{{.ALabel}} better” needs a Holm-significant result and a difference of at least {{.Opt.Practical}} dB. “Equal within ±{{.Opt.Equivalence}} dB” needs the whole interval inside ±{{.Opt.Equivalence}} dB. Anything else is “no clear difference”. “Nominal” marks a result that is significant before the Holm correction only.</p>
 <p><b>Why two callsigns.</b> PSKReporter lists a given reporter's spot of a given callsign only about once in 20 minutes. With one callsign, a reporter that hears both antennas gives its two spots far apart in time. With one callsign on each antenna, every reporter can give a spot for each antenna in the same period. The price is that the callsign is a possible second cause; a control run measures it.</p>
 <p><b>Coverage.</b> TX coverage counts distinct reporters per antenna in 30-minute windows, divided by that antenna's TX slots in the window. Stations that appear on one antenna only are tested with a sign test. For RX, the stations decoded per receive slot are compared between neighbouring blocks. The best distance per sector is the maximum and the 90th percentile of the station distances.</p>
 <p><b>Path class.</b> The sun elevation is computed at both ends of each path. Day is +6° or higher, night is −12° or lower, anything between is twilight. Two night ends make a night path, two day ends a day path, a twilight end a grey line path, and the rest is mixed.</p>

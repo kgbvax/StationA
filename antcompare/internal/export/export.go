@@ -7,6 +7,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"antcompare/internal/analysis"
+	"antcompare/internal/session"
 )
 
 // Options for Build.
@@ -198,16 +201,27 @@ func Compare(spots []HBSpot, dir, a, b string, keep func(HBSpot) bool) Delta {
 	return d
 }
 
-// WriteSummary prints counts and the B-minus-A comparison overall, by distance and
-// by direction sector.
+// WriteSummary prints counts and the comparison of the two antennas overall, by
+// distance and by direction sector. Every line names the antenna that is stronger.
 func WriteSummary(w io.Writer, tl Timeline, f HBFile, st Stats) {
 	a, b := tl.A.Label, tl.B.Label
+	nm := summaryNames(tl)
+	fmt.Fprintf(w, "Antenna A: %s, antenna B: %s\n", antennaText(tl.A), antennaText(tl.B))
+	if tl.CallA != "" && tl.CallB != "" {
+		if tl.Control == "calls" {
+			fmt.Fprintf(w, "Control run: both calls on %s. Side A is call %s, side B is call %s; the lines below name the calls.\n",
+				nm.A, tl.CallA, tl.CallB)
+			nm = analysis.CallNames(tl.CallA, tl.CallB)
+		} else {
+			fmt.Fprintf(w, "Calls: %s on %s, %s on %s\n", tl.CallA, nm.A, tl.CallB, nm.B)
+		}
+	}
 	fmt.Fprintf(w, "Run %s .. %s UTC (%s), band %s\n", tl.Start.UTC().Format("2006-01-02 15:04"),
 		tl.End.UTC().Format("15:04"), tl.End.Sub(tl.Start).Round(time.Minute), tl.Band)
 	fmt.Fprintf(w, "Spots fetched %d, other/skipped %d\n", st.Fetched, st.Skipped)
 	for _, dir := range []string{DirTX, DirRX} {
 		name := map[string]string{DirTX: "TX (who hears me)", DirRX: "RX (who I hear)"}[dir]
-		fmt.Fprintf(w, "\n%s: %s %d spots, %s %d spots", name, a, st.Kept[dir][a], b, st.Kept[dir][b])
+		fmt.Fprintf(w, "\n%s: %s %d spots, %s %d spots", name, nm.A, st.Kept[dir][a], nm.B, st.Kept[dir][b])
 		if len(st.Dropped[dir]) > 0 {
 			var parts []string
 			for r, n := range st.Dropped[dir] {
@@ -222,15 +236,16 @@ func WriteSummary(w io.Writer, tl Timeline, f HBFile, st Stats) {
 			fmt.Fprintln(w, "  no counterpart heard on both antennas")
 			continue
 		}
-		fmt.Fprintf(w, "  %s minus %s, %d common stations: mean %+.1f dB, median %+.1f dB (%d better, %d worse)\n",
-			b, a, all.Common, all.Mean, all.Median, all.Better, all.Worse)
+		fmt.Fprintf(w, "  %d stations heard on both antennas: %s on average (%s); %s stronger at %d stations, %s at %d (by more than 0.5 dB)\n",
+			all.Common, nm.Diff(all.Mean), medianText(nm, all.Mean, all.Median), nm.B, all.Better, nm.A, all.Worse)
+		fmt.Fprintf(w, "  In the rows below: %s minus %s in dB, positive = %s stronger, negative = %s stronger.\n", nm.B, nm.A, nm.B, nm.A)
 		fmt.Fprintln(w, "  by distance:")
 		for _, band := range []struct {
 			name   string
 			lo, hi int
 		}{{"<500 km", 0, 500}, {"500-1500 km", 500, 1500}, {"1500-3000 km", 1500, 3000}, {">3000 km", 3000, 1 << 30}} {
 			d := Compare(f.Spots, dir, a, b, func(s HBSpot) bool { return s.Dist != nil && *s.Dist >= band.lo && *s.Dist < band.hi })
-			writeRow(w, band.name, d)
+			writeRow(w, nm, band.name, d)
 		}
 		fmt.Fprintln(w, "  by direction:")
 		for i, name := range []string{"N", "NE", "E", "SE", "S", "SW", "W", "NW"} {
@@ -242,15 +257,50 @@ func WriteSummary(w io.Writer, tl Timeline, f HBFile, st Stats) {
 				diff := math.Mod(float64(*s.Azimuth)-c+540, 360) - 180
 				return diff >= -22.5 && diff < 22.5
 			})
-			writeRow(w, name, d)
+			writeRow(w, nm, name, d)
 		}
 	}
 }
 
-func writeRow(w io.Writer, name string, d Delta) {
+// summaryNames are the antenna names for display (analysis.NamesOf).
+func summaryNames(tl Timeline) analysis.Names {
+	return analysis.NamesOf(analysis.Antenna{Port: tl.A.Port, Label: tl.A.Label}, analysis.Antenna{Port: tl.B.Port, Label: tl.B.Label})
+}
+
+// antennaText is "label (port)", or the one of the two that is set.
+func antennaText(a session.Antenna) string {
+	switch {
+	case a.Label != "" && a.Port != "":
+		return a.Label + " (" + a.Port + ")"
+	case a.Label != "":
+		return a.Label
+	case a.Port != "":
+		return a.Port
+	}
+	return "unknown"
+}
+
+// medianText gives the median in the direction of the mean: "median 3.0 dB" when
+// it favours the same antenna, else "median: <other> stronger by 0.5 dB".
+func medianText(nm analysis.Names, mean, median float64) string {
+	sm, sd := nm.Stronger(mean), nm.Stronger(median)
+	switch {
+	case sd == "":
+		return "median 0.0 dB"
+	case sm == "" || sm != sd:
+		return "median: " + nm.Diff(median)
+	}
+	return fmt.Sprintf("median %.1f dB", math.Abs(median))
+}
+
+func writeRow(w io.Writer, nm analysis.Names, name string, d Delta) {
 	if d.Common == 0 {
 		fmt.Fprintf(w, "    %-13s -\n", name)
 		return
 	}
-	fmt.Fprintf(w, "    %-13s %3d stations  mean %+5.1f dB  median %+5.1f dB\n", name, d.Common, d.Mean, d.Median)
+	who := "no difference"
+	if s := nm.Stronger(d.Mean); s != "" {
+		who = s + " stronger"
+	}
+	fmt.Fprintf(w, "    %-13s %3d stations  %5s dB (median %5s)  %s\n", name, d.Common, analysis.Signed1(d.Mean), analysis.Signed1(d.Median), who)
 }

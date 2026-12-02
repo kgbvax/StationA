@@ -139,6 +139,7 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 	if in.Tag != "" {
 		meta.Tag = in.Tag
 	}
+	meta.Control = tl.Control
 
 	spots, err := loadSpots(st, p, id, meta.Calls, tl, in.Refetch)
 	if err != nil {
@@ -169,7 +170,7 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 	}
 	var sum bytes.Buffer
 	export.WriteSummary(&sum, tl, hb, counts)
-	writeVerdicts(&sum, res)
+	writeVerdicts(&sum, res, meta.Calls)
 	if err := st.WriteFile(id, store.FileSummary, sum.Bytes()); err != nil {
 		return "", err
 	}
@@ -244,17 +245,42 @@ func verdictOf(e analysis.Estimate) *store.Verdict {
 	return &store.Verdict{Theta: e.Theta, CILo: e.CILo, CIHi: e.CIHi, Stations: e.Stations, Pairs: e.Pairs, Verdict: e.Verdict}
 }
 
-// writeVerdicts prints the overall B-minus-A result per direction.
-func writeVerdicts(w io.Writer, res analysis.Result) {
-	fmt.Fprintf(w, "\nOverall (blocks paired close in time, B minus A, 95%% CI):\n")
+// writeVerdicts prints the overall result per direction and names the stronger
+// antenna. In a control run (every run a control run) the sides are the calls:
+// calls[0] on side A, calls[1] on side B.
+func writeVerdicts(w io.Writer, res analysis.Result, calls []string) {
+	nm := resultNames(res, calls)
+	fmt.Fprintf(w, "\nOverall (blocks paired close in time, 95%% CI):\n")
 	for _, d := range []struct {
 		name string
 		r    analysis.DirResult
 	}{{"TX (who hears me)", res.TX}, {"RX (who I hear)", res.RX}} {
 		e := d.r.Overall
-		fmt.Fprintf(w, "  %-18s %+.1f dB (%+.1f .. %+.1f), %d stations, %d pairs: %s\n",
-			d.name, e.Theta, e.CILo, e.CIHi, e.Stations, e.Pairs, e.Verdict)
+		if e.Stations == 0 && e.Pairs == 0 {
+			fmt.Fprintf(w, "  %-18s no data\n", d.name)
+			continue
+		}
+		fmt.Fprintf(w, "  %-18s %s (95%% CI %s), %d stations, %d pairs: %s\n",
+			d.name, nm.Diff(e.Theta), nm.CI(e.Theta, e.CILo, e.CIHi, " .. "), e.Stations, e.Pairs, nm.Verdict(e.Verdict))
 	}
+}
+
+// resultNames names the sides of a result: the antennas, or the calls when every
+// run is a control run.
+func resultNames(res analysis.Result, calls []string) analysis.Names {
+	if res.TX.Control || res.RX.Control {
+		return controlNames(calls)
+	}
+	return analysis.NamesOf(res.A, res.B)
+}
+
+// controlNames are the call names of a control run; with other than two calls
+// they fall back to "call A" and "call B".
+func controlNames(calls []string) analysis.Names {
+	if len(calls) == 2 {
+		return analysis.CallNames(calls[0], calls[1])
+	}
+	return analysis.CallNames("", "")
 }
 
 func openFile(path string) {
@@ -359,7 +385,7 @@ func doPool(st *store.Store, p pipeline, in poolInput, out io.Writer) (string, e
 		fmt.Fprintf(out, " %s", r.ID)
 	}
 	fmt.Fprintf(out, "\nBand %s, %s (A) vs %s (B)\n", res.Band, res.A.Label, res.B.Label)
-	writeVerdicts(out, res)
+	writeVerdicts(out, res, calls)
 	fmt.Fprintf(out, "\nReport: %s\n", path)
 	return path, nil
 }
@@ -465,16 +491,23 @@ func doRuns(st *store.Store, reindex bool, f store.Filter, out io.Writer) error 
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tSTART (UTC)\tBAND\tTAG\tTX\tRX")
 	for _, m := range ms {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", m.ID, m.Start.UTC().Format("2006-01-02 15:04"), m.Band, dash(m.Tag), verdictCell(m.TX), verdictCell(m.RX))
+		nm := analysis.NamesOf(analysis.Antenna(m.A), analysis.Antenna(m.B))
+		if m.Control == "calls" {
+			nm = controlNames(m.Calls)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", m.ID, m.Start.UTC().Format("2006-01-02 15:04"), m.Band, dash(m.Tag), verdictCell(nm, m.TX), verdictCell(nm, m.RX))
 	}
 	return tw.Flush()
 }
 
-func verdictCell(v *store.Verdict) string {
+func verdictCell(nm analysis.Names, v *store.Verdict) string {
 	if v == nil {
 		return "not analysed"
 	}
-	return fmt.Sprintf("%+.1f dB, %s", v.Theta, v.Verdict)
+	if v.Stations == 0 && v.Pairs == 0 {
+		return "no data"
+	}
+	return fmt.Sprintf("%s, %s", nm.Diff(v.Theta), nm.Verdict(v.Verdict))
 }
 
 func dash(s string) string {

@@ -87,17 +87,21 @@ type dirView struct {
 type view struct {
 	Title, Generated, Calls, Loc, Band, Span string
 	ALabel, BLabel                           string
-	Pooled                                   bool
-	Runs                                     table
-	Defs                                     template.HTML
-	Dirs                                     []dirView
-	Series                                   template.HTML
-	Dropped                                  table
-	Notes                                    []string
-	Opt                                      analysis.Options
-	HasWire                                  bool
-	WireAz                                   string
-	TXGapMin                                 string
+	// Control: every run is a control run, ALabel and BLabel name the calls and
+	// AntA is the antenna both calls ran on.
+	Control  bool
+	AntA     string
+	Pooled   bool
+	Runs     table
+	Defs     template.HTML
+	Dirs     []dirView
+	Series   template.HTML
+	Dropped  table
+	Notes    []string
+	Opt      analysis.Options
+	HasWire  bool
+	WireAz   string
+	TXGapMin string
 }
 
 func t(s string) cell { return cell{T: s} }
@@ -155,14 +159,44 @@ func verdictClass(v string) string {
 	return "v-un"
 }
 
-func label(l, port, def string) string {
-	if strings.TrimSpace(l) != "" {
-		return l
+// names are the display names of one report.
+type names struct {
+	side  analysis.Names // side A and B: the antennas, in a control run the calls
+	ant   analysis.Names // the antennas
+	gamma analysis.Names // the call effect: A primary call, B secondary call
+	// callA and callB are the calls on side A and B ("" = unknown).
+	callA, callB string
+	control      bool
+}
+
+func namesOf(res analysis.Result, m Meta) names {
+	ns := names{ant: analysis.NamesOf(res.A, res.B), control: res.TX.Control || res.RX.Control}
+	if len(m.Calls) == 2 {
+		ns.callA, ns.callB = m.Calls[0], m.Calls[1]
 	}
-	if port != "" {
-		return "port " + port
+	ns.gamma = analysis.GammaNames(ns.callA, ns.callB)
+	ns.side = ns.ant
+	if ns.control {
+		ns.side = analysis.CallNames(ns.callA, ns.callB)
 	}
-	return def
+	return ns
+}
+
+// callMixedText warns that the call and the antenna changed together.
+func (ns names) callMixedText() string {
+	ca, cb := ns.callA, ns.callB
+	if ca == "" || cb == "" {
+		ca, cb = "call A", "call B"
+	}
+	return upperFirst(ca) + " always ran on " + ns.ant.A + " and " + cb + " on " + ns.ant.B +
+		", so the overall figure includes any effect of the callsign itself. A control run (-control calls) measures that effect."
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func fmtTime(tm time.Time) string {
@@ -176,47 +210,48 @@ func ciText(e analysis.Estimate) string {
 	return "[" + fsigned(e.CILo, 1) + ", " + fsigned(e.CIHi, 1) + "]"
 }
 
-func verdictText(e analysis.Estimate) string {
-	v := e.Verdict
-	if v == "" {
-		v = analysis.VerdictTooFew
-	}
+func verdictText(nm analysis.Names, e analysis.Estimate) string {
+	v := nm.Verdict(e.Verdict)
 	if e.Nominal {
 		v += " (nominal)"
 	}
 	return v
 }
 
-// verdictLine is "<B label> vs <A label>: +x.x dB [lo, hi], <verdict>".
-func verdictLine(a, b string, e analysis.Estimate) string {
+// verdictLine is "<stronger> stronger by x.x dB (95 % CI lo to hi dB): <verdict>".
+func verdictLine(nm analysis.Names, e analysis.Estimate) string {
 	if e.Stations == 0 && e.Pairs == 0 {
-		return b + " vs " + a + ": no data"
+		return nm.B + " against " + nm.A + ": no data"
 	}
-	return fmt.Sprintf("%s vs %s: %s dB %s, %s", b, a, fsigned(e.Theta, 1), ciText(e), verdictText(e))
+	return diffCI(nm, e) + ": " + verdictText(nm, e)
 }
 
-func estRow(name string, e analysis.Estimate) row {
+// estRow is one estimate row. nm names the sides of the estimate (the gamma row
+// uses the call names).
+func estRow(nm analysis.Names, name string, e analysis.Estimate) row {
 	if e.Stations == 0 && e.Pairs == 0 {
-		return row{Class: "v-un", C: []cell{t(name), n("0"), n("0"), n("–"), n("–"), n("–"), n("–"), n("–"), t(verdictText(e))}}
+		return row{Class: "v-un", C: []cell{t(name), n("0"), n("0"), n("–"), n("–"), n("–"), n("–"), n("–"), t(verdictText(nm, e))}}
 	}
 	return row{Class: verdictClass(e.Verdict), C: []cell{
 		t(name), n(fmt.Sprint(e.Stations)), n(fmt.Sprint(e.Pairs)), n(fsigned(e.Theta, 2)), n(ciText(e)),
-		n(fp(e.P)), n(fp(e.PHolm)), n(fmt.Sprintf("%d / %d", e.Better, e.Worse)), t(verdictText(e)),
+		n(fp(e.P)), n(fp(e.PHolm)), n(fmt.Sprintf("%d / %d", e.Better, e.Worse)), t(verdictText(nm, e)),
 	}}
 }
 
-var estHead = func() []cell {
-	h := heads("", "stations", "pairs", "B−A (dB)", "95 % CI", "p", "p Holm", "B better / worse", "verdict")
+// estHead is the head of an estimate table. The difference column is B minus A
+// and names both antennas; the count column says which antenna each count is for.
+func estHead(nm analysis.Names) []cell {
+	h := heads("", "stations", "pairs", nm.B+" − "+nm.A+" (dB)", "95 % CI", "p", "p Holm",
+		"stations: "+nm.B+" better / "+nm.A+" better", "verdict")
 	h[len(h)-1].Num = false
 	return h
-}()
+}
 
-func strataTable(caption string, ss []analysis.Stratum) table {
-	tb := table{Caption: caption, Head: estHead, Empty: "no data"}
-	tb.Head = append([]cell(nil), estHead...)
+func strataTable(nm analysis.Names, caption string, ss []analysis.Stratum) table {
+	tb := table{Caption: caption, Head: estHead(nm), Empty: "no data"}
 	tb.Head[0] = t("stratum")
 	for _, s := range ss {
-		tb.Rows = append(tb.Rows, estRow(orDash(s.Label), s.Est))
+		tb.Rows = append(tb.Rows, estRow(nm, orDash(s.Label), s.Est))
 	}
 	return tb
 }
@@ -228,7 +263,8 @@ func dirName(d string) string {
 	return "RX: stations that I heard"
 }
 
-func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, opt analysis.Options) dirView {
+func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, ns names, opt analysis.Options) dirView {
+	nm := ns.side
 	id := dr.Dir
 	if id == "" {
 		id = "dir"
@@ -237,29 +273,33 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 	if dr.Dir != analysis.DirTX && dr.Dir != analysis.DirRX {
 		dv.Name = strings.ToUpper(dr.Dir)
 	}
-	dv.Reports = fmt.Sprintf("reports: A %d, B %d", dr.Reports[analysis.SideA], dr.Reports[analysis.SideB])
+	dv.Reports = fmt.Sprintf("reports: %s %d, %s %d", nm.A, dr.Reports[analysis.SideA], nm.B, dr.Reports[analysis.SideB])
 
 	// verdict box
-	bx := box{Line: verdictLine(a, b, dr.Overall), Class: verdictClass(dr.Overall.Verdict)}
+	bx := box{Line: verdictLine(nm, dr.Overall), Class: verdictClass(dr.Overall.Verdict)}
 	if dr.Overall.Stations == 0 && dr.Overall.Pairs == 0 {
 		bx.Class = "v-un"
 	}
-	bx.Sub = append(bx.Sub, fmt.Sprintf("%d stations, %d pairs; median of station means %s dB; B better at %d stations, worse at %d (by more than %s dB)",
-		dr.Overall.Stations, dr.Overall.Pairs, fsigned(dr.Overall.Median, 1), dr.Overall.Better, dr.Overall.Worse, fnum(opt.Practical, 1)))
+	if dr.Overall.Stations == 0 {
+		bx.Sub = append(bx.Sub, fmt.Sprintf("%d stations, %d pairs", dr.Overall.Stations, dr.Overall.Pairs))
+	} else {
+		bx.Sub = append(bx.Sub, fmt.Sprintf("%d stations, %d pairs; median of station means: %s; %s stronger at %d stations, %s stronger at %d (by more than %s dB)",
+			dr.Overall.Stations, dr.Overall.Pairs, nm.Diff(dr.Overall.Median), nm.B, dr.Overall.Better, nm.A, dr.Overall.Worse, fnum(opt.Practical, 1)))
+	}
 	if dr.Alpha != nil {
-		bx.Sub = append(bx.Sub, "Antenna effect (alpha, call effect removed): "+verdictLine(a, b, *dr.Alpha))
+		bx.Sub = append(bx.Sub, "Antenna effect (alpha, call effect removed): "+verdictLine(nm, *dr.Alpha))
 	}
 	if dr.Gamma != nil {
-		bx.Sub = append(bx.Sub, "Call effect (gamma, secondary call minus primary call): "+fsigned(dr.Gamma.Theta, 1)+" dB "+ciText(*dr.Gamma)+", "+verdictText(*dr.Gamma))
+		bx.Sub = append(bx.Sub, "Call effect (gamma, secondary call minus primary call): "+verdictLine(ns.gamma, *dr.Gamma))
 	}
 	if dr.Strong != nil {
-		bx.Sub = append(bx.Sub, fmt.Sprintf("Strong signals only (both SNR >= %d dB): %s dB %s, %d stations", opt.StrongSNR, fsigned(dr.Strong.Theta, 1), ciText(*dr.Strong), dr.Strong.Stations))
+		bx.Sub = append(bx.Sub, fmt.Sprintf("Strong signals only (both SNR >= %d dB): %s, %d stations", opt.StrongSNR, diffCI(nm, *dr.Strong), dr.Strong.Stations))
 	}
 	if dr.Control {
-		bx.Warn = append(bx.Warn, "Control run: both calls ran on antenna A, so B minus A is the effect of the callsign itself, not of an antenna.")
+		bx.Warn = append(bx.Warn, "Control run: both calls ran on antenna A ("+ns.ant.A+"). "+upperFirst(nm.B)+" is compared with "+nm.A+" on that antenna, so the difference is the effect of the callsign itself, not of an antenna.")
 	}
 	if dr.CallMixed {
-		bx.Warn = append(bx.Warn, "Call A always ran on antenna A and call B on antenna B, so the overall figure includes any effect of the callsign itself. A control run (-control calls) measures that effect.")
+		bx.Warn = append(bx.Warn, ns.callMixedText())
 	}
 	if dr.DriftFlag {
 		bx.Warn = append(bx.Warn, "Drift: the order-balanced estimate differs from the overall one, so conditions changed between neighbouring blocks. Treat the result with care.")
@@ -267,15 +307,17 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 	dv.Box = bx
 
 	// estimate variants
-	dv.Estimates = table{Caption: "Estimates (B − A)", Head: estHead, Empty: "no data"}
-	dv.Estimates.Rows = append(dv.Estimates.Rows, estRow("overall", dr.Overall))
+	dv.Estimates = table{Caption: "Estimates (" + nm.B + " − " + nm.A + ", positive = " + nm.B + " stronger)", Head: estHead(nm), Empty: "no data"}
+	dv.Estimates.Rows = append(dv.Estimates.Rows, estRow(nm, "overall", dr.Overall))
 	for _, x := range []struct {
-		n string
-		e *analysis.Estimate
-	}{{"antenna effect (alpha)", dr.Alpha}, {"call effect (gamma)", dr.Gamma}, {"order-balanced, gap 1 (drift check)", dr.Balanced},
-		{fmt.Sprintf("strong signals (both >= %d dB)", opt.StrongSNR), dr.Strong}} {
+		n  string
+		e  *analysis.Estimate
+		nm analysis.Names
+	}{{"antenna effect (alpha)", dr.Alpha, nm}, {"call effect (gamma, secondary − primary call)", dr.Gamma, ns.gamma},
+		{"order-balanced, gap 1 (drift check)", dr.Balanced, nm},
+		{fmt.Sprintf("strong signals (both >= %d dB)", opt.StrongSNR), dr.Strong, nm}} {
 		if x.e != nil {
-			dv.Estimates.Rows = append(dv.Estimates.Rows, estRow(x.n, *x.e))
+			dv.Estimates.Rows = append(dv.Estimates.Rows, estRow(x.nm, x.n, *x.e))
 		}
 	}
 
@@ -297,19 +339,20 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 		dv.MapA, dv.MapB, dv.MapD = nd, nd, nd
 	} else {
 		g := newMapGeo(append(append([]station(nil), all...), sts...), m.Lat, m.Lon)
-		dv.MapA = mapSVG(g, onA, m.Lat, m.Lon, "a", "Map of stations coloured by SNR on antenna A, "+dv.Name)
-		dv.MapB = mapSVG(g, onB, m.Lat, m.Lon, "b", "Map of stations coloured by SNR on antenna B, "+dv.Name)
-		dv.MapD = mapSVG(g, sts, m.Lat, m.Lon, "d", "Map of stations coloured by B minus A, "+dv.Name)
+		dv.MapA = mapSVG(g, onA, m.Lat, m.Lon, "a", nm, "Map of stations coloured by SNR on antenna A ("+nm.A+"), "+dv.Name)
+		dv.MapB = mapSVG(g, onB, m.Lat, m.Lon, "b", nm, "Map of stations coloured by SNR on antenna B ("+nm.B+"), "+dv.Name)
+		dv.MapD = mapSVG(g, sts, m.Lat, m.Lon, "d", nm, "Map of stations coloured by the stronger antenna, "+nm.B+" or "+nm.A+", "+dv.Name)
 	}
-	dv.Polar = polarSVG(dr, sts, res.Options, "Polar plot of B minus A by sector, "+dv.Name)
-	dv.Scatter = scatterSVG(dr, sts, "B minus A against distance, "+dv.Name)
-	dv.Hours = barsSVG(dr.Hours, "B minus A by UTC hour, "+dv.Name)
+	vs := nm.B + " against " + nm.A
+	dv.Polar = polarSVG(dr, sts, res.Options, nm, "Polar plot of "+vs+" by sector, "+dv.Name)
+	dv.Scatter = scatterSVG(dr, sts, nm, vs+" by distance, "+dv.Name)
+	dv.Hours = barsSVG(dr.Hours, nm, vs+" by UTC hour, "+dv.Name)
 
 	dv.Strata = []table{
-		strataTable("Sectors (azimuth from the own station)", dr.Sectors),
-		strataTable("Distance bands", dr.Distance),
-		strataTable("Path class (sun at both ends)", dr.PathClass),
-		strataTable("UTC hours", dr.Hours),
+		strataTable(nm, "Sectors (azimuth from the own station)", dr.Sectors),
+		strataTable(nm, "Distance bands", dr.Distance),
+		strataTable(nm, "Path class (sun at both ends)", dr.PathClass),
+		strataTable(nm, "UTC hours", dr.Hours),
 	}
 
 	// coverage
@@ -321,17 +364,17 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 	cv := table{Caption: "Coverage (distinct stations, " + unit + ")", Head: []cell{t("measure"), n("value")}, Empty: "no data"}
 	if len(c.Windows) > 0 || c.RateA != 0 || c.RateB != 0 || c.OnlyA != 0 || c.OnlyB != 0 {
 		cv.Rows = []row{
-			{C: []cell{t("rate A"), n(fnum(c.RateA, 3))}},
-			{C: []cell{t("rate B"), n(fnum(c.RateB, 3))}},
-			{C: []cell{t("ratio B / A"), n(fnum(c.Ratio, 2) + " [" + fnum(c.RatioCILo, 2) + ", " + fnum(c.RatioCIHi, 2) + "]")}},
-			{C: []cell{t("stations on A only (within a window)"), n(fmt.Sprint(c.OnlyA))}},
-			{C: []cell{t("stations on B only (within a window)"), n(fmt.Sprint(c.OnlyB))}},
+			{C: []cell{t("rate " + nm.A), n(fnum(c.RateA, 3))}},
+			{C: []cell{t("rate " + nm.B), n(fnum(c.RateB, 3))}},
+			{C: []cell{t("ratio " + nm.B + " / " + nm.A + " (above 1 = " + nm.B + " hears or is heard by more)"), n(fnum(c.Ratio, 2) + " [" + fnum(c.RatioCILo, 2) + ", " + fnum(c.RatioCIHi, 2) + "]")}},
+			{C: []cell{t("stations on " + nm.A + " only (within a window)"), n(fmt.Sprint(c.OnlyA))}},
+			{C: []cell{t("stations on " + nm.B + " only (within a window)"), n(fmt.Sprint(c.OnlyB))}},
 			{C: []cell{t("sign test p"), n(fp(c.SignP))}},
 			{C: []cell{t("30-minute windows"), n(fmt.Sprint(len(c.Windows)))}},
 		}
 	}
 	dv.Coverage = cv
-	wt := table{Caption: "Coverage windows", Head: heads("window start", "distinct A", "distinct B", "slots A", "slots B"), Empty: "no windows"}
+	wt := table{Caption: "Coverage windows", Head: heads("window start", "distinct "+nm.A, "distinct "+nm.B, "slots "+nm.A, "slots "+nm.B), Empty: "no windows"}
 	for i, w := range c.Windows {
 		if i >= 48 {
 			wt.Rows = append(wt.Rows, row{C: []cell{t(fmt.Sprintf("… %d more windows", len(c.Windows)-48)), n(""), n(""), n(""), n("")}})
@@ -340,7 +383,7 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 		wt.Rows = append(wt.Rows, row{C: []cell{t(fmtTime(w.Start)), n(fmt.Sprint(w.DistinctA)), n(fmt.Sprint(w.DistinctB)), n(fmt.Sprint(w.SlotsA)), n(fmt.Sprint(w.SlotsB))}})
 	}
 	dv.Windows = wt
-	bd := table{Caption: "Best distance per sector (km)", Head: heads("sector", "max A", "max B", "90th pct A", "90th pct B", "n A", "n B"), Empty: "no data"}
+	bd := table{Caption: "Best distance per sector (km)", Head: heads("sector", "max "+nm.A, "max "+nm.B, "90th pct "+nm.A, "90th pct "+nm.B, "n "+nm.A, "n "+nm.B), Empty: "no data"}
 	for _, s := range c.BestDist {
 		km := func(v float64, cnt int) cell {
 			if cnt == 0 {
@@ -366,7 +409,7 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 		for k := lo; k <= hi; k++ {
 			keys = append(keys, k)
 		}
-		dv.Gap = countBarsSVG(keys, dr.GapHist, "block gap between the A and B observation", "Pair gap histogram, "+dv.Name)
+		dv.Gap = countBarsSVG(keys, dr.GapHist, "block gap between the "+nm.A+" and the "+nm.B+" observation", "Pair gap histogram, "+dv.Name)
 	}
 	// offsets
 	oh := res.OffsetHist[dr.Dir]
@@ -382,19 +425,23 @@ func buildDir(dr analysis.DirResult, res analysis.Result, m Meta, a, b string, o
 	return dv
 }
 
-func mappingText(m int) string {
+func mappingText(ns names, m int) string {
+	nm := ns.ant
 	switch {
+	case ns.control:
+		return "control run, both calls on " + nm.A
 	case m > 0:
-		return "B carried the secondary call"
+		return nm.B + " carried the secondary call"
 	case m < 0:
-		return "A carried the secondary call"
+		return nm.A + " carried the secondary call"
 	}
 	return "one call or mixed"
 }
 
 func buildView(res analysis.Result, m Meta) view {
-	a := label(res.A.Label, res.A.Port, "A")
-	b := label(res.B.Label, res.B.Port, "B")
+	ns := namesOf(res, m)
+	nm := ns.side
+	a, b := nm.A, nm.B
 	opt := withDefaults(res.Options)
 	v := view{
 		Title:     m.Title,
@@ -402,7 +449,7 @@ func buildView(res analysis.Result, m Meta) view {
 		Calls:     orDash(strings.Join(m.Calls, ", ")),
 		Loc:       orDash(m.Loc),
 		Band:      orDash(res.Band),
-		ALabel:    a, BLabel: b, Pooled: m.Pooled, Opt: opt, TXGapMin: fnum(opt.MaxGapTXTime.Minutes(), 0),
+		ALabel:    a, BLabel: b, Control: ns.control, AntA: ns.ant.A, Pooled: m.Pooled, Opt: opt, TXGapMin: fnum(opt.MaxGapTXTime.Minutes(), 0),
 		Defs: landDefs(),
 	}
 	if strings.TrimSpace(v.Title) == "" {
@@ -418,22 +465,23 @@ func buildView(res analysis.Result, m Meta) view {
 		v.WireAz = fnum(math.Mod(res.Options.DipoleWireAz+360, 360), 0)
 	}
 	if m.Pooled || len(res.Runs) > 1 {
-		rt := table{Caption: "Pooled runs", Head: []cell{t("run"), t("start"), n("TX B−A (dB)"), n("TX stations"), n("RX B−A (dB)"), n("RX stations"), t("call mapping")}, Empty: "no runs"}
+		diff := nm.B + " − " + nm.A + " (dB)"
+		rt := table{Caption: "Pooled runs (positive = " + nm.B + " stronger)", Head: []cell{t("run"), t("start"), n("TX " + diff), n("TX stations"), n("RX " + diff), n("RX stations"), t("call mapping")}, Empty: "no runs"}
 		for _, r := range res.Runs {
 			rt.Rows = append(rt.Rows, row{C: []cell{t(orDash(r.ID)), t(fmtTime(r.Start)),
 				n(fsigned(r.TX.Theta, 1) + " " + ciText(r.TX)), n(fmt.Sprint(r.TX.Stations)),
-				n(fsigned(r.RX.Theta, 1) + " " + ciText(r.RX)), n(fmt.Sprint(r.RX.Stations)), t(mappingText(r.Mapping))}})
+				n(fsigned(r.RX.Theta, 1) + " " + ciText(r.RX)), n(fmt.Sprint(r.RX.Stations)), t(mappingText(ns, r.Mapping))}})
 		}
 		v.Runs = rt
 	}
-	v.Dirs = []dirView{buildDir(res.TX, res, m, a, b, opt), buildDir(res.RX, res, m, a, b, opt)}
+	v.Dirs = []dirView{buildDir(res.TX, res, m, ns, opt), buildDir(res.RX, res, m, ns, opt)}
 	if res.TX.Dir == "" {
 		v.Dirs[0].ID, v.Dirs[0].Name = analysis.DirTX, dirName(analysis.DirTX)
 	}
 	if res.RX.Dir == "" {
 		v.Dirs[1].ID, v.Dirs[1].Name = analysis.DirRX, dirName(analysis.DirRX)
 	}
-	v.Series = seriesSVG(res.Blocks, "Per block mean SNR and mean B minus A over time")
+	v.Series = seriesSVG(res.Blocks, nm, "Per block mean SNR on "+a+" and "+b+", and the mean difference "+b+" against "+a+" over time")
 
 	dt := table{Caption: "Dropped reports", Head: []cell{t("direction"), t("reason"), n("reports")}, Empty: "nothing was dropped"}
 	var dirs []string

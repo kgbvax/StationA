@@ -28,8 +28,9 @@ call of a TX spot alone gives its antenna; the time stamp only places the spot i
   goes to the slot in which you transmitted. An RX spot (you heard others) goes to a slot
   in which you did not transmit. If the antenna changed in that slot, or the slot is not
   clear, antcompare drops the spot.
-- `export` writes an HB9HIT import file and prints a summary: B minus A over the stations
-  that heard both antennas, overall, by distance and by direction. It refuses a session of a
+- `export` writes an HB9HIT import file and prints a summary over the stations that heard
+  both antennas, overall, by distance and by direction. Each line names the stronger
+  antenna (see "Summary" below). It refuses a session of a
   two-call `test`: `analyze` labels that session by call and also writes the HB9HIT file.
 
 ## Procedure
@@ -201,6 +202,46 @@ go run ./cmd/antcompare runs [-reindex] [-tag T] [-band 40m] [-since 2026-11-01]
   `<dir>/pooled-<timestamp>.html` (or `-out F`). Pairs never cross runs.
 - `runs` prints id, start, band, tag and the TX and RX verdict of every stored run.
   `-reindex` rebuilds `index.json`.
+
+### Summary
+
+The summary names the antennas instead of A and B. Antenna A is the reference, antenna B
+the compared one. A difference is always B minus A in dB, so a positive number means that
+B is stronger. Every line also says which antenna is stronger. Example (A = Vertical,
+B = Fan dipole):
+
+```text
+Antenna A: Vertical (port3), antenna B: Fan dipole (port6)
+Calls: DL9ET on Vertical, DL9ET/P on Fan dipole
+...
+TX (who hears me): Vertical 1480 spots, Fan dipole 1622 spots
+  312 stations heard on both antennas: Fan dipole stronger by 3.4 dB on average (median 3.0 dB); Fan dipole stronger at 215 stations, Vertical at 68 (by more than 0.5 dB)
+  In the rows below: Fan dipole minus Vertical in dB, positive = Fan dipole stronger, negative = Vertical stronger.
+  by distance:
+    <500 km       114 stations   +4.6 dB (median  +3.0)  Fan dipole stronger
+    >3000 km       21 stations   -1.2 dB (median  -0.8)  Vertical stronger
+...
+Overall (blocks paired close in time, 95% CI):
+  TX (who hears me)  Fan dipole stronger by 3.5 dB (95% CI 2.8 .. 4.1 dB), 297 stations, 297 pairs: Fan dipole better
+```
+
+`runs` shows the verdicts in the same words, for example "Fan dipole stronger by 3.5 dB,
+Fan dipole better". In the report, the difference charts show "▲ Fan dipole better" at the
+top and "▼ Vertical better" at the bottom of the axis, in the colours of the two antennas.
+Single stations, sector wedges, hour bars and block points have the colour of the
+antenna that is stronger; a difference that rounds to 0.0 dB is grey. Where the axis is
+too short for "Fan dipole − Vertical (dB)" the axis title is "difference (dB)", and chart
+text shortens a long name with "…" (captions and tooltips keep the full name).
+
+A difference that rounds to 0.0 dB reads "no difference", and its interval says the
+direction: "no difference (95% CI -1.0 .. +0.9 dB, positive = Fan dipole stronger)". A
+direction with no pairs prints "no data". An antenna without a label is named by its port
+("port 3"), and without a port "A" or "B".
+
+In a control run (`-control calls`, both calls on antenna A) the summary, the verdicts,
+`runs` and the report name the calls instead of the antennas, for example "call DL9ET/P
+stronger by 0.4 dB". The call effect (gamma, secondary call minus primary call) in the
+report also names the calls.
 
 Store directory: `-dir`, else `$ANTCOMPARE_DIR`, else `$XDG_DATA_HOME/antcompare`, else
 `~/.local/share/antcompare`.
