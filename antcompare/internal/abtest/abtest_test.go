@@ -1,9 +1,11 @@
 package abtest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -290,6 +292,40 @@ func TestNoSetCallCapability(t *testing.T) {
 		t.Fatalf("error %v", err)
 	}
 	h.assertSafe(true, "DL9ET")
+}
+
+// WSJT-X announces set-my-call only with its 15 s heartbeat; 75auto listens
+// from the start of the session, so the capability can come 15 s late.
+func TestSetCallAnnouncedLate(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{SetCallAfter: 16 * time.Second}, nil)
+	if _, err := h.run(); err != nil {
+		t.Fatalf("error %v", err)
+	}
+	h.assertSafe(true, "DL9ET")
+}
+
+// After Test returns the caller closes the session file, but the MQTT
+// subscriptions stay until the client disconnects: later snapshots must not
+// reach the closed writer.
+func TestNoWriteAfterRunEnds(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{NoSetCall: true}, nil)
+	var logBuf bytes.Buffer
+	h.deps.Log = slog.New(slog.NewTextHandler(&logBuf, nil))
+	if _, err := h.run(); !errors.Is(err, ErrNoCapability) {
+		t.Fatalf("error %v", err)
+	}
+	h.w.Close()
+	// Switch the port both ways, so one of them is a change the run would record.
+	for _, port := range []string{"port6", "port3"} {
+		if err := h.fake.Publish(context.Background(), h.fake.Prefix()+"/antenna-select/cmd",
+			[]byte(`{"choose":{"band":"40m","port":"`+port+`"}}`)); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.clk.Sleep(context.Background(), 5*time.Second)
+	}
+	if strings.Contains(logBuf.String(), "write session") {
+		t.Fatalf("event written after the run ended:\n%s", logBuf.String())
+	}
 }
 
 func TestOddParityAbortsWithTxEven(t *testing.T) {
