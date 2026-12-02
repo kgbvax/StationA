@@ -388,8 +388,8 @@ func (s *Server) WithCmd(fn func(string) error) *Server {
 	return s
 }
 
-// WithTouch sets the callback that marks viewer demand. The player page and
-// every /hls/ request call it; the preview ffmpeg runs while it is fresh.
+// WithTouch sets the callback that marks viewer demand. Every /hls/ request
+// calls it; the preview ffmpeg runs while it is fresh.
 func (s *Server) WithTouch(fn func()) *Server {
 	s.touchFn = fn
 	return s
@@ -429,8 +429,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 // (allowlisted radio commands, POST).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	// The page itself is NOT demand: stationportal probes it every few
+	// seconds. The page's first /hls/ request is, and it retries every 5 s.
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		s.touch()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(pageHTML))

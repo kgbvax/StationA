@@ -145,8 +145,9 @@ which copies the preview's segments (see Recording):
    SIGHUP (the idle supervisor waits on the reload wake).
    **Demand-driven since 2026-12-02** (`[preview] idle_stop_s`, default 60,
    0 = always on): the preview ffmpeg (x264 + overlay, ~40 % of a core) runs
-   only while `GET /` or `GET /hls/*` was requested in the last `idle_stop_s`
-   seconds, or a recording runs (holder `recording` in `restream.Demand`).
+   only while `GET /hls/*` was requested in the last `idle_stop_s`
+   seconds (`GET /` is NOT demand: stationportal probes it every few seconds
+   and kept the preview alive; the page's first `/hls/` request starts it), or a recording runs (holder `recording` in `restream.Demand`).
    After the last viewer it stops and the stale playlist/segments are
    removed, so the page says "offline"; the next request starts it again
    (~10 s until video, the page retries every 5 s). `/api/radio-status`

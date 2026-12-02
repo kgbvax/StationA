@@ -222,3 +222,18 @@ func TestComputeStatusTable(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyHLSRequestsCountAsDemand(t *testing.T) {
+	n := 0
+	s := testServer(t).WithTouch(func() { n++ })
+	h := s.Handler()
+	get(t, h, "/")
+	get(t, h, "/api/radio-status")
+	if n != 0 {
+		t.Fatalf("page and status polls must not count as demand, got %d touches", n)
+	}
+	get(t, h, "/hls/live.m3u8")
+	if n != 1 {
+		t.Fatalf("an /hls/ request must count as demand, got %d touches", n)
+	}
+}
