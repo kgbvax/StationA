@@ -50,7 +50,11 @@ echo ">> Running prebuild gate..."
 tool/prebuild.sh
 
 echo ">> Building Flutter web..."
-flutter build web --release --base-href /
+# --no-web-resources-cdn: CanvasKit comes from build/web/canvaskit/ on this
+# server instead of www.gstatic.com, so a cold load needs no internet and gets
+# the precompressed .gz. (The loader reads useLocalCanvasKit from the build
+# config only; setting it in flutter_bootstrap.js has no effect.)
+flutter build web --release --base-href / --no-web-resources-cdn
 # No service worker (web/flutter_bootstrap.js); this one unregisters the
 # worker older builds left in browsers.
 cp tool/web/flutter_service_worker.js build/web/flutter_service_worker.js

@@ -298,6 +298,12 @@ serving the previous build after a deploy. `deploy.sh` replaces the generated `f
 `tool/web/flutter_service_worker.js`, a kill switch that clears and unregisters the worker older builds left in
 browsers. A plain reload picks up a new deploy (the bridge sends `Cache-Control: no-cache`).
 
+Load size: `deploy.sh` writes a `<file>.gz` next to each compressible file and deletes the `*.symbols` debug files;
+the bridge serves the `.gz` with `Content-Encoding: gzip` to browsers that accept it (main.dart.js 3.3 MB → 0.95 MB).
+The build uses `--no-web-resources-cdn`, so CanvasKit and the fallback font come from scmino, not gstatic.com: a cold
+load needs no internet. Bundled fonts all load before the first frame, so declare only weights the code uses
+(SairaCondensed has only 600 and 700).
+
 ### iPhone (IPA, self-sideloaded)
 
 The same Flutter app targets iOS. On iPhone the console reflows into a single
