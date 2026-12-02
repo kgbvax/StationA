@@ -169,7 +169,10 @@ func (o *orch) supervise(ctx context.Context) error {
 		if snap.State.Latched {
 			return fmt.Errorf("%w (stop_reason in /state)", ErrLatched)
 		}
-		if o.started && snap.State.Session.State == autoop.SessionEnded && !o.ending {
+		if o.started && snap.State.Session.State == autoop.SessionRunning {
+			o.sawRunning = true
+		}
+		if o.started && o.sawRunning && snap.State.Session.State == autoop.SessionEnded && !o.ending {
 			return ErrSessionEnded
 		}
 		// The run never outlasts the operator presence: stop while there is still

@@ -174,12 +174,15 @@ type orch struct {
 
 	st *run.Station
 
-	tracking   bool
-	ending     bool // the cleanup runs: an ended session is expected
-	startAt    time.Time
-	startMs    int64 // startAt in ms, to ignore the lines of an older session
-	started    bool  // start_session accepted
-	maybe      bool  // start_session may have been executed
+	tracking bool
+	ending   bool // the cleanup runs: an ended session is expected
+	startAt  time.Time
+	startMs  int64 // startAt in ms, to ignore the lines of an older session
+	started  bool  // start_session accepted
+	// sawRunning: /state showed the session running after the start. Until then a
+	// retained /state of the previous session can still say "ended".
+	sawRunning bool
+	maybe      bool // start_session may have been executed
 	primary    string
 	curJ       int
 	k0         int64 // absolute block number of block 0

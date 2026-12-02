@@ -98,6 +98,10 @@ type FakeOptions struct {
 	DeferAlways      bool            // never executes
 	FailEcho         int             // the next n call changes get no echo (failed)
 	SkewMs           int64
+	// StaleEndedOnStart publishes the accepted start_session result with the
+	// session still "ended", as the live 75auto did once: the running state
+	// follows with the next /state.
+	StaleEndedOnStart bool
 	// IdleNowMs is the now_ms of /beat while no session runs, as 75auto keeps
 	// the time of its last view update there (0 = the true time).
 	IdleNowMs    int64
@@ -494,6 +498,12 @@ func (f *Fake) cmdStart(w fakeWire) {
 	}
 	if f.o.AntennaHalts > 0 {
 		f.halts, f.nextHalt = f.o.AntennaHalts, f.now.Add(time.Minute)
+	}
+	if f.o.StaleEndedOnStart {
+		f.sess = SessionEnded
+		f.answer(w, true, "")
+		f.sess, f.dirty = SessionRunning, true
+		return
 	}
 	f.answer(w, true, "")
 }
