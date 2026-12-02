@@ -176,6 +176,50 @@ The session file also holds what 75auto reported (call changes, transmitted peri
 command results). The report counts deferred and failed call changes, halts and odd
 transmissions in its data-quality notes.
 
+## Running on scmino
+
+You can run `test` on scmino instead of the Mac, for example when you are away from the Mac.
+The test then keeps running when the ssh session to scmino ends. The run store and the
+reports are in `~/.local/share/antcompare` on scmino. That store is separate from the
+store on the Mac.
+
+One-time setup (done on 2026-12-02):
+
+- The secrets `auto-op.key` and `mqtt-password` are in `~/.config/stationa` on scmino,
+  mode 0600. Copy them with scp, never on the command line.
+- scmino has an ssh key (`~/.ssh/id_ed25519` of the user `io`). Its public key is in
+  `C:\ProgramData\ssh\administrators_authorized_keys` on bwpc, because `iotte` is an
+  administrator there. antcompare uses this login to copy the 75auto recordings.
+- The user `io` has lingering on (`loginctl enable-linger io`), so a user unit keeps
+  running after the logout.
+
+To install or update antcompare on scmino, run this on the Mac:
+
+```bash
+scripts/deploy-scmino.sh
+```
+
+To start a test, touch the 75AUTO page first (the phone works), then run on scmino:
+
+```bash
+~/antcompare/start-test.sh -tag night-1
+```
+
+`start-test.sh` starts `antcompare test` as the transient user unit `antcompare-test`. It
+gives its arguments to `antcompare test` and writes the output to
+`~/antcompare/logs/test-<UTC time>.log`. `systemctl --user stop antcompare-test` stops the
+test, and the cleanup runs as after Ctrl-C. `-open` has no effect on scmino. Copy the
+report to read it, for example:
+
+```bash
+scp io@scmino:.local/share/antcompare/runs/<run>/report.html .
+```
+
+antcompare copies the recordings with `scp -O` (the legacy scp protocol) and compares the
+size of the copy with the size on bwpc. In its default SFTP mode, the scp of OpenSSH 9.2 on
+scmino stops after 204800 bytes of a file from the Windows ssh server and still reports
+success.
+
 ## Limits
 
 - The two antennas are not on the air at the same time. The 5-minute alternation and a
