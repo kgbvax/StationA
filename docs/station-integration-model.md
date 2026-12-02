@@ -733,8 +733,8 @@ state:      phase {idle|starting|running|stopping|entering_standby|standby|wakin
 intent:     start | stop                       # operator one-button; /cmd NOT retained
 ```
 Startup (confirmations + delays, cold start 2026-10-10, master mains dropped
-2026-10-18): `power/shack-pc-mains` on → `power/psu-13v8` (TRX PSU) on → 5 s → Wake-on-LAN
-to bwpc → wait `hf/switch` `/status` online
+2026-10-18, PC first since 2026-12-02): `power/shack-pc-mains` on → 10 s → Wake-on-LAN
+to bwpc → `power/psu-13v8` (TRX PSU) on → wait `hf/switch` `/status` online
 (`hf/switch/cmd` is one retained topic: `set_trx` + `set_pa` published while the PLC
 boots would collapse to `set_pa`) → `hf/switch` trx on → 1 s → `hf/switch` pa on →
 `power/antennas` on → wait `hf/radio` `/status` online → wait
@@ -956,7 +956,7 @@ binding below is an optional software override / pre-position path.
   open it only in RX: band-change hold-off, Ultrabeam settle, reconciler move pending, a
   supervising feed offline. Full table: `m5stamp-hf-ctrl/docs/m5stamp-hf-ctrl-mqtt-api.md` §4
 - `power-seq.{start,stop}` ← operator one-button; the sequencer then issues the ordered
-  chain `power/shack-pc-mains → power/psu-13v8 → WOL bwpc → hf/switch.trx → hf/switch.pa →
+  chain `power/shack-pc-mains → WOL bwpc → power/psu-13v8 → hf/switch.trx → hf/switch.pa →
   power/antennas → hf/pa-arm` on start (reverse on stop, then bwpc shutdown and, once it is
   off, `power/shack-pc-mains` off), gated on liveness confirmations and delays (§6, §7.1)
 

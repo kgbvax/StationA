@@ -82,8 +82,9 @@ emission + own `/state`).
 4. `internal/config` — TOML config (incl. the `[[startup]]`/`[[shutdown]]`
    step lists), flags, `POWERSEQ_MQTT_*` env overrides, sequence validation.
 
-**Default sequence** (shipped in `config.example.toml`, cold start 2026-10-10):
-`power/shack-pc-mains` set_power on → `power/psu-13v8` (TRX PSU) set_power on → 5 s → WOL bwpc → wait `hf/switch` online (retained-cmd collapse guard) →
+**Default sequence** (shipped in `config.example.toml`, cold start 2026-10-10,
+PC first since 2026-12-02): `power/shack-pc-mains` set_power on → 10 s (NIC
+standby power) → WOL bwpc → `power/psu-13v8` (TRX PSU) set_power on → wait `hf/switch` online (retained-cmd collapse guard) →
 `hf/switch` set_trx on → 1 s → `hf/switch` set_pa on → `power/antennas`
 set_power on → wait `hf/radio` online → wait `hf/pa` `state.power` on →
 `hf/pa-arm` set_enabled true → `phase=running`.
@@ -317,7 +318,10 @@ default 120, + `[[idle_shutdown]]` = the live `[[shutdown]]` + bwpc sleep);
 example `[[auto_start]]` list; its bwpc `wol` step copies mac/broadcast/poke
 from the live `[[startup]]` wol step, so the real MAC stays); 3. PC shutdown
 on stop (the five `pc-*` steps appended to `[[shutdown]]`, same MAC copy;
-deploy winpc-power-bridge with the `shutdown` action first).
+deploy winpc-power-bridge with the `shutdown` action first); 4. PC first on
+start (`[[startup]]` reordered to `pc-mains-on`, `pc-mains-settle` 10 s,
+`pc-boot`, `psu-on`; `psu-settle` dropped; skipped when the live list has
+no `psu-on` < `psu-settle` < `pc-boot`).
 Add future migrations to that script as their own idempotent block.
 
 The unit is hardened like tgxl-tuner-bridge (network-only):

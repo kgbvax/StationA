@@ -19,7 +19,8 @@ ref into `[timing]`). The subscribed topics and the `/meta` `controls`/`watches`
 are derived from the configured sequence.
 
 The default sequence (model §7.1, shipped in `config.example.toml`):
-**Startup:** `power/shack-pc-mains` on → `power/psu-13v8` on → 5 s → WOL bwpc →
+**Startup:** the PC first: `power/shack-pc-mains` on → 10 s → WOL bwpc →
+`power/psu-13v8` on →
 wait `hf/switch` online → `hf/switch` trx on → 1 s → `hf/switch` pa on →
 `power/antennas` on → wait `hf/radio` online → wait `hf/pa` power on →
 `hf/pa-arm` enabled. **Shutdown** is the reverse with short staggers for inrush

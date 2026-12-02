@@ -29,6 +29,13 @@
 #      broadcast and poke copied from pc-boot), wait-pc-online, pc-shutdown
 #      (not retained), wait-pc-off (offline held 150 s) and pc-mains-off.
 #      Needs winpc-power-bridge with the shutdown action on bwpc.
+#   4. PC first on start (2026-12-02): a config whose [[startup]] has psu-on,
+#      psu-settle and pc-boot, and no pc-mains-settle, gets the PC boot in
+#      front of the PSU: the psu-on block becomes pc-mains-settle (delay 10 s)
+#      + pc-boot, the psu-settle block becomes psu-on, the old pc-boot block
+#      goes. Result: pc-mains-on, pc-mains-settle, pc-boot, psu-on, ... The
+#      blocks keep their own keys (the real MAC stays); comment lines inside
+#      the moved blocks are dropped.
 set -euo pipefail
 
 CFG="${1:?usage: migrate-config.sh <config.toml>}"
@@ -240,4 +247,58 @@ else
   ' "$CFG" > "$TMP3"
   cat "$TMP3" > "$CFG"   # in place: keeps owner + mode of the 0600 file
   echo "migrated: PC shutdown on stop ([[shutdown]] + pc-wake, wait-pc-online, pc-shutdown, wait-pc-off, pc-mains-off)"
+fi
+
+# --- 4. PC first on start -----------------------------------------------------
+if has '^[[:space:]]*name[[:space:]]*=[[:space:]]*"pc-mains-settle"'; then
+  : # already migrated (or hand-configured)
+else
+  TMP4="$(mktemp)"
+  trap 'rm -f "${TMP:-}" "${TMP2:-}" "${TMP3:-}" "$TMP4"' EXIT
+  # Split the file into chunks at every table header. A [[startup]] chunk is
+  # named by its name key. Only psu-on, psu-settle and pc-boot are touched.
+  if awk '
+    function flush() { n++; chunk[n] = buf; nm[n] = cur; buf = ""; cur = "" }
+    {
+      line = $0
+      trimmed = line; sub(/^[ \t]+/, "", trimmed)
+      if (substr(trimmed, 1, 1) == "[") {
+        if (NR > 1) flush()
+        in_start = (trimmed ~ /^\[\[startup\]\][ \t]*(#.*)?$/)
+      } else if (in_start && trimmed ~ /^name[ \t]*=/) {
+        v = trimmed; sub(/^name[ \t]*=[ \t]*"/, "", v); sub(/".*$/, "", v); cur = v
+      }
+      buf = buf line "\n"
+    }
+    # Key lines only (comments dropped), one blank line after the block.
+    function keys(s,   out, k, i, ln, t) {
+      k = split(s, ln, "\n"); out = ""
+      for (i = 1; i <= k; i++) {
+        t = ln[i]; sub(/^[ \t]+/, "", t)
+        if (t != "" && substr(t, 1, 1) != "#") out = out ln[i] "\n"
+      }
+      return out "\n"
+    }
+    END {
+      flush()
+      for (i = 1; i <= n; i++) { if (nm[i] == "psu-on") on = i; if (nm[i] == "psu-settle") st = i; if (nm[i] == "pc-boot") bt = i }
+      if (!on || !st || !bt || !(on < st && st < bt)) exit 3
+      for (i = 1; i <= n; i++) {
+        if (i == on) {
+          printf "# PC first (added by migrate-config.sh): NIC standby power, then boot.\n"
+          printf "[[startup]]\nname = \"pc-mains-settle\"\nkind = \"delay\"\nduration_s = 10\n\n"
+          printf "%s", keys(chunk[bt])
+        } else if (i == st) {
+          printf "%s", keys(chunk[on])
+        } else if (i != bt) {
+          printf "%s", chunk[i]
+        }
+      }
+    }
+  ' "$CFG" > "$TMP4"; then
+    cat "$TMP4" > "$CFG"   # in place: keeps owner + mode of the 0600 file
+    echo "migrated: PC first on start ([[startup]] pc-mains-on, pc-mains-settle, pc-boot, psu-on, ...)"
+  else
+    echo "migrate-config: [[startup]] has no psu-on < psu-settle < pc-boot — PC-first order not applied"
+  fi
 fi

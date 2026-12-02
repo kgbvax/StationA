@@ -302,15 +302,16 @@ steps are local and continue.
 
 ### Default startup (`start`)
 
-Cold start (2026-10-10): TRX PSU → 5 s → TRX → 1 s → PA → antenna power, then
-the radio / PA confirmations before the PA is armed.
+Cold start (2026-10-10, PC first since 2026-12-02): PC mains → 10 s → PC
+Wake-on-LAN → TRX PSU → TRX → 1 s → PA → antenna power, then the radio / PA
+confirmations before the PA is armed.
 
 | Step | Kind | Emit / wait |
 |------|------|-------------|
 | `pc-mains-on` | `cmd` | `power/shack-pc-mains` `set_power` `on` (off only as the last `stop` step) |
-| `psu-on` | `cmd` | `power/psu-13v8` `set_power` `on` |
-| `psu-settle` | `delay` | 5 s |
+| `pc-mains-settle` | `delay` | 10 s: standby power for the PC NIC before the magic packet |
 | `pc-boot` | `wol` | Wake-on-LAN to the bwpc MAC (no-op when the PC already runs) |
+| `psu-on` | `cmd` | `power/psu-13v8` `set_power` `on` |
 | `wait-plc-online` | `wait_status` | `hf/switch` `/status` = `online` — guard: `hf/switch/cmd` is ONE retained topic, so `set_trx` + `set_pa` published while the PLC boots would collapse to `set_pa` only |
 | `trx-on` | `cmd` | `hf/switch` `set_trx` `on` |
 | `trx-settle` | `delay` | 1 s |

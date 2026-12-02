@@ -256,12 +256,12 @@ func TestExampleFileDecodesAndValidates(t *testing.T) {
 	if cfg.Idle.ShutdownMinutes != 120 || len(cfg.IdleShutdown) != 10 {
 		t.Errorf("example idle shutdown = %d min / %d steps, want 120 / 10", cfg.Idle.ShutdownMinutes, len(cfg.IdleShutdown))
 	}
-	// Cold-start order: PC mains → PSU → 5 s → PC WOL → (PLC online) → TRX → 1 s → PA → antenna power.
+	// Cold-start order: the PC first (mains → 10 s → WOL), then PSU → (PLC online) → TRX → 1 s → PA → antenna power.
 	var order []string
 	for _, st := range cfg.Startup {
 		order = append(order, st.Name)
 	}
-	want := "pc-mains-on psu-on psu-settle pc-boot wait-plc-online trx-on trx-settle pa-on antennas-on wait-radio-online wait-pa-power-on pa-arm-enable"
+	want := "pc-mains-on pc-mains-settle pc-boot psu-on wait-plc-online trx-on trx-settle pa-on antennas-on wait-radio-online wait-pa-power-on pa-arm-enable"
 	if got := strings.Join(order, " "); got != want {
 		t.Errorf("startup order:\n got  %s\n want %s", got, want)
 	}
