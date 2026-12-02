@@ -58,7 +58,7 @@ func TestCallsFirstLabelling(t *testing.T) {
 		spot(75, "ON4XX", "DL9ET/P", -12),  // RX spot of the second call is accepted too
 		spot(30, "DL9ET", "W1AW", -9),      // call A: Vertical
 		spot(90, "DL9ET/P", "VK2XX", -20),  // call B: Fan dipole
-		spot(200, "DL9ET/P", "VK2XX", -20), // late report of call B: Fan dipole, slot 120
+		spot(155, "DL9ET/P", "VK2XX", -20), // late report of call B: Fan dipole, slot 120
 	}
 	run, hb, st := BuildRun("r", twoCallEvents(""), spots, Options{Call: "DL9ET", CallB: "dl9et/p", Loc: "JO32WE", Mode: "FT8"})
 	if st.Kept[DirTX]["Vertical"] != 3 || st.Kept[DirTX]["Fan dipole"] != 4 {
@@ -245,5 +245,34 @@ func TestQueryCalls(t *testing.T) {
 		if got := strings.Join(QueryCalls(NewTimeline(c.evs), c.a, c.b), ","); got != c.want {
 			t.Errorf("case %d: %s, want %s", i, got, c.want)
 		}
+	}
+}
+
+// The configured call is call A (DL9ET on antenna A, DL9ET/P on antenna B). After the
+// test the station transmits under DL9ET again, so a TX report stamped more than 20 s
+// after the end of the test is dropped. The limit is the same for both calls.
+func TestConfiguredCallAsCallA(t *testing.T) {
+	evs := twoCallEvents("")
+	evs[0].Primary = "DL9ET"
+	spots := []HorstSpot{
+		spot(30, "DL9ET", "W1AW", -9),     // test slot 30: Vertical
+		spot(150, "DL9ET", "K1ABC", -3),   // 10 s after the end (140 s): Vertical, slot 30
+		spot(150, "DL9ET/P", "VK2XX", -5), // 10 s after the end: Fan dipole, slot 120
+		spot(170, "DL9ET", "K1ABC", -3),   // 30 s after the end: dropped
+		spot(170, "DL9ET/P", "VK2XX", -5), // 30 s after the end: dropped too
+		spot(175, "ON4XX", "DL9ET", -12),  // RX after the end: no slot
+	}
+	_, _, st := BuildRun("r", evs, spots, Options{Call: "DL9ET", CallB: "DL9ET/P", Loc: "JO32WE"})
+	if st.Kept[DirTX]["Vertical"] != 2 || st.Kept[DirTX]["Fan dipole"] != 1 {
+		t.Errorf("tx kept %+v", st.Kept[DirTX])
+	}
+	if st.Dropped[DirTX][DropAfterEnd] != 2 {
+		t.Errorf("dropped %+v", st.Dropped)
+	}
+	if st.Kept[DirRX]["Vertical"]+st.Kept[DirRX]["Fan dipole"] != 0 {
+		t.Errorf("rx kept %+v", st.Kept[DirRX])
+	}
+	if got := strings.Join(QueryCalls(NewTimeline(evs), "DL9ET", "DL9ET/P"), ","); got != "DL9ET,DL9ET/P" {
+		t.Errorf("query calls %s", got)
 	}
 }

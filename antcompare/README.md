@@ -5,7 +5,7 @@ antcompare runs an FT8 antenna A/B test on the station and exports the result fo
 tool for the operator. It is not a slot and not a service.
 
 There are two ways to run it. `test` is the automatic one: it drives 75auto, changes the
-test callsign (DL9ET/A on antenna A, DL9ET/B on antenna B; DL9ET before and after) together with the antenna, waits for the
+test callsign (DL9ET on antenna A, DL9ET/P on antenna B; DL9ET before and after) together with the antenna, waits for the
 uploads and writes the report (see "Two-call test"). `run` and `export` are the manual way:
 you keep one callsign and call CQ yourself. antcompare alternates the two antennas in blocks
 of FT8 slots and records what the station did. Afterwards it gets the PSKReporter spots from
@@ -29,7 +29,8 @@ call of a TX spot alone gives its antenna; the time stamp only places the spot i
   in which you did not transmit. If the antenna changed in that slot, or the slot is not
   clear, antcompare drops the spot.
 - `export` writes an HB9HIT import file and prints a summary: B minus A over the stations
-  that heard both antennas, overall, by distance and by direction.
+  that heard both antennas, overall, by distance and by direction. It refuses a session of a
+  two-call `test`: `analyze` labels that session by call and also writes the HB9HIT file.
 
 ## Procedure
 
@@ -78,7 +79,7 @@ What you need first:
 
 - 75auto runs on bwpc with `[remote] enabled = true`, `commands = "operate"`, and both calls
   of the test in `[remote] my_calls`, the configured call too (for example
-  `my_calls = ["DL9ET", "DL9ET/A", "DL9ET/B"]`; the cleanup sends `my_call` with the configured call).
+  `my_calls = ["DL9ET", "DL9ET/P"]`; the cleanup sends `my_call` with the configured call).
   The default is empty, and 75auto then refuses `my_call` with `not allowed`. The rule set `antcompare.gess` and the `set-my-call` extension of wsjtx8 must be
   there.
 - The signing key is in `~/.config/stationa/auto-op.key` (64 hex digits, also `-key`).
@@ -87,15 +88,16 @@ What you need first:
   needs presence time for the whole test, and antcompare never extends it (see Safety).
 - WSJT-X is set to "Tx even/1st". The MQTT password comes from `MQTT_PASSWORD` or
   `~/.config/stationa/mqtt-password`.
-- The test calls DL9ET/A and DL9ET/B are nonstandard FT8 calls: a CQ carries the full call
-  without a grid, and callers send the call as a hash (`<DL9ET/A> W2XYZ`). Both antennas use the
-  same kind of call, so the call form does not favour one antenna. Whether the suffixes are
-  allowed at the home station under the German amateur radio rules (AFuV) is for the operator to
-  settle. QSOs are logged under the test call that was active.
+- The test calls are DL9ET on antenna A and DL9ET/P on antenna B. `/P` is a standard FT8 suffix,
+  so a CQ of DL9ET/P carries the grid like a CQ of DL9ET, and PSKReporter knows the sender
+  locator of both. Nonstandard calls such as DL9ET/A carry no grid, and the PSKReporter MQTT
+  feed that horstreporter reads had no spot without a sender locator in a sample of 2026-12-02.
+  Whether `/P` is allowed at the home station under the German amateur radio rules (AFuV) is for
+  the operator to settle. QSOs are logged under the test call that was active.
 
 Flags (defaults in brackets): `-call` [DL9ET] (the configured call of WSJT-X for regular
-operation; the session must start on it and the cleanup goes back to it), `-call-a` [DL9ET/A],
-`-call-b` [DL9ET/B] (empty = one call, the same barrier with the same call each time), `-a port3:Vertical`, `-b "port6:Fan dipole"`,
+operation; the session must start on it and the cleanup goes back to it), `-call-a` [DL9ET],
+`-call-b` [DL9ET/P] (empty = one call, the same barrier with the same call each time), `-a port3:Vertical`, `-b "port6:Fan dipole"`,
 `-band 40m`, `-block 8` (slots per block: even, 6 or more), `-duration 90m` (the block loop),
 `-warmup 3m`, `-upload-wait 12m` (at most; 0 = none), `-control calls` (control run: the antenna stays on A
 and only the calls alternate), `-mode auto|observe`, `-no-autoop`, `-preflight-only`, `-wake`
@@ -125,7 +127,9 @@ slot, where 75auto holds every CQ until the switch is at the port.
 Labels: a TX spot of call A is antenna A and a TX spot of call B is antenna B, whatever its
 time stamp. The time stamp only picks the block: the latest slot, at most 5 minutes before
 the stamp, in which that call was transmitted. If the recorded port of that slot is not the
-call's antenna, the spot is dropped and counted. RX spots carry the configured call (WSJT-X
+call's antenna, the spot is dropped and counted. A TX spot stamped more than 20 s after the end
+of the test is dropped and counted, whatever its call: call A can be the configured call, and
+after the test the station transmits under it again. RX spots carry the configured call (WSJT-X
 reports to PSKReporter under it; the start event records it), so they are labelled by the port
 of their receive slot, and in a control run by the call that was active in it.
 

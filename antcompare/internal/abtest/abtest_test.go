@@ -647,6 +647,47 @@ func TestFixedCallsAndControl(t *testing.T) {
 	}
 }
 
+// The configured call DL9ET is call A and DL9ET/P call B: the test starts on call A
+// without a change of the DE call, alternates, and the cleanup ends on DL9ET.
+func TestConfiguredCallAsCallA(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, func(c *Config) { c.CallA, c.CallB = "DL9ET", "DL9ET/P" })
+	out, err := h.run()
+	if err != nil {
+		t.Fatalf("test: %v\nfake: %s", err, h.fake.Describe())
+	}
+	if !out.Compared() || out.Primary != "DL9ET" || out.Blocks < 10 {
+		t.Fatalf("outcome %+v", out)
+	}
+	h.assertSafe(true, "DL9ET")
+	want := map[string]string{"port3": "DL9ET", "port6": "DL9ET/P"}
+	var active string
+	changes := 0
+	for _, e := range h.events() {
+		switch e.Kind {
+		case session.KindCall:
+			if e.Call.State == session.CallActive {
+				active = e.Call.Call
+			}
+		case session.KindPort:
+			if e.Port == "port3" && changes == 0 {
+				continue // the initial state
+			}
+			changes++
+			if want[e.Port] != active {
+				t.Errorf("port %s switched while the call was %s", e.Port, active)
+			}
+		}
+	}
+	if changes < 8 {
+		t.Errorf("only %d antenna changes", changes)
+	}
+	h.assertSwitchTimes()
+	tl := export.NewTimeline(h.events())
+	if tl.CallA != "DL9ET" || tl.CallB != "DL9ET/P" || tl.Primary != "DL9ET" || !tl.HasCalls() {
+		t.Errorf("timeline %q %q primary %q", tl.CallA, tl.CallB, tl.Primary)
+	}
+}
+
 func TestControlCallsRun(t *testing.T) {
 	h := newHarness(t, autoop.FakeOptions{}, func(c *Config) { c.Control = "calls"; c.Duration = 10 * time.Minute })
 	if _, err := h.run(); err != nil {

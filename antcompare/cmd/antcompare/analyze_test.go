@@ -213,4 +213,13 @@ func TestAnalyzeTwoCallSession(t *testing.T) {
 	if r, err := rebuildRun(st, m); err != nil || r.CallB != "DL9ET/P" {
 		t.Errorf("rebuild: %v %+v", err, r.CallB)
 	}
+	// -call with the configured call names call A: call B still comes from the session.
+	st2, _ := store.Open(filepath.Join(tmp, "store2"))
+	gotCalls = nil
+	if _, err := doAnalyze(st2, p, analyzeInput{Session: sess, Call: "dl9et", WireAz: -1}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(gotCalls, ",") != "DL9ET,DL9ET/P" || !gotExpectB {
+		t.Errorf("-call dl9et: fetch calls %v expectB %v", gotCalls, gotExpectB)
+	}
 }

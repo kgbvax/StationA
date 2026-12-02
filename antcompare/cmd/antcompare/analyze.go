@@ -118,9 +118,12 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 	}
 	if callB == "" && (in.Call == "" || strings.EqualFold(in.Call, meta.Call())) {
 		callB = meta.CallB()
-		if callB == "" && strings.EqualFold(call, tl.CallA) {
-			callB = tl.CallB
-		}
+	}
+	// Call A of a two-call test can be the configured call (DL9ET on antenna A,
+	// DL9ET/P on antenna B). -call DL9ET then names call A, and call B comes from
+	// the session, else the labels would fall back to the time of the spots.
+	if callB == "" && strings.EqualFold(call, tl.CallA) {
+		callB = tl.CallB
 	}
 	loc := strings.ToUpper(in.Loc)
 	if loc == "" {

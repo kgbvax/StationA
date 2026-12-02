@@ -22,6 +22,7 @@ const (
 	DropCallNotActive = "call not active in the slot"
 	DropCallPort      = "call and port disagree"
 	DropNoCallTX      = "no transmission of the call before the report"
+	DropAfterEnd      = "reported more than 20 s after the end of the test"
 )
 
 // callReportWindow is how far back a TX report of a two-call test looks for a slot in
@@ -34,6 +35,12 @@ const callReportWindow = 5 * 60 // seconds
 // picks the slot, and so the block, the report belongs to: the latest slot that
 // starts at or before t+2 s in which this call was transmitted, at most 5 minutes
 // back. The recorded port of that slot must be the call's antenna.
+//
+// A report stamped more than one slot and 5 s (lateSlack) after the end of the test is
+// dropped, whatever its call. Call A can be the configured call (DL9ET on antenna A,
+// DL9ET/P on antenna B), and after the test the station transmits under it again: the
+// look-back must not give such a report a test slot. The same limit for both calls
+// keeps the two antennas equal.
 func (tl Timeline) labelByCall(used string, t int64) (label, port string, slot time.Time, reason string) {
 	switch tl.callSide(used) {
 	case "A":
@@ -45,6 +52,9 @@ func (tl Timeline) labelByCall(used string, t int64) (label, port string, slot t
 	}
 	if tl.Control == "calls" {
 		port = tl.A.Port
+	}
+	if t > tl.End.Unix()+SlotSeconds+lateSlack {
+		return "", "", time.Time{}, DropAfterEnd
 	}
 	found := false
 	for s := floorSlot(t + earlySlack); s >= t-callReportWindow; s -= SlotSeconds {
