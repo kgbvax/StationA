@@ -21,7 +21,7 @@ func TestHappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("test: %v\nfake: %s", err, h.fake.Describe())
 	}
-	if !out.Started || out.Primary != "DL9ET" || out.Blocks < 10 {
+	if !out.Started || out.Primary != "DL9ET" || out.Blocks < 8 { // 20 min of 6+2-slot blocks (the fake confirms late)
 		t.Fatalf("outcome %+v", out)
 	}
 	if st := kinds(h.events(), session.KindStart); len(st) != 1 || st[0].Primary != "DL9ET" {
@@ -43,12 +43,17 @@ func TestHappyPath(t *testing.T) {
 	}
 
 	evs := h.events()
-	// Every transmission is in an even slot, and after the warm-up none in a guard slot (b-2).
-	block0 := h.block0Start()
+	// Every transmission is in an even slot, and none in a slot in which the antenna
+	// switch moved (a guard slot). The block grid moves after a late switch, so the
+	// guard slots are found from the switch commands, not from the slot index.
+	switched := map[int64]bool{}
+	for _, e := range kinds(evs, session.KindCmd) {
+		switched[e.T.Unix()/15] = true
+	}
 	for _, e := range kinds(evs, session.KindTxLine) {
 		idx := e.TxLine.PeriodStartMs / 1000 / 15
-		if idx%2 != 0 || (idx%6 == 4 && e.T.After(block0)) {
-			t.Errorf("tx in slot %d (mod 6 = %d)", idx, idx%6)
+		if idx%2 != 0 || switched[idx] {
+			t.Errorf("tx in slot %d (odd or a switch slot)", idx)
 		}
 	}
 	// The call changes before the antenna: for every port change, the call that was
@@ -655,7 +660,7 @@ func TestConfiguredCallAsCallA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("test: %v\nfake: %s", err, h.fake.Describe())
 	}
-	if !out.Compared() || out.Primary != "DL9ET" || out.Blocks < 10 {
+	if !out.Compared() || out.Primary != "DL9ET" || out.Blocks < 8 {
 		t.Fatalf("outcome %+v", out)
 	}
 	h.assertSafe(true, "DL9ET")
@@ -770,5 +775,88 @@ func TestSwitchNowFits(t *testing.T) {
 		if got := SwitchNowFits(even.Add(c.from)); got != c.want {
 			t.Errorf("at +%v: got %v, want %v", c.from, got, c.want)
 		}
+	}
+}
+
+func TestGridShift(t *testing.T) {
+	for _, c := range []struct{ req, sw, want int64 }{
+		{101, 101, 0}, // the switch in the request slot: no shift
+		{101, 100, 0},
+		{101, 102, 2}, // +13.5 s of the guard slot: one CQ lost, move one TX period
+		{101, 103, 2}, // a later receive slot
+		{101, 104, 4}, // +13.5 s of the first slot of the block
+		{101, 107, 6},
+	} {
+		if got := GridShift(c.req, c.sw); got != c.want {
+			t.Errorf("GridShift(%d, %d) = %d, want %d", c.req, c.sw, got, c.want)
+		}
+	}
+}
+
+// A QSO that defers the call change must not take its time from the next block:
+// the antenna stays at least one full block on each port.
+func TestDeferredBlockKeepsItsLength(t *testing.T) {
+	for _, n := range []int{6, 7, 9} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			h := newHarness(t, autoop.FakeOptions{DeferN: n}, nil)
+			if _, err := h.run(); err != nil {
+				t.Fatalf("%v\n%s", err, h.fake.Describe())
+			}
+			block0 := h.block0Start()
+			var at []time.Time
+			for _, e := range h.events() {
+				if e.Kind == session.KindCmd && e.T.After(block0) {
+					at = append(at, e.T)
+				}
+			}
+			if len(at) < 4 {
+				t.Fatalf("only %d choices", len(at))
+			}
+			// The last command is the restore at the end of the run. A deferral of the
+			// last change can still shorten the last block (it cannot be foreseen), so
+			// TestOnTimeSwitchHasNoLateNote checks the last block instead.
+			at = at[:len(at)-1]
+			const block = 6 * 15 * time.Second
+			for i := 1; i < len(at); i++ {
+				if gap := at[i].Sub(at[i-1]); gap < block-5*time.Second {
+					t.Errorf("switch %d: %s after the previous one, want about %s or more", i, gap, block)
+				}
+			}
+			for _, e := range kinds(h.events(), session.KindTxLine) {
+				if idx := e.TxLine.PeriodStartMs / 1000 / 15; idx%2 != 0 {
+					t.Errorf("tx in odd slot %d", idx)
+				}
+			}
+			if !containsNote(h.events(), "slots late") {
+				t.Error("no note about the late switch")
+			}
+		})
+	}
+}
+
+// Without deferrals the switch is never more than the guard slot late: no note.
+func TestOnTimeSwitchHasNoLateNote(t *testing.T) {
+	h := newHarness(t, autoop.FakeOptions{}, nil)
+	if _, err := h.run(); err != nil {
+		t.Fatalf("%v\n%s", err, h.fake.Describe())
+	}
+	if containsNote(h.events(), "slots late") {
+		t.Error("late note without a deferral")
+	}
+	// The fake confirms the call after the switch window, so each block moves the
+	// grid by 2 slots and the request slots no longer line up with the end. The last
+	// block must still have its full length (the gap from its switch to the restore).
+	block0 := h.block0Start()
+	var at []time.Time
+	for _, e := range h.events() {
+		if e.Kind == session.KindCmd && e.T.After(block0) {
+			at = append(at, e.T)
+		}
+	}
+	if len(at) < 3 {
+		t.Fatalf("only %d choices", len(at))
+	}
+	if gap := at[len(at)-1].Sub(at[len(at)-2]); gap < 6*15*time.Second-5*time.Second {
+		t.Errorf("last block %s, want about %s or more", gap, 6*15*time.Second)
 	}
 }
