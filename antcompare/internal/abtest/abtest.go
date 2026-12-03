@@ -191,6 +191,11 @@ type orch struct {
 	primary    string
 	curJ       int
 	k0         int64 // absolute block number of block 0
+	// shift is the number of slots (even) by which the block grid moved after late
+	// antenna switches, so that a late block keeps its full length.
+	shift      int64
+	switchAt   time.Time // when changeCall sent the last antenna choice
+	minReq     int64     // first slot index at which the next call change may be requested
 	endAt      time.Time
 	warm       bool // warm-up done: the no-TX supervision is on
 	presenceOK bool // the presence check passed: supervise the presence left

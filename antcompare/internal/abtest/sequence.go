@@ -254,7 +254,43 @@ func (o *orch) changeCall(ctx context.Context, call, port string, timed bool) er
 			return err
 		}
 	}
+	o.switchAt = o.now()
 	return o.settle(ctx, port)
+}
+
+// GridShift is the number of slots by which the block grid moves when the antenna
+// switch of a block goes out in slot sw instead of in the request slot req (odd).
+// Every block gets the same number of CQ slots (N/2). The reference is the switch
+// in the request slot, the normal case live: the first CQ of the new block is then
+// in slot req+1. A switch at +13.5 s of the guard slot (sw = req+1, 75auto confirmed
+// the call late in the request slot) gives 2, because that block loses its CQ in
+// the guard slot. A switch in a later odd slot sw puts the first CQ in sw+1, a
+// switch at +13.5 s of an even slot sw puts it in sw+2. The shift is that delay,
+// rounded up to an even number of slots, so the TX slots stay even. Without the
+// shift, a QSO that defers the call change takes its time from the next block
+// (that block starts late but ends on the old grid).
+func GridShift(req, sw int64) int64 {
+	d := sw - req
+	if d <= 0 {
+		return 0
+	}
+	if d%2 != 0 {
+		d++
+	}
+	return d
+}
+
+// shifted is the plan of slot p.Slot on the block grid moved by o.shift slots.
+// Block is the index on the moved grid; the hook does not use it.
+func (o *orch) shifted(p run.Plan) run.Plan {
+	if o.shift == 0 {
+		return p
+	}
+	d := time.Duration(o.shift) * run.SlotSeconds * time.Second
+	q := run.PlanBoundary(p.Slot.Add(-d), o.cfg.Block)
+	q.Slot, q.Late = p.Slot, p.Late
+	q.Boundary = q.Boundary.Add(d)
+	return q
 }
 
 // switchLead is the time that the switch needs before the next slot starts: the
@@ -432,8 +468,15 @@ func (o *orch) alignToBoundary(ctx context.Context, n int64) error {
 // protocol, blocking until the antenna is on its port) and, without 75auto, at +13.5 s of
 // the b-1 slot (the plain antenna switch).
 func (o *orch) boundary(ctx context.Context, st *run.Station, p run.Plan) error {
+	p = o.shifted(p)
 	if o.endAt.IsZero() || o.now().Add(3*run.SlotSeconds*time.Second).After(o.endAt) {
 		return nil // too close to the end for another block
+	}
+	// After a grid shift the request slots no longer line up with the end: a block
+	// that cannot get its full length before the end is not started, so the last
+	// block is never short (the current block runs on to the end instead).
+	if !o.cfg.NoAutoop && run.SlotIndex(p.Slot)+int64(o.cfg.Block) > run.SlotIndex(o.endAt) {
+		return nil
 	}
 	if o.cfg.NoAutoop {
 		if p.Phase == run.PhaseReceive && p.Late {
@@ -447,7 +490,7 @@ func (o *orch) boundary(ctx context.Context, st *run.Station, p run.Plan) error 
 		}
 		return nil
 	}
-	if p.Phase != run.PhaseRequest || p.Late {
+	if p.Phase != run.PhaseRequest || p.Late || run.SlotIndex(p.Slot) < o.minReq {
 		return nil
 	}
 	j := o.curJ + 1
@@ -458,5 +501,14 @@ func (o *orch) boundary(ctx context.Context, st *run.Station, p run.Plan) error 
 	}
 	o.curJ = j
 	o.out.Blocks++
+	req := run.SlotIndex(p.Slot)
+	d := GridShift(req, run.SlotIndex(o.switchAt))
+	o.shift += d
+	if d > 2 { // more than the guard slot: a deferred call change
+		o.note("block %d: antenna switch %d slots late, the later blocks move by %d slots", j, d, d)
+	}
+	// The grid moved by d, so its first request slot after this one would come
+	// right after the switch. The next block change is one full block later.
+	o.minReq = req + int64(o.cfg.Block) + d
 	return nil
 }

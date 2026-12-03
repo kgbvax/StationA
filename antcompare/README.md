@@ -121,12 +121,19 @@ next block, an even slot.
 |------|--------------|
 | b-4 (even) | Last CQ of the old block. |
 | b-3 (odd), +2.0 s | antcompare sends `my_call {"call":X,"port":P}`. 75auto refuses CQ from now on. At the end of the decode batch it defers (transmitting, QSO, decode to me) or halts TX and sets the call. |
-| b-2 (even) | Guard slot, no TX. When `station.de_call == X`, antcompare sends the antenna-select choice for P at +13.5 s of the next even slot (b-2 when the change is in time). |
+| b-2 (even) | Guard slot. When `station.de_call == X` in a receive slot with at least 4 s left, antcompare sends the antenna-select choice for P at once, so the CQ in b-2 goes out as X on P. Otherwise it sends the choice at +13.5 s of the next even slot (b-2 when the change is in time), and b-2 has no TX. |
 | b-1 (odd) | Receive on the new antenna. |
-| b (even) | First CQ as X on antenna P. |
+| b (even) | CQ as X on antenna P. |
 
-A deferred call change stretches the block: the switch then waits for +13.5 s of a later even
-slot, where 75auto holds every CQ until the switch is at the port.
+A deferred call change, for example during a QSO, delays the switch. The old block then runs
+longer. The new block still gets its full length: after a late switch, the next call change
+comes one full block after the request, plus the delay rounded up to an even number of slots,
+and all later blocks move by the same number of slots. Each block thus gets N/2 CQ slots. A
+switch at +13.5 s of the guard slot (75auto confirmed the call late in the request slot) moves
+the grid by 2 slots without a note; a longer delay logs "antenna switch N slots late, the later
+blocks move by N slots". A QSO therefore never shortens the block of the other antenna. Near the
+end of the run, a block that cannot get its full length is not started; the current block runs
+on to the end. Only a deferral of the last change can still shorten the last block.
 
 Labels: a TX spot of call A is antenna A and a TX spot of call B is antenna B, whatever its
 time stamp. The time stamp only picks the block: the latest slot, at most 5 minutes before
