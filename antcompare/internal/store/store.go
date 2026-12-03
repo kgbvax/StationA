@@ -1,7 +1,8 @@
 // Package store keeps test runs on disk:
 //
 //	<dir>/runs/<id>/{session.jsonl, horst.json, decodes.json, hb9hit.json,
-//	                 analysis.json, report.html, summary.txt, meta.json}
+//	                 analysis.json, report.html, report.de.html,
+//	                 summary.txt, meta.json}
 //	<dir>/index.json   (rebuilt from the meta.json files)
 //
 // All writes are atomic (temporary file in the same directory, then rename).
@@ -31,6 +32,7 @@ const (
 	FileHB9HIT   = "hb9hit.json"
 	FileAnalysis = "analysis.json"
 	FileReport   = "report.html"
+	FileReportDE = "report.de.html" // the German report (report.LangPath of FileReport)
 	FileSummary  = "summary.txt"
 	FileMeta     = "meta.json"
 	FileIndex    = "index.json"

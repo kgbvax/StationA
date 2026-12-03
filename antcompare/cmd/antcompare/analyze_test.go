@@ -62,7 +62,7 @@ func (f *fakes) pipe() pipeline {
 			return analysis.Result{Band: rs[0].Band, A: rs[0].A, B: rs[0].B, TX: analysis.DirResult{Overall: est}, RX: analysis.DirResult{Overall: analysis.Estimate{Verdict: analysis.VerdictTooFew}}, Options: o}
 		},
 		render: func(w io.Writer, r analysis.Result, m report.Meta) error {
-			_, err := io.WriteString(w, "<html>"+m.Title+"</html>")
+			_, err := io.WriteString(w, `<html lang="`+m.Lang+`">`+m.Title+" | "+m.Other+"</html>")
 			return err
 		},
 		fetch: func(context.Context, []string, bool, time.Time, time.Time) ([]export.HorstSpot, error) {
@@ -89,7 +89,7 @@ func TestAnalyzePoolRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{store.FileSession, store.FileHorst, store.FileHB9HIT, store.FileAnalysis, store.FileReport, store.FileSummary, store.FileMeta} {
+	for _, name := range []string{store.FileSession, store.FileHorst, store.FileHB9HIT, store.FileAnalysis, store.FileReport, store.FileReportDE, store.FileSummary, store.FileMeta} {
 		if !strings.HasPrefix(path, st.Root) || !st.Has(filepath.Base(filepath.Dir(path)), name) {
 			t.Errorf("missing %s", name)
 		}
@@ -98,6 +98,20 @@ func TestAnalyzePoolRuns(t *testing.T) {
 		t.Errorf("output:\n%s", out.String())
 	}
 	id := filepath.Base(filepath.Dir(path))
+	if report.LangPath(store.FileReport, report.LangDE) != store.FileReportDE {
+		t.Errorf("store.FileReportDE %q is not the German path of %q", store.FileReportDE, store.FileReport)
+	}
+	for name, want := range map[string]string{
+		store.FileReport:   `<html lang="en">Antenna comparison ` + id + " | report.de.html</html>",
+		store.FileReportDE: `<html lang="de">Antennenvergleich ` + id + " | report.html</html>",
+	} {
+		if b, err := os.ReadFile(st.Path(id, name)); err != nil || string(b) != want {
+			t.Errorf("%s: %v %q, want %q", name, err, b, want)
+		}
+	}
+	if !strings.Contains(out.String(), "Report (Deutsch): "+st.Path(id, store.FileReportDE)) {
+		t.Errorf("output does not name the German report:\n%s", out.String())
+	}
 	m, _ := st.ReadMeta(id)
 	if m.Call() != "DL9ET" || m.Loc != "JO32WE" || m.Tag != "t1" || m.TX == nil || m.TX.Verdict != analysis.VerdictBBetter || m.Spots.Fetched != 2 {
 		t.Errorf("meta %+v", m)
@@ -125,8 +139,15 @@ func TestAnalyzePoolRuns(t *testing.T) {
 	if err != nil || f.runsSeen != 1 || !strings.Contains(filepath.Base(pp), "pooled-") {
 		t.Fatalf("pool: %v %q runs=%d", err, pp, f.runsSeen)
 	}
-	if b, _ := os.ReadFile(pp); !strings.Contains(string(b), "1 runs pooled") {
+	ppDE := strings.TrimSuffix(pp, ".html") + ".de.html"
+	if b, _ := os.ReadFile(pp); !strings.Contains(string(b), "1 run pooled | "+filepath.Base(ppDE)) {
 		t.Errorf("pooled report %s", b)
+	}
+	if b, _ := os.ReadFile(ppDE); !strings.Contains(string(b), `lang="de">Antennenvergleich, 1 Lauf zusammengefasst | `+filepath.Base(pp)) {
+		t.Errorf("German pooled report %s", b)
+	}
+	if !strings.Contains(out.String(), "Report (Deutsch): "+ppDE) {
+		t.Errorf("pool output does not name the German report:\n%s", out.String())
 	}
 	if _, err := doPool(st, f.pipe(), poolInput{Filter: store.Filter{Tag: "none"}}, io.Discard); err == nil {
 		t.Error("empty pool accepted")
