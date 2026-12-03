@@ -201,8 +201,9 @@ func (o *orch) checkSession(ctx context.Context) error {
 }
 
 // changeCall asks for the call, waits until 75auto confirms it, and puts the
-// antenna switch on the port: at once (timed false) or at the next +13.5 s of an
-// even slot (timed true), after the call is confirmed.
+// antenna switch on the port: at once (timed false), or (timed true) at once when
+// the call is confirmed early enough in a receive slot, else at the next +13.5 s
+// of an even slot.
 func (o *orch) changeCall(ctx context.Context, call, port string, timed bool) error {
 	failures, busy := 0, 0
 	for {
@@ -248,12 +249,33 @@ func (o *orch) changeCall(ctx context.Context, call, port string, timed bool) er
 	if port == "" {
 		return nil
 	}
-	if timed {
+	if timed && !o.switchNowFits() {
 		if err := o.waitNextLate(ctx); err != nil {
 			return err
 		}
 	}
 	return o.settle(ctx, port)
+}
+
+// switchLead is the time that the switch needs before the next slot starts: the
+// settle check (3 s) and a margin. 75auto halts the CQ run 1 s before the next own
+// slot when the switch is not at the port of the call by then.
+const switchLead = 4 * time.Second
+
+// switchNowFits reports whether the switch can move at once, after the call is
+// confirmed: in an odd (receive) slot, with switchLead left before the next slot.
+// 75auto changes the call in a CQ run without a halt, so the next CQ goes out
+// with the new call; the antenna must be on the new port before that CQ. Only
+// that receive slot loses its decodes (antenna changed inside the slot).
+func (o *orch) switchNowFits() bool { return SwitchNowFits(o.now()) }
+
+// SwitchNowFits is switchNowFits at the time now.
+func SwitchNowFits(now time.Time) bool {
+	s := run.SlotStart(now)
+	if run.SlotIndex(s)%2 == 0 {
+		return false
+	}
+	return s.Add(run.SlotSeconds*time.Second).Sub(now) >= switchLead
 }
 
 // awaitCall waits for the call change to be done. It returns true when the change

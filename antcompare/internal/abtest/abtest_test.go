@@ -755,3 +755,20 @@ func TestWaitUploads(t *testing.T) {
 		t.Error("zero wait fetched")
 	}
 }
+
+func TestSwitchNowFits(t *testing.T) {
+	even := time.Unix(base, 0) // slot index divisible by 8
+	for _, c := range []struct {
+		from time.Duration
+		want bool
+	}{
+		{2 * time.Second, false},          // even (TX) slot
+		{15500 * time.Millisecond, true},  // odd slot, 14.5 s left
+		{26 * time.Second, true},          // odd slot, 4 s left
+		{26500 * time.Millisecond, false}, // odd slot, 3.5 s left
+	} {
+		if got := SwitchNowFits(even.Add(c.from)); got != c.want {
+			t.Errorf("at +%v: got %v, want %v", c.from, got, c.want)
+		}
+	}
+}
