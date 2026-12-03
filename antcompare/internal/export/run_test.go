@@ -82,3 +82,22 @@ func TestBuildRunBlocksAndObs(t *testing.T) {
 		t.Errorf("skipped %d", st.Skipped)
 	}
 }
+
+// TestQualityNotes pins the wording of the quality lines: the report translates
+// them by this exact form (report.loc.note).
+func TestQualityNotes(t *testing.T) {
+	got := Quality{CallChanges: 3, Deferred: 1, Failed: 0, TxLines: 40, OddTx: 20, Halts: map[string]int{"": 1, "busy": 2}}.notes()
+	want := []string{
+		"call changes confirmed: 3, deferred: 1, failed: 0",
+		"halts of 75auto: busy 2, rule 1",
+		"transmitted periods: 40, in odd slots: 20",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("notes = %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("note %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}

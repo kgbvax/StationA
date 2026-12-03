@@ -254,13 +254,14 @@ go run ./cmd/antcompare runs [-reindex] [-tag T] [-band 40m] [-since 2026-11-01]
   already there (same SHA-256), it reuses that run. It fetches the horstreporter spots
   once and keeps them in `horst.json`, and the 75auto decodes in `decodes.json` (see "RX
   from the 75auto decodes"). `-refetch` fetches both again. It writes the HB9HIT file,
-  `analysis.json`, `report.html` and `summary.txt`, and prints the summary and the report
-  path. `-call` and `-loc` are stored in `meta.json`, so later `analyze -run` and `pool`
+  `analysis.json`, `report.html` (English), `report.de.html` (German) and `summary.txt`, and
+  prints the summary and the report paths. `-call` and `-loc` are stored in `meta.json`, so later `analyze -run` and `pool`
   need no flags. `-wire-az 135` is the azimuth of the B antenna's wire for the polar plot
   (a negative value leaves it out). `-open` opens the report with macOS `open`.
 - `pool` selects runs with `-since`, `-tag` and `-band`, or by id with `-runs id,id`. It
   rebuilds each run from its stored session and spots, analyses them together and writes
-  `<dir>/pooled-<timestamp>.html` (or `-out F`). Pairs never cross runs.
+  `<dir>/pooled-<timestamp>.html` (or `-out F`), the German report next to it as
+  `pooled-<timestamp>.de.html` (`F` with `.de` before the extension). Pairs never cross runs.
 - `runs` prints id, start, band, tag and the TX and RX verdict of every stored run.
   `-reindex` rebuilds `index.json`.
 
@@ -369,7 +370,8 @@ Store directory: `-dir`, else `$ANTCOMPARE_DIR`, else `$XDG_DATA_HOME/antcompare
               decodes.json    the own WSJT-X decodes of the run window (75auto recording)
               hb9hit.json     HB9HIT import file
               analysis.json   statistics
-              report.html     the report
+              report.html     the report (English, links to the German one)
+              report.de.html  the report in German
               summary.txt     text summary
               meta.json       id, band, times, call, locator, antennas, tag, spot
                               counts, RX source, overall TX and RX estimate and verdict

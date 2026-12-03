@@ -172,7 +172,7 @@ func snrOpacity(v float64) float64 { return 0.25 + 0.75*clampf((v+26)/30, 0, 1) 
 
 // mapSVG draws one map panel. kind is "a", "b" (dots by that side's SNR) or "d"
 // (dots by delta, diverging, clamped to +-10 dB).
-func mapSVG(g mapGeo, sts []station, ownLat, ownLon float64, kind string, nm analysis.Names, label string) template.HTML {
+func mapSVG(g mapGeo, sts []station, ownLat, ownLon float64, kind string, nm analysis.Names, l loc, label string) template.HTML {
 	d := newSVG(g.w, g.h, label)
 	d.rect(0, 0, g.w, g.h, "frame", "")
 	d.open("g", "transform", fmt.Sprintf("scale(%s) translate(%s %s)", num(g.k), num(-g.lon0), num(g.lat1)))
@@ -189,12 +189,12 @@ func mapSVG(g mapGeo, sts []station, ownLat, ownLon float64, kind string, nm ana
 	for lon := math.Ceil(g.lon0/step) * step; lon < g.lon0+g.lonSpan; lon += step {
 		x := g.px(lon)
 		d.line(x, 0, x, g.h, "grid")
-		d.text(x+2, g.h-3, "start", "tick", lonLabel(lon))
+		d.text(x+2, g.h-3, "start", "tick", l.lonLabel(lon))
 	}
 	for lat := math.Ceil((g.lat1-g.latSpan)/step) * step; lat < g.lat1; lat += step {
 		y := g.py(lat)
 		d.line(0, y, g.w, y, "grid")
-		d.text(3, y-2, "start", "tick", latLabel(lat))
+		d.text(3, y-2, "start", "tick", l.latLabel(lat))
 	}
 	sorted := append([]station(nil), sts...)
 	if kind == "d" {
@@ -202,24 +202,24 @@ func mapSVG(g mapGeo, sts []station, ownLat, ownLon float64, kind string, nm ana
 	}
 	for _, s := range sorted {
 		x, y := g.px(s.lon), g.py(s.lat)
-		tip := fmt.Sprintf("%s, %s km, az %s°", s.call, fnum(s.dist, 0), fnum(s.az, 0))
+		tip := fmt.Sprintf(l.m.mapTip, s.call, l.num(s.dist, 0), l.num(s.az, 0))
 		switch kind {
 		case "a":
-			d.circle(x, y, 3.5, "pa ring", tip+", SNR "+fnum(s.ya, 1)+" dB", "fill-opacity", num(snrOpacity(s.ya)))
+			d.circle(x, y, 3.5, "pa ring", tip+fmt.Sprintf(l.m.mapSNR, l.num(s.ya, 1)), "fill-opacity", num(snrOpacity(s.ya)))
 		case "b":
-			d.circle(x, y, 3.5, "pb ring", tip+", SNR "+fnum(s.yb, 1)+" dB", "fill-opacity", num(snrOpacity(s.yb)))
+			d.circle(x, y, 3.5, "pb ring", tip+fmt.Sprintf(l.m.mapSNR, l.num(s.yb, 1)), "fill-opacity", num(snrOpacity(s.yb)))
 		default:
 			op := 0.2 + 0.8*clampf(math.Abs(s.d)/10, 0, 1)
-			d.circle(x, y, 3.5, diffClass(nm, s.d)+" ring", tip+", "+nm.Diff(s.d), "fill-opacity", num(op))
+			d.circle(x, y, 3.5, diffClass(nm, s.d)+" ring", tip+", "+l.diff(nm, s.d), "fill-opacity", num(op))
 		}
 	}
 	ox, oy := g.px(ownLon), g.py(ownLat)
 	d.path(fmt.Sprintf("M%s %sL%s %sL%s %sL%s %sZ", num(ox), num(oy-7), num(ox+6), num(oy), num(ox), num(oy+7), num(ox-6), num(oy)),
-		"own", "own station")
+		"own", l.m.ownStation)
 	return d.finish()
 }
 
-func lonLabel(v float64) string {
+func (l loc) lonLabel(v float64) string {
 	if v > 180 {
 		v -= 360
 	}
@@ -228,19 +228,19 @@ func lonLabel(v float64) string {
 	}
 	switch {
 	case v < 0:
-		return tickLabel(-v) + "°W"
+		return l.tick(-v) + l.m.lonW
 	case v > 0:
-		return tickLabel(v) + "°E"
+		return l.tick(v) + l.m.lonE
 	}
 	return "0°"
 }
 
-func latLabel(v float64) string {
+func (l loc) latLabel(v float64) string {
 	switch {
 	case v < 0:
-		return tickLabel(-v) + "°S"
+		return l.tick(-v) + l.m.latS
 	case v > 0:
-		return tickLabel(v) + "°N"
+		return l.tick(v) + l.m.latN
 	}
 	return "0°"
 }
@@ -285,7 +285,7 @@ func sectorCentre(s analysis.Stratum, idx int) float64 {
 }
 
 // polarSVG draws delta by sector as wedges around a zero ring (outside = B better).
-func polarSVG(dr analysis.DirResult, sts []station, o analysis.Options, nm analysis.Names, label string) template.HTML {
+func polarSVG(dr analysis.DirResult, sts []station, o analysis.Options, nm analysis.Names, l loc, label string) template.HTML {
 	usable := false
 	maxAbs := 0.0
 	for _, s := range dr.Sectors {
@@ -295,7 +295,7 @@ func polarSVG(dr analysis.DirResult, sts []station, o analysis.Options, nm analy
 		}
 	}
 	if !usable {
-		return noData("no sector has data")
+		return l.noData(l.m.noSector)
 	}
 	lim := niceLim(maxAbs)
 	const size, cx, cy, R = 380.0, 190.0, 190.0, 140.0
@@ -318,9 +318,9 @@ func polarSVG(dr analysis.DirResult, sts []station, o analysis.Options, nm analy
 			continue
 		}
 		x, y := pt(22.5, rr(f*lim))
-		d.text(x+2, y, "start", "tick", fsigned(f*lim, 1))
+		d.text(x+2, y, "start", "tick", l.signed(f*lim, 1))
 	}
-	for i, n := range []string{"N", "E", "S", "W"} {
+	for i, n := range l.m.cardinals {
 		x, y := pt(float64(i)*90, R+12)
 		d.text(x, y+3.5, "middle", "lbl", n)
 	}
@@ -338,9 +338,9 @@ func polarSVG(dr analysis.DirResult, sts []station, o analysis.Options, nm analy
 			d.line(cx, cy, x, y, "broad")
 		}
 		d.line(6, 12, 30, 12, "wire")
-		d.text(34, 15, "start", "tick", "wire axis "+fnum(math.Mod(o.DipoleWireAz+360, 360), 0)+"°/"+fnum(math.Mod(o.DipoleWireAz+180+360, 360), 0)+"°")
+		d.text(34, 15, "start", "tick", fmt.Sprintf(l.m.wireAxis, l.num(math.Mod(o.DipoleWireAz+360, 360), 0), l.num(math.Mod(o.DipoleWireAz+180+360, 360), 0)))
 		d.line(6, 26, 30, 26, "broad")
-		d.text(34, 29, "start", "tick", "broadside")
+		d.text(34, 29, "start", "tick", l.m.broadside)
 	}
 	const hw = 18.0
 	for i, s := range dr.Sectors {
@@ -354,7 +354,7 @@ func polarSVG(dr analysis.DirResult, sts []station, o analysis.Options, nm analy
 		if s.Est.Verdict == analysis.VerdictTooFew {
 			op = "0.35"
 		}
-		tip := fmt.Sprintf("%s: %s, %d stations, %d pairs, %s", s.Label, diffCI(nm, s.Est), s.Est.Stations, s.Est.Pairs, nm.Verdict(s.Est.Verdict))
+		tip := fmt.Sprintf(l.m.sectorTip, l.label(s.Label), l.diffCI(nm, s.Est), s.Est.Stations, s.Est.Pairs, l.verdict(nm, s.Est.Verdict))
 		x1, y1 := pt(c-hw, r0)
 		x2, y2 := pt(c+hw, r0)
 		x3, y3 := pt(c+hw, ra)
@@ -374,10 +374,10 @@ func polarSVG(dr analysis.DirResult, sts []station, o analysis.Options, nm analy
 	// hide them
 	for _, s := range sts {
 		x, y := pt(s.az, rr(s.d))
-		d.circle(x, y, 2.2, diffClass(nm, s.d)+" ring", s.call+", az "+fnum(s.az, 0)+"°, "+nm.Diff(s.d), "fill-opacity", "0.6")
+		d.circle(x, y, 2.2, diffClass(nm, s.d)+" ring", fmt.Sprintf(l.m.polarTip, s.call, l.num(s.az, 0), l.diff(nm, s.d)), "fill-opacity", "0.6")
 	}
-	d.text(6, size-20, "start", "tick hint-b", "outward: "+chartName(nm.B)+" better")
-	d.text(6, size-7, "start", "tick hint-a", "inward: "+chartName(nm.A)+" better")
+	d.text(6, size-20, "start", "tick hint-b", fmt.Sprintf(l.m.outward, chartName(nm.B)))
+	d.text(6, size-7, "start", "tick hint-a", fmt.Sprintf(l.m.inward, chartName(nm.A)))
 	return d.finish()
 }
 
@@ -407,7 +407,7 @@ func bandRange(s analysis.Stratum) (lo, hi float64, ok bool) {
 	return 0, 0, false
 }
 
-func scatterSVG(dr analysis.DirResult, sts []station, nm analysis.Names, label string) template.HTML {
+func scatterSVG(dr analysis.DirResult, sts []station, nm analysis.Names, l loc, label string) template.HTML {
 	var pts []station
 	for _, s := range sts {
 		if s.dist > 0 {
@@ -427,7 +427,7 @@ func scatterSVG(dr analysis.DirResult, sts []station, nm analysis.Names, label s
 		}
 	}
 	if len(pts) == 0 && len(bands) == 0 {
-		return noData("no located stations")
+		return l.noData(l.m.noLocated)
 	}
 	for _, s := range pts {
 		maxAbs = math.Max(maxAbs, math.Abs(s.d))
@@ -445,23 +445,23 @@ func scatterSVG(dr analysis.DirResult, sts []station, nm analysis.Names, label s
 			cls = "zero"
 		}
 		d.line(ml, ys(v), w-mr, ys(v), cls)
-		d.text(ml-5, ys(v)+3.5, "end", "tick", tickLabel(v))
+		d.text(ml-5, ys(v)+3.5, "end", "tick", l.tick(v))
 	}
 	for _, v := range []float64{100, 300, 1000, 3000, 10000, 20000} {
 		d.line(X(v), mt, X(v), h-mb, "grid")
-		d.text(X(v), h-mb+13, "middle", "tick", tickLabel(v))
+		d.text(X(v), h-mb+13, "middle", "tick", l.tick(v))
 	}
-	d.text((ml+w-mr)/2, h-4, "middle", "tick", "distance (km, log scale)")
-	d.vtext(12, (mt+h-mb)/2, axisTitle(nm, h-mb-mt))
-	dirHints(d, nm, ml+4, mt, h-mb)
+	d.text((ml+w-mr)/2, h-4, "middle", "tick", l.m.distAxis)
+	d.vtext(12, (mt+h-mb)/2, axisTitle(nm, l, h-mb-mt))
+	dirHints(d, nm, l, ml+4, mt, h-mb)
 	for _, s := range pts {
-		d.circle(X(s.dist), ys(clampf(s.d, -lim, lim)), 3.5, diffClass(nm, s.d), s.call+", "+fnum(s.dist, 0)+" km, "+nm.Diff(s.d), "fill-opacity", "0.55")
+		d.circle(X(s.dist), ys(clampf(s.d, -lim, lim)), 3.5, diffClass(nm, s.d), fmt.Sprintf(l.m.scatterTip, s.call, l.num(s.dist, 0), l.diff(nm, s.d)), "fill-opacity", "0.55")
 	}
 	for _, b := range bands {
 		e := b.s.Est
 		x0, x1 := X(b.lo), X(b.hi)
 		xm := (x0 + x1) / 2
-		tip := fmt.Sprintf("%s: %s, %d stations", b.s.Label, diffCI(nm, e), e.Stations)
+		tip := fmt.Sprintf(l.m.bandTip, l.label(b.s.Label), l.diffCI(nm, e), e.Stations)
 		d.line(x0, ys(clampf(e.Theta, -lim, lim)), x1, ys(clampf(e.Theta, -lim, lim)), "band")
 		d.line(xm, ys(clampf(e.CILo, -lim, lim)), xm, ys(clampf(e.CIHi, -lim, lim)), "ci")
 		for _, v := range []float64{e.CILo, e.CIHi} {
@@ -474,7 +474,7 @@ func scatterSVG(dr analysis.DirResult, sts []station, nm analysis.Names, label s
 
 // ---------------------------------------------------------------- bars per stratum (hours)
 
-func barsSVG(strata []analysis.Stratum, nm analysis.Names, label string) template.HTML {
+func barsSVG(strata []analysis.Stratum, nm analysis.Names, l loc, label string) template.HTML {
 	maxAbs := 0.0
 	any := false
 	for _, s := range strata {
@@ -484,7 +484,7 @@ func barsSVG(strata []analysis.Stratum, nm analysis.Names, label string) templat
 		}
 	}
 	if !any {
-		return noData("no stratum has data")
+		return l.noData(l.m.noStratum)
 	}
 	lim := niceLim(maxAbs)
 	const w, h, ml, mr, mt, mb = 720.0, 230.0, 48.0, 12.0, 10.0, 34.0
@@ -496,10 +496,10 @@ func barsSVG(strata []analysis.Stratum, nm analysis.Names, label string) templat
 			cls = "zero"
 		}
 		d.line(ml, ys(v), w-mr, ys(v), cls)
-		d.text(ml-5, ys(v)+3.5, "end", "tick", tickLabel(v))
+		d.text(ml-5, ys(v)+3.5, "end", "tick", l.tick(v))
 	}
-	d.vtext(12, (mt+h-mb)/2, axisTitle(nm, h-mb-mt))
-	dirHints(d, nm, ml+4, mt, h-mb)
+	d.vtext(12, (mt+h-mb)/2, axisTitle(nm, l, h-mb-mt))
+	dirHints(d, nm, l, ml+4, mt, h-mb)
 	n := len(strata)
 	slot := (w - mr - ml) / float64(n)
 	bw := math.Min(slot*0.7, 28)
@@ -510,7 +510,7 @@ func barsSVG(strata []analysis.Stratum, nm analysis.Names, label string) templat
 	for i, s := range strata {
 		xc := ml + slot*(float64(i)+0.5)
 		if i%stride == 0 {
-			d.text(xc, h-mb+13, "middle", "tick", s.Label)
+			d.text(xc, h-mb+13, "middle", "tick", l.label(s.Label))
 		}
 		if s.Est.Stations == 0 {
 			continue
@@ -522,7 +522,7 @@ func barsSVG(strata []analysis.Stratum, nm analysis.Names, label string) templat
 			op = "0.35"
 		}
 		y0, y1 := ys(0), ys(clampf(e.Theta, -lim, lim))
-		tip := fmt.Sprintf("%s: %s, %d stations, %d pairs, %s", s.Label, diffCI(nm, e), e.Stations, e.Pairs, nm.Verdict(e.Verdict))
+		tip := fmt.Sprintf(l.m.sectorTip, l.label(s.Label), l.diffCI(nm, e), e.Stations, e.Pairs, l.verdict(nm, e.Verdict))
 		d.rect(xc-bw/2, math.Min(y0, y1), bw, math.Max(math.Abs(y1-y0), 1), cls, tip, "fill-opacity", op, "rx", "1")
 		d.line(xc, ys(clampf(e.CILo, -lim, lim)), xc, ys(clampf(e.CIHi, -lim, lim)), "ci")
 		for _, v := range []float64{e.CILo, e.CIHi} {
@@ -534,7 +534,7 @@ func barsSVG(strata []analysis.Stratum, nm analysis.Names, label string) templat
 
 // ---------------------------------------------------------------- count bars
 
-func countBarsSVG(keys []int, counts map[int]int, xlabel, label string) template.HTML {
+func countBarsSVG(keys []int, counts map[int]int, xlabel, label string, l loc) template.HTML {
 	total, mx := 0, 0
 	for _, k := range keys {
 		total += counts[k]
@@ -543,7 +543,7 @@ func countBarsSVG(keys []int, counts map[int]int, xlabel, label string) template
 		}
 	}
 	if total == 0 {
-		return noData("nothing counted")
+		return l.noData(l.m.nothingCounted)
 	}
 	top := niceCount(mx)
 	const w, h, ml, mr, mt, mb = 520.0, 170.0, 44.0, 10.0, 8.0, 32.0
@@ -555,7 +555,7 @@ func countBarsSVG(keys []int, counts map[int]int, xlabel, label string) template
 			cls = "zero"
 		}
 		d.line(ml, ys(v), w-mr, ys(v), cls)
-		d.text(ml-5, ys(v)+3.5, "end", "tick", tickLabel(v))
+		d.text(ml-5, ys(v)+3.5, "end", "tick", l.tick(v))
 	}
 	slot := (w - mr - ml) / float64(len(keys))
 	bw := math.Min(slot*0.75, 22)
@@ -591,7 +591,7 @@ func niceCount(m int) int {
 
 // ---------------------------------------------------------------- time series
 
-func seriesSVG(blocks []analysis.BlockPoint, nm analysis.Names, label string) template.HTML {
+func seriesSVG(blocks []analysis.BlockPoint, nm analysis.Names, l loc, label string) template.HTML {
 	var bs []analysis.BlockPoint
 	for _, b := range blocks {
 		if !b.Mid.IsZero() {
@@ -599,7 +599,7 @@ func seriesSVG(blocks []analysis.BlockPoint, nm analysis.Names, label string) te
 		}
 	}
 	if len(bs) == 0 {
-		return noData("no blocks")
+		return l.noData(l.m.noBlocks)
 	}
 	sort.SliceStable(bs, func(i, j int) bool { return bs[i].Mid.Before(bs[j].Mid) })
 	var gaps []float64
@@ -660,13 +660,13 @@ func seriesSVG(blocks []analysis.BlockPoint, nm analysis.Names, label string) te
 		if x1 <= x0 {
 			continue
 		}
-		tip := fmt.Sprintf("block %d: sun %s°", b.Index, fnum(b.SunElev, 0))
+		tip := fmt.Sprintf(l.m.sunTip, b.Index, l.num(b.SunElev, 0))
 		d.rect(x0, p1t, x1-x0, p1b-p1t, cls, tip)
 		d.rect(x0, p2t, x1-x0, p2b-p2t, cls, tip)
 	}
 	for _, v := range []float64{snrLo, (snrLo + snrHi) / 2, snrHi} {
 		d.line(ml, y1(v), w-mr, y1(v), "grid")
-		d.text(ml-5, y1(v)+3.5, "end", "tick", tickLabel(v))
+		d.text(ml-5, y1(v)+3.5, "end", "tick", l.tick(v))
 	}
 	for _, v := range []float64{-lim, 0, lim} {
 		cls := "grid"
@@ -674,29 +674,29 @@ func seriesSVG(blocks []analysis.BlockPoint, nm analysis.Names, label string) te
 			cls = "zero"
 		}
 		d.line(ml, y2(v), w-mr, y2(v), cls)
-		d.text(ml-5, y2(v)+3.5, "end", "tick", tickLabel(v))
+		d.text(ml-5, y2(v)+3.5, "end", "tick", l.tick(v))
 	}
-	d.vtext(12, (p1t+p1b)/2, "mean SNR (dB)")
-	d.vtext(12, (p2t+p2b)/2, axisTitle(nm, p2b-p2t))
-	dirHints(d, nm, ml+4, p2t, p2b)
+	d.vtext(12, (p1t+p1b)/2, l.m.meanSNRAxis)
+	d.vtext(12, (p2t+p2b)/2, axisTitle(nm, l, p2b-p2t))
+	dirHints(d, nm, l, ml+4, p2t, p2b)
 	span := t1.Sub(t0)
 	layout := "15:04"
 	if span > 24*time.Hour {
-		layout = "01-02 15:04"
+		layout = l.m.seriesDay
 	}
 	for i := 0; i <= 5; i++ {
 		t := t0.Add(span * time.Duration(i) / 5)
 		d.line(X(t), p2b, X(t), p2b+4, "zero")
 		d.text(X(t), p2b+16, "middle", "tick", t.UTC().Format(layout))
 	}
-	d.text((ml+w-mr)/2, h-3, "middle", "tick", "time (UTC)")
+	d.text((ml+w-mr)/2, h-3, "middle", "tick", l.m.timeAxis)
 	for _, b := range bs {
 		if b.Reports > 0 && finite(b.MeanSNR) {
 			side := nm.A
 			if b.Side == analysis.SideB {
 				side = nm.B
 			}
-			tip := fmt.Sprintf("block %d, %s: mean SNR %s dB, %d reports, %d stations", b.Index, side, fnum(b.MeanSNR, 1), b.Reports, b.Stations)
+			tip := fmt.Sprintf(l.m.blockTip, b.Index, side, l.num(b.MeanSNR, 1), b.Reports, b.Stations)
 			x, y := X(b.Mid), y1(b.MeanSNR)
 			if b.Side == analysis.SideB {
 				d.rect(x-3.5, y-3.5, 7, 7, "pb ring", tip)
@@ -706,7 +706,7 @@ func seriesSVG(blocks []analysis.BlockPoint, nm analysis.Names, label string) te
 		}
 		if b.HasDelta && finite(b.MeanDelta) {
 			d.circle(X(b.Mid), y2(clampf(b.MeanDelta, -lim, lim)), 3.5, diffClass(nm, b.MeanDelta)+" ring",
-				fmt.Sprintf("block %d: mean of the pairs: %s", b.Index, nm.Diff(b.MeanDelta)))
+				fmt.Sprintf(l.m.blockDeltaTip, b.Index, l.diff(nm, b.MeanDelta)))
 		}
 	}
 	return d.finish()
@@ -733,10 +733,10 @@ func chartName(s string) string {
 // axisTitle is the y axis title of a difference chart, "<B> − <A> (dB)", or the
 // short "difference (dB)" where that does not fit the axis length avail (px); the
 // coloured direction hints then say which way is which.
-func axisTitle(nm analysis.Names, avail float64) string {
+func axisTitle(nm analysis.Names, l loc, avail float64) string {
 	t := nm.B + " − " + nm.A + " (dB)"
 	if float64(len([]rune(t)))*charW > avail-8 {
-		return "difference (dB)"
+		return l.m.diffAxis
 	}
 	return t
 }
@@ -756,14 +756,14 @@ func diffClass(nm analysis.Names, v float64) string {
 // dirHints writes "▲ <B> better" below the top and "▼ <A> better" above the
 // bottom of a difference plot area, at x, in the antenna colours. Call it before
 // the data, so that the data are drawn over the hints.
-func dirHints(d *svgDoc, nm analysis.Names, x, top, bottom float64) {
-	d.text(x, top+11, "start", "tick hint-b", "▲ "+chartName(nm.B)+" better")
-	d.text(x, bottom-5, "start", "tick hint-a", "▼ "+chartName(nm.A)+" better")
+func dirHints(d *svgDoc, nm analysis.Names, l loc, x, top, bottom float64) {
+	d.text(x, top+11, "start", "tick hint-b", fmt.Sprintf(l.m.hintUp, chartName(nm.B)))
+	d.text(x, bottom-5, "start", "tick hint-a", fmt.Sprintf(l.m.hintDown, chartName(nm.A)))
 }
 
 // diffCI is "<stronger> stronger by 3.0 dB (95 % CI 2.0 to 4.0 dB)". The interval
 // is turned to the direction of the stronger side; with no difference it is B
 // minus A and says so ("-1.0 to +0.9 dB, positive = <B> stronger").
-func diffCI(nm analysis.Names, e analysis.Estimate) string {
-	return nm.Diff(e.Theta) + " (95 % CI " + nm.CI(e.Theta, e.CILo, e.CIHi, " to ") + ")"
+func (l loc) diffCI(nm analysis.Names, e analysis.Estimate) string {
+	return l.diff(nm, e.Theta) + " (" + l.m.ciWord + " " + l.ci(nm, e.Theta, e.CILo, e.CIHi) + ")"
 }

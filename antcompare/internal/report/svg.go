@@ -188,5 +188,5 @@ func tickLabel(v float64) string {
 }
 
 func noData(what string) template.HTML {
-	return template.HTML(`<p class="nodata">` + html.EscapeString("no data: "+what) + `</p>`)
+	return template.HTML(`<p class="nodata">` + html.EscapeString(what) + `</p>`)
 }

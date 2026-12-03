@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -175,12 +176,9 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 	if err := st.WriteJSON(id, store.FileAnalysis, res); err != nil {
 		return "", err
 	}
-	var html bytes.Buffer
-	rm := report.Meta{Title: "Antenna comparison " + id, Generated: p.now().UTC(), Calls: meta.Calls, Loc: loc, Lat: run.Lat, Lon: run.Lon}
-	if err := p.render(&html, res, rm); err != nil {
-		return "", fmt.Errorf("report: %w", err)
-	}
-	if err := st.WriteFile(id, store.FileReport, html.Bytes()); err != nil {
+	rm := report.Meta{Generated: p.now().UTC(), Calls: meta.Calls, Loc: loc, Lat: run.Lat, Lon: run.Lon}
+	title := func(lang string) string { return report.RunTitle(lang, id) }
+	if err := p.writeReports(res, rm, title, store.FileReport, func(name string, b []byte) error { return st.WriteFile(id, name, b) }); err != nil {
 		return "", err
 	}
 	var sum bytes.Buffer
@@ -201,8 +199,27 @@ func doAnalyze(st *store.Store, p pipeline, in analyzeInput, out io.Writer) (str
 	}
 	out.Write(sum.Bytes())
 	path := st.Path(id, store.FileReport)
-	fmt.Fprintf(out, "\nRun %s stored in %s\nReport: %s\n", id, st.RunDir(id), path)
+	fmt.Fprintf(out, "\nRun %s stored in %s\nReport: %s\nReport (Deutsch): %s\n", id, st.RunDir(id), path, st.Path(id, store.FileReportDE))
 	return path, nil
+}
+
+// writeReports renders the report in every language of report.Langs and writes
+// each with write: the English one to path, the others to report.LangPath(path,
+// lang). Each report links to the other language by its file name.
+func (p pipeline) writeReports(res analysis.Result, rm report.Meta, title func(lang string) string, path string, write func(path string, b []byte) error) error {
+	for i, lang := range report.Langs {
+		m := rm
+		m.Lang, m.Title = lang, title(lang)
+		m.Other = filepath.Base(report.LangPath(path, report.Langs[(i+1)%len(report.Langs)]))
+		var buf bytes.Buffer
+		if err := p.render(&buf, res, m); err != nil {
+			return fmt.Errorf("report: %w", err)
+		}
+		if err := write(report.LangPath(path, lang), buf.Bytes()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readSession(path string) ([]session.Event, error) {
@@ -387,18 +404,14 @@ func doPool(st *store.Store, p pipeline, in poolInput, out io.Writer) (string, e
 		return "", errors.New("no usable runs selected (a run needs session.jsonl, horst.json, a stored call and a start event; run analyze first)")
 	}
 	res := p.analyze(runs, wireOptions(in.WireAz))
-	var html bytes.Buffer
 	now := p.now().UTC()
-	rm := report.Meta{Title: fmt.Sprintf("Antenna comparison, %d runs pooled", len(runs)), Generated: now,
-		Calls: calls, Loc: loc, Lat: runs[0].Lat, Lon: runs[0].Lon, Pooled: true}
-	if err := p.render(&html, res, rm); err != nil {
-		return "", fmt.Errorf("report: %w", err)
-	}
+	rm := report.Meta{Generated: now, Calls: calls, Loc: loc, Lat: runs[0].Lat, Lon: runs[0].Lon, Pooled: true}
 	path := in.Out
 	if path == "" {
 		path = fmt.Sprintf("%s/pooled-%s.html", st.Root, now.Format("20060102-150405"))
 	}
-	if err := store.WriteFileAtomic(path, html.Bytes()); err != nil {
+	title := func(lang string) string { return report.PooledTitle(lang, len(runs)) }
+	if err := p.writeReports(res, rm, title, path, store.WriteFileAtomic); err != nil {
 		return "", err
 	}
 	fmt.Fprintf(out, "Pooled %d runs:", len(runs))
@@ -407,7 +420,7 @@ func doPool(st *store.Store, p pipeline, in poolInput, out io.Writer) (string, e
 	}
 	fmt.Fprintf(out, "\nBand %s, %s (A) vs %s (B)\n", res.Band, res.A.Label, res.B.Label)
 	writeVerdicts(out, res, calls)
-	fmt.Fprintf(out, "\nReport: %s\n", path)
+	fmt.Fprintf(out, "\nReport: %s\nReport (Deutsch): %s\n", path, report.LangPath(path, report.LangDE))
 	return path, nil
 }
 
