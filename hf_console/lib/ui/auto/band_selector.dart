@@ -251,7 +251,7 @@ class _BandRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: current ? AppTheme.accentDim : AppTheme.pane,
         border: Border.all(color: border, width: current || pending ? 1.4 : 1),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(2),
       ),
       child: Row(
         children: [
