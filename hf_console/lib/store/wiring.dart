@@ -26,8 +26,8 @@ const bandAntennaPorts = {
   '15m': ['port4'],
   '17m': ['port4'],
   '20m': ['port4'],
+  '30m': ['port3', 'port6'],
   '40m': ['port3', 'port6'],
-  '30m': ['port6'],
   '60m': ['port6'],
   '80m': ['port6'],
 };

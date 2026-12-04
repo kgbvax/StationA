@@ -374,6 +374,20 @@ void main() {
       expect(mqtt.publishes, isEmpty);
     });
 
+    testWidgets('auto on 30m offers Vertical and Fan dipole', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setAntenna(selected: 'port3', mode: 'auto');
+      store.setRadio(freqHz: 10136000, band: '30m');
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(enabled(tester, 'VERTICAL'), isTrue);
+      expect(enabled(tester, 'FAN DIPOLE'), isTrue);
+      expect(enabled(tester, 'ULTRABEAM'), isFalse);
+    });
+
     testWidgets('auto on 20m offers only the Ultrabeam', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);

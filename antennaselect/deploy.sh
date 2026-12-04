@@ -35,6 +35,7 @@
 #   TUNER_FOLLOW_ENABLED  tuner_follow.enabled  (default: true; set false to disable)
 #   TUNER_FOLLOW_SLOT     tuner_follow.slot     (default: tuner)
 #   TUNER_FOLLOW_RESOURCE tuner_follow.resource (default: fan-dipole)
+#   TUNER_FOLLOW_RESOURCES tuner_follow.resources (default: vertical; comma-separated, "" = none)
 #   TUNER_FOLLOW_ATU_BANDS tuner_follow.atu_bands (default: 30m,60m,80m,160m; comma-separated)
 #   IDLE_TIMEOUT_MINUTES  idle.timeout_minutes (default: 30)
 #   IDLE_HOLD_SLOTS       idle.hold_slots (default: recorder,auto-op = bmrec's HF lab and 75auto; comma-separated, "" = none)
@@ -80,14 +81,15 @@ PA_FOLLOW_SLOT="${PA_FOLLOW_SLOT:-pa}"
 TUNER_FOLLOW_ENABLED="${TUNER_FOLLOW_ENABLED:-true}"
 TUNER_FOLLOW_SLOT="${TUNER_FOLLOW_SLOT:-tuner}"
 TUNER_FOLLOW_RESOURCE="${TUNER_FOLLOW_RESOURCE:-fan-dipole}"
+TUNER_FOLLOW_RESOURCES="${TUNER_FOLLOW_RESOURCES-vertical}"
 TUNER_FOLLOW_ATU_BANDS="${TUNER_FOLLOW_ATU_BANDS:-30m,60m,80m,160m}"
 IDLE_TIMEOUT_MINUTES="${IDLE_TIMEOUT_MINUTES:-30}"
 IDLE_HOLD_SLOTS="${IDLE_HOLD_SLOTS-recorder,auto-op}"
 
-# Render the comma-separated ATU bands list as a TOML array (["30m", "60m", "160m"]).
-atu_bands_toml() {
+# Render a comma-separated list as a TOML string array (["30m", "60m", "160m"]).
+csv_toml() {
   local out="[" first=1 band
-  IFS=',' read -ra _bands <<<"$TUNER_FOLLOW_ATU_BANDS"
+  IFS=',' read -ra _bands <<<"$1"
   for band in "${_bands[@]}"; do
     band="$(echo "$band" | xargs)"  # trim whitespace
     [[ -z "$band" ]] && continue
@@ -164,18 +166,19 @@ trap 'rm -f "$SEED_CONFIG" "${UNIT_FILE:-}"' EXIT
   echo ""
   echo "[band_policy]"
   echo "# Unmatched bands (incl. 160m -- no resonant antenna) route to fallback."
-  echo "# 30/60/80/160m on the fan dipole are non-resonant -- the ATU is engaged in-line for"
-  echo "# those bands by [tuner_follow] (model §7.1, §10 residual closed)."
+  echo "# 30/60/80/160m on the fan dipole, and 30m on the vertical, are non-resonant -- the"
+  echo "# ATU is engaged in-line for those bands by [tuner_follow] (model §7.1, §10 residual closed)."
   echo "fallback = \"fan-dipole\""
   echo ""
   echo "[band_policy.bands]"
   echo "ultrabeam  = [\"6m\", \"10m\", \"12m\", \"15m\", \"17m\", \"20m\"]"
-  echo "vertical   = [\"40m\"]           # the 40 m default"
-  echo "fan-dipole = [\"30m\", \"60m\", \"80m\"]"
+  echo "vertical   = [\"30m\", \"40m\"]    # the 30 m (via the ATU) and 40 m default"
+  echo "fan-dipole = [\"60m\", \"80m\"]"
   echo ""
   echo "[band_policy.alternates]"
   echo "# band -> other resources the operator may choose for that band (hf_console);"
   echo "# the choice is stored in /var/lib/antenna-select/band-choice.json."
+  echo "30m = [\"fan-dipole\"]"
   echo "40m = [\"fan-dipole\"]"
   echo ""
   echo "[band_follow]"
@@ -194,13 +197,14 @@ trap 'rm -f "$SEED_CONFIG" "${UNIT_FILE:-}"' EXIT
   echo ""
   echo "[tuner_follow]"
   echo "# Tuner in-line follow (model §7.1 soft binding tuner.set_inline <- band_policy):"
-  echo '# engage the ATU in-line when `resource` is the selected antenna AND the band is in'
+  echo '# engage the ATU in-line when `resource` or one of `resources` is the selected antenna AND the band is in'
   echo "# atu_bands (the non-resonant bands); bypass otherwise. Gated on antenna selection"
   echo "# (the ATU only matters when its resource is in circuit). Emit is NOT retained."
   echo "enabled   = ${TUNER_FOLLOW_ENABLED}"
   echo "slot      = \"$(toml_escape "$TUNER_FOLLOW_SLOT")\""
   echo "resource  = \"$(toml_escape "$TUNER_FOLLOW_RESOURCE")\""
-  echo "atu_bands = $(atu_bands_toml)"
+  echo "resources = $(csv_toml "$TUNER_FOLLOW_RESOURCES")"
+  echo "atu_bands = $(csv_toml "$TUNER_FOLLOW_ATU_BANDS")"
   echo ""
   echo "[idle]"
   echo "# Walk-away safety (model §10): after this many minutes with no radio activity"

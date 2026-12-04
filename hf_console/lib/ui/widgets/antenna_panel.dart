@@ -65,7 +65,7 @@ class AntennaPanel extends StatelessWidget {
     final grounded = selectedRaw == 'off';
 
     // Per-band antenna choice (antennaselect `band_choice`): present only
-    // while the current band has more than one antenna (40 m: Vertical or
+    // while the current band has more than one antenna (30 m, 40 m: Vertical or
     // Fan dipole). In auto, a tap on one of those port keys is the band
     // choice, not an operator hold: antennaselect keeps the choice for that
     // band only, so leaving 40 m does not drag the antenna along.
@@ -73,7 +73,7 @@ class AntennaPanel extends StatelessWidget {
     bool isChoice(String port) => choice != null && mode == 'auto' && selectOnline && choice.options.contains(port);
 
     // In auto only the antennas meant for the current band are selectable
-    // (40 m: Vertical and Fan dipole). antennaselect's band_choice is the
+    // (30 m, 40 m: Vertical and Fan dipole). antennaselect's band_choice is the
     // live source when present; otherwise the band policy mirror in
     // wiring.dart, keyed by the radio's (TX slice) band. Unknown band or a
     // dead radio: no filter. Manual, or the reconciler offline: all ports.

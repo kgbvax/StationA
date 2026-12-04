@@ -110,7 +110,7 @@ type Actions struct {
 	// intent to the configured tuner slot's /cmd (model §7.1 soft binding
 	// tuner.set_inline ← band_policy, §10 residual). nil = no emit; non-nil = emit that
 	// bool (true = ATU in line, false = bypass). Engages the ATU when the selected
-	// resource is the tuner's resource AND the band is non-resonant; bypasses otherwise.
+	// resource is one of the tuner's resources AND the band is non-resonant; bypasses otherwise.
 	// Gated on radio online + a known band (§10), like SetBand.
 	SetInline *bool
 }
@@ -123,7 +123,7 @@ type Reconciler struct {
 	resourceToPort  map[string]string
 	policyResources []string // band_policy resource names in stable sorted order
 	followPort      string   // port of band_follow.resource; empty = band-follow disabled
-	tunerPort       string   // port of tuner_follow.resource; empty = tuner-follow disabled
+	tunerPorts      []string // ports of the tuner_follow resources; empty = tuner-follow disabled
 }
 
 // New builds a Reconciler from validated config.
@@ -134,12 +134,18 @@ func New(cfg config.Config) *Reconciler {
 		resources = append(resources, r)
 	}
 	sort.Strings(resources)
+	var tunerPorts []string
+	for _, res := range cfg.TunerFollow.AllResources() {
+		if port := r2p[res]; port != "" {
+			tunerPorts = append(tunerPorts, port)
+		}
+	}
 	return &Reconciler{
 		cfg:             cfg,
 		resourceToPort:  r2p,
 		policyResources: resources,
 		followPort:      r2p[cfg.BandFollow.Resource],
-		tunerPort:       r2p[cfg.TunerFollow.Resource],
+		tunerPorts:      tunerPorts,
 	}
 }
 
@@ -325,16 +331,16 @@ func (r *Reconciler) Next(in Inputs) Actions {
 	}
 
 	// Tuner follow (§7.1 soft binding tuner.set_inline ← band_policy, §10 residual):
-	// engage the ATU in-line when the selected resource is its resource AND the band is
-	// non-resonant; bypass it otherwise (so leaving a non-resonant band drops the ATU out
+	// engage the ATU in-line when the selected resource is one of its resources AND the
+	// band is non-resonant; bypass it otherwise (so leaving a non-resonant band drops the ATU out
 	// of line). Gated on radio online + a known band (§10). The ATU engages only while the
-	// tuner's resource is the resolved target — cold-switch sequencing above already
+	// selected port is one of the tuner's resources — cold-switch sequencing above already
 	// withholds a port change during TX, so the ATU is not re-keyed mid-TX.
 	// Stands down under the antenna-mode lock: the ATU sits behind a grounded switch,
 	// so an in-line/bypass relay change is pointless motion; the mqtt layer resets its
 	// dedup on unlock so the current intent is re-sent.
-	if !in.Locked && r.cfg.TunerFollow.Enabled && r.tunerPort != "" && in.RadioOnline && knownBand(in.RadioBand) {
-		desired := d.Target == r.tunerPort && contains(r.cfg.TunerFollow.ATUBands, in.RadioBand)
+	if !in.Locked && r.cfg.TunerFollow.Enabled && len(r.tunerPorts) > 0 && in.RadioOnline && knownBand(in.RadioBand) {
+		desired := contains(r.tunerPorts, d.Target) && contains(r.cfg.TunerFollow.ATUBands, in.RadioBand)
 		act.SetInline = &desired
 	}
 

@@ -72,16 +72,32 @@ type PAFollow struct {
 
 // TunerFollow is the ATU in-line binding (integration model §7.1 soft binding
 // tuner.set_inline ← band_policy, §10 residual): it makes the reconciler engage the
-// ATU in-line when the selected antenna is the (non-resonant) Resource and the band
-// is one of ATUBands, and bypass it otherwise. Like BandFollow, this IS gated on
+// ATU in-line when the selected antenna is one of its resources (Resource plus
+// Resources) and the band is one of ATUBands, and bypass it otherwise. At Mühle the
+// ATU serves the fan dipole and the vertical (both non-resonant on 30m). Like BandFollow, this IS gated on
 // antenna selection — the ATU only matters when its resource is in circuit. Unlike
 // PAFollow, the tuner /cmd is NOT retained (self-heal from the retained radio/state
 // replay at reconnect). Enabled defaults false; the deploy seed turns it on.
 type TunerFollow struct {
-	Enabled  bool     `toml:"enabled"`
-	Slot     string   `toml:"slot"`      // target slot, default "tuner" (canonical role)
-	Resource string   `toml:"resource"`  // wiring-map resource the ATU serves (e.g. "fan-dipole")
-	ATUBands []string `toml:"atu_bands"` // non-resonant bands needing the ATU in-line
+	Enabled   bool     `toml:"enabled"`
+	Slot      string   `toml:"slot"`      // target slot, default "tuner" (canonical role)
+	Resource  string   `toml:"resource"`  // wiring-map resource the ATU serves (e.g. "fan-dipole")
+	Resources []string `toml:"resources"` // further resources the ATU serves (e.g. ["vertical"])
+	ATUBands  []string `toml:"atu_bands"` // non-resonant bands needing the ATU in-line
+}
+
+// AllResources returns Resource and Resources, without empty names and duplicates.
+func (t TunerFollow) AllResources() []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range append([]string{t.Resource}, t.Resources...) {
+		if r == "" || seen[r] {
+			continue
+		}
+		seen[r] = true
+		out = append(out, r)
+	}
+	return out
 }
 
 // Idle is the walk-away safety timeout (integration model §10): after this long with no
@@ -236,15 +252,19 @@ func (c Config) Validate() error {
 	if c.PAFollow.Enabled && c.PAFollow.Slot == "" {
 		problems = append(problems, "pa_follow.slot is required when pa_follow.enabled is true")
 	}
-	// Tuner follow IS gated on a wiring-map resource (the ATU serves one antenna).
+	// Tuner follow IS gated on wiring-map resources (the antennas the ATU serves).
 	if c.TunerFollow.Enabled {
 		if c.TunerFollow.Slot == "" {
 			problems = append(problems, "tuner_follow.slot is required when tuner_follow.enabled is true")
 		}
-		if c.TunerFollow.Resource == "" {
-			problems = append(problems, "tuner_follow.resource is required when tuner_follow.enabled is true")
-		} else if _, ok := r2p[c.TunerFollow.Resource]; !ok {
-			problems = append(problems, fmt.Sprintf("tuner_follow.resource %q is not in wiring_map", c.TunerFollow.Resource))
+		resources := c.TunerFollow.AllResources()
+		if len(resources) == 0 {
+			problems = append(problems, "tuner_follow.resource or tuner_follow.resources is required when tuner_follow.enabled is true")
+		}
+		for _, r := range resources {
+			if _, ok := r2p[r]; !ok {
+				problems = append(problems, fmt.Sprintf("tuner_follow resource %q is not in wiring_map", r))
+			}
 		}
 	}
 	if c.Idle.TimeoutMinutes <= 0 {
