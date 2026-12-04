@@ -22,6 +22,8 @@ var (
 	listenAddr = flag.String("listen", "0.0.0.0:8091", "HTTP listen address")
 	brokerAddr = flag.String("mqtt-broker", "scmino:1883", "MQTT broker TCP address (station broker on scmino)")
 	webRoot    = flag.String("web-root", "/opt/hf-console-web/build/web", "directory containing the Flutter web build")
+	tlsCert    = flag.String("tls-cert", "", "PEM certificate chain; with -tls-key the port serves HTTPS and redirects plain HTTP")
+	tlsKey     = flag.String("tls-key", "", "PEM private key for -tls-cert")
 )
 
 var upgrader = websocket.Upgrader{
@@ -47,6 +49,17 @@ func main() {
 	http.Handle("/", revalidate(precompressed(root, http.FileServer(root))))
 	http.HandleFunc("/mqtt", handleMQTT)
 
+	if *tlsCert != "" || *tlsKey != "" {
+		if *tlsCert == "" || *tlsKey == "" {
+			log.Fatalf("-tls-cert and -tls-key go together")
+		}
+		log.Printf("hf-console-web listening on %s (https, plain http redirects), serving %s, broker %s, cert %s",
+			*listenAddr, *webRoot, *brokerAddr, *tlsCert)
+		if err := serveTLSAndRedirect(*listenAddr, *tlsCert, *tlsKey, http.DefaultServeMux); err != nil {
+			log.Fatalf("listen: %v", err)
+		}
+		return
+	}
 	log.Printf("hf-console-web listening on %s, serving %s, broker %s", *listenAddr, *webRoot, *brokerAddr)
 	if err := http.ListenAndServe(*listenAddr, nil); err != nil {
 		log.Fatalf("listen: %v", err)

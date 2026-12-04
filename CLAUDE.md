@@ -56,6 +56,7 @@ created in-repo. There are no separate per-component remotes to push to.
 | stationportal | `stationportal/` | Station landing page on scmino :80 (`http://scmino/`) — links to every key service (probed), live slot/hardware inventory from `/meta` + two-layer liveness, software/host/resource inventory (not a slot; passive consumer) |
 | hf-mqtt-capture | `hf-mqtt-capture/` | Passive MQTT recorder: `muehle/hf/#` to hourly log files in `/var/log/hf-mqtt-capture/` (72 h retention); runs on shari (not a slot) |
 | mqtt-broker | `mqtt-broker/` | Station Mosquitto broker on **scmino** (`scmino:1883`) — the station broker every client connects to; bridged to the Home Assistant broker `192.168.1.50` as a `muehle/#` mirror (infra — not a slot, not Go) |
+| pki | `pki/` | Station root CA "kgbvax Internal CA": step-ca on **bunt** (`https://bunt.kgbvax.net`, ACME directory `/acme/acme/directory`) + `acme-client/deploy.sh` (lego, TLS-ALPN-01, daily renewal timer, cert in `/etc/ssl/stationa/`). scmino has its certificate; hf_console web on :8091 serves https with it (infra — not a slot, not Go) |
 
 Non-component directories: `sas/` (hf_console design artefacts and the mobile-console design
 handoff), `requirements/` (file-based requirements queue for the /loop workflow, see
@@ -124,7 +125,7 @@ oscarwatch-sattrack-bridge, vhfcam-restream (:8083), the hf_console web channel
 `hf-console-web` (:8091), testui (:8090), the landing page stationportal (:80) and the
 station Mosquitto mirror. **shari** (`192.168.1.139`, Raspberry Pi 4) runs only
 spid-ercm-rotator-bridge and hf-mqtt-capture (plus HamClock and SvxLink, which are not repo
-components). winpc-power-bridge, chaseq-ui (from opsotter) and 75auto (separate repo) run on the Windows shack PC bwpc (`192.168.1.197`).
+components). winpc-power-bridge, chaseq-ui (from opsotter) and 75auto (separate repo) run on the Windows shack PC bwpc (`192.168.1.197`). The station CA (step-ca, `pki/`) runs on **bunt** (`ssh io@bunt`, `bunt.kgbvax.net`, 192.168.1.156, Ubuntu 22.04 VM; io has passwordless sudo).
 
 ```bash
 # SSH in

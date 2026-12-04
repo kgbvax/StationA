@@ -279,8 +279,15 @@ This builds the Flutter web app and a small Go HTTP/WebSocket bridge, then
 installs them on scmino as the `hf-console-web` systemd service on port `8091`:
 
 ```
-http://scmino:8091/
+https://scmino:8091/
 ```
+
+The port serves https with the scmino certificate from the station CA (`../pki/README.md`), and the page then uses
+`wss://` for `/mqtt`. `deploy.sh` turns TLS on when `/etc/ssl/stationa/` on the host holds the certificate
+(`TLS=auto`, or force `TLS=on|off`); the unit gets `SupplementaryGroups=stationa-tls`. A plain-http request on :8091
+gets a 308 redirect to https, so old bookmarks keep working. The bridge reloads the certificate files after a renewal
+(lego timer) without a restart. A browser must trust the station root, else it shows a certificate warning. The web
+login is stored per origin, so the first visit on `https://` asks for the broker login again.
 
 The browser cannot open raw TCP sockets, so the web build uses WebSocket. The
 Go bridge (`webbridge/`) serves the static Flutter build at `/` and forwards
