@@ -70,6 +70,10 @@ The seed config bakes the Mühle wiring map and band policy (matching
   request is the operator stand-down (tier 0): the reconciler resolves nothing and emits
   nothing — it must **never** move the antenna automatically while in manual (hard
   requirement; includes idle grounding and all follow bindings).
+  That includes a restart: after every (re)subscribe the client emits nothing until its
+  own retained `/cmd` is known (its first message, or 2 s with none; `cmdPending` in
+  `internal/mqtt/client.go`). Before this gate the retained radio replay moved the
+  switch before the retained `manual` arrived (2026-12-04).
 - **The antenna-mode lock outranks manual** (`hf/ant-mode` storm/maintenance, read via
   `shared/antmode`; contract `../antmode/docs/ant-mode-mqtt-api.md`): `lock.ground` →
   target `off`, source `lock`, even in manual — the one automatic move manual does not
