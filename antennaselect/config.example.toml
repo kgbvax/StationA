@@ -45,20 +45,21 @@ off   = "grounded"
 [band_policy]
 # Unmatched bands (incl. 160m — no resonant antenna assigned) route to the fallback
 # resource. Decision (integration model §11 item #1): fan-dipole via the ATU.
-# 30/60/80/160m on the fan dipole are non-resonant — the ATU is engaged in-line for those
-# bands by [tuner_follow] (integration model §7.1, §10 residual).
+# 30/60/80/160m on the fan dipole, and 30m on the vertical, are non-resonant — the ATU
+# is engaged in-line for those bands by [tuner_follow] (integration model §7.1, §10 residual).
 fallback = "fan-dipole"
 
 [band_policy.bands]
 ultrabeam  = ["6m", "10m", "12m", "15m", "17m", "20m"]
-vertical   = ["40m"]           # the 40 m default
-fan-dipole = ["30m", "60m", "80m"]
+vertical   = ["30m", "40m"]    # the 30 m (via the ATU) and 40 m default
+fan-dipole = ["60m", "80m"]
 
 # Band -> other resources the operator may choose for that band instead of its
 # default (hf_console shows the choice; /cmd {"choose": {"band", "port"}}). The
 # choice applies to that band only and is stored in state_dir/band-choice.json,
 # so it survives band changes and restarts.
 [band_policy.alternates]
+30m = ["fan-dipole"]
 40m = ["fan-dipole"]
 
 # --- Priority ladder --------------------------------------------------------
@@ -100,7 +101,8 @@ slot    = "pa"            # PA slot that receives {action: set_band} intents (no
 [tuner_follow]
 enabled   = true
 slot      = "tuner"            # tuner slot that receives {action: set_inline} intents
-resource  = "fan-dipole"       # engage only when this wiring_map resource is selected
+resource  = "fan-dipole"       # engage only when one of these wiring_map resources is selected
+resources = ["vertical"]       # further resources the ATU serves (vertical on 30m)
 atu_bands = ["30m", "60m", "80m", "160m"]  # non-resonant bands needing the ATU in-line
 
 # --- Idle timeout (walk-away safety, §10) ------------------------------------

@@ -13,7 +13,7 @@ See `../sas/tablet_console_hybrid_preview.html` for the approved high-fidelity r
 - `lib/mqtt/client_factory*.dart` — platform-appropriate MQTT client (`MqttServerClient` on Android, `MqttBrowserClient` over WebSocket on web)
 - `webbridge/` — Go HTTP server + WebSocket-to-MQTT bridge for the web deployment
 - `lib/store/bus_store.dart` — `ChangeNotifier` holding all slot state; computed offline list
-- `lib/store/wiring.dart` — `ANTENNA_MAP`, `CMD_RETAIN`, cmd payload builders, value-key deviations
+- `lib/store/wiring.dart` — `ANTENNA_MAP`, `CMD_RETAIN`, cmd payload builders, value-key deviations; `bandAntennaPorts` mirrors the antennaselect band policy (default + alternates, fallback fan dipole; `wiring_test.dart` cross-checks `../antennaselect/config.example.toml`). In auto the antenna panel enables only the ports for the radio's band (30 m and 40 m: Vertical, Fan dipole); manual, an unknown band or antennaselect offline enables all
 - `lib/ui/theme.dart` — color/type tokens, `AppTheme.bandColor(...)` for the
   compass (see below)
 - `lib/ui/screens/console_screen.dart` — single-screen layout (Station/HF/UHF/CAM pseudo-tabs)

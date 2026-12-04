@@ -137,6 +137,17 @@ type Client struct {
 	radioBridgeOnline bool
 	radioDeviceOnline bool
 
+	// cmdPending gates every emit (state, select, follow, PA, tuner) after a
+	// (re)subscribe until this slot's own retained /cmd is known: its first
+	// message, or cmdSettleWindow with none (no retained hold). Without it the
+	// retained radio/state replay resolved an auto decision and moved the
+	// antenna before the retained {"request":"manual"} arrived, so a restart
+	// in manual switched ports (seen live 2026-12-04). Inputs still update
+	// while gated; the first emit runs once the gate opens. cmdGen discards a
+	// settle timer from an earlier connect. The zero value is "not gated".
+	cmdPending bool
+	cmdGen     int
+
 	// jobs serializes reconcile+publish work on a single goroutine that is NOT one of
 	// paho's dispatch goroutines. paho delivers message handlers INLINE on its
 	// matchAndDispatch goroutine when OrderMatters is true (the default — see the paho
@@ -271,7 +282,18 @@ func (c *Client) checkIdle() {
 
 // --- subscriptions ----------------------------------------------------------
 
+// cmdSettleWindow is how long the first decision waits for this slot's
+// retained /cmd after the subscriptions. The retained message normally comes
+// right after its SUBACK; the window covers the case with no retained /cmd.
+const cmdSettleWindow = 2 * time.Second
+
 func (c *Client) subscribeAll() {
+	c.mu.Lock()
+	c.cmdPending = true
+	c.cmdGen++
+	gen := c.cmdGen
+	c.mu.Unlock()
+
 	// The antenna-mode lock first: its retained state is then delivered — and,
 	// over the single FIFO worker, applied — before the retained radio/state
 	// can resolve a select or a band-follow the lock would forbid. (subscribe
@@ -292,6 +314,32 @@ func (c *Client) subscribeAll() {
 	}
 	c.subscribeHolds()
 	c.subscribe(c.selfTopic("cmd"), c.onOperatorCmd)
+	time.AfterFunc(cmdSettleWindow, func() {
+		sharedmqtt.Enqueue(c.jobs, func() { c.settleCmd(gen) })
+	})
+}
+
+// settleCmd opens the startup gate when no /cmd arrived within
+// cmdSettleWindow, and runs the decision the gate held back.
+func (c *Client) settleCmd(gen int) {
+	c.mu.Lock()
+	open := gen == c.cmdGen && c.cmdPending
+	if open {
+		c.cmdPending = false
+	}
+	c.mu.Unlock()
+	if open {
+		slog.Info("[reconcile] no retained operator /cmd; deciding", "window", cmdSettleWindow)
+		c.update(func(*reconcile.Inputs) {})
+	}
+}
+
+// cmdKnown opens the startup gate: the slot's /cmd state is known. It runs on
+// the worker before the job that applies that /cmd, and must not call update.
+func (c *Client) cmdKnown() {
+	c.mu.Lock()
+	c.cmdPending = false
+	c.mu.Unlock()
 }
 
 func (c *Client) onRadioState(_ paho.Client, msg paho.Message) {
@@ -361,11 +409,25 @@ func (c *Client) onAntSwitchState(_ paho.Client, msg paho.Message) {
 }
 
 func (c *Client) onOperatorCmd(_ paho.Client, msg paho.Message) {
+	// Every outcome, a dropped message included, makes the /cmd state known and
+	// opens the startup gate (cmdPending) in the same job, before the update.
+	job := c.operatorCmdJob(msg)
+	sharedmqtt.Enqueue(c.jobs, func() {
+		c.cmdKnown()
+		job()
+	})
+}
+
+// noop re-runs the reconcile with unchanged inputs.
+func (c *Client) noop() { c.update(func(*reconcile.Inputs) {}) }
+
+// operatorCmdJob parses one /cmd message on the paho goroutine and returns the
+// worker job that applies it.
+func (c *Client) operatorCmdJob(msg paho.Message) func() {
 	payload := strings.TrimSpace(string(msg.Payload()))
 	if payload == "" {
 		// Cleared retained hold — treat as release.
-		sharedmqtt.Enqueue(c.jobs, func() { c.update(func(in *reconcile.Inputs) { in.OperatorRequest = "" }) })
-		return
+		return func() { c.update(func(in *reconcile.Inputs) { in.OperatorRequest = "" }) }
 	}
 	var cmd struct {
 		Request string `json:"request"`
@@ -376,7 +438,7 @@ func (c *Client) onOperatorCmd(_ paho.Client, msg paho.Message) {
 	}
 	if err := json.Unmarshal(msg.Payload(), &cmd); err != nil {
 		slog.Error("[mqtt] bad operator cmd; dropping message", "err", err)
-		return
+		return c.noop
 	}
 	if cmd.Choose != nil {
 		// A band choice, never a hold or a release: it must not reach the request
@@ -384,10 +446,9 @@ func (c *Client) onOperatorCmd(_ paho.Client, msg paho.Message) {
 		band, port := strings.TrimSpace(cmd.Choose.Band), strings.TrimSpace(cmd.Choose.Port)
 		if !contains(c.rec.Options(band), port) {
 			slog.Warn("[mqtt] band choice is not an option for that band; dropping cmd", "band", band, "port", port, "options", c.rec.Options(band))
-			return
+			return c.noop
 		}
-		sharedmqtt.Enqueue(c.jobs, func() { c.chooseBand(band, port) })
-		return
+		return func() { c.chooseBand(band, port) }
 	}
 	req := strings.TrimSpace(cmd.Request)
 	if !validRequest(req) {
@@ -395,15 +456,14 @@ func (c *Client) onOperatorCmd(_ paho.Client, msg paho.Message) {
 		// port no switch has. (A UI once sent "manual" as a mode toggle; the hold
 		// it created silently overrode auto selection forever.)
 		slog.Warn("[mqtt] unknown operator request; dropping cmd", "request", req)
-		return
+		return c.noop
 	}
 	if req == "" || req == reconcile.RequestAuto {
 		// Release ("auto") is not evidence of presence: it withdraws the hold
 		// and leaves the idle clock alone.
-		sharedmqtt.Enqueue(c.jobs, func() { c.update(func(in *reconcile.Inputs) { in.OperatorRequest = req }) })
-		return
+		return func() { c.update(func(in *reconcile.Inputs) { in.OperatorRequest = req }) }
 	}
-	sharedmqtt.Enqueue(c.jobs, func() { c.update(func(in *reconcile.Inputs) { c.applyOperatorHold(in, req) }) })
+	return func() { c.update(func(in *reconcile.Inputs) { c.applyOperatorHold(in, req) }) }
 }
 
 // onAntModeState reads the hf/ant-mode lock through shared/antmode (reading
@@ -632,6 +692,12 @@ func activityLabel(a string) string {
 func (c *Client) update(mutate func(*reconcile.Inputs)) {
 	c.mu.Lock()
 	mutate(&c.in)
+	if c.cmdPending {
+		// Startup gate: the operator's retained /cmd (a manual stand-down or a
+		// hold) is not known yet. Keep the inputs, emit nothing.
+		c.mu.Unlock()
+		return
+	}
 	act := c.rec.Next(c.in)
 
 	var (

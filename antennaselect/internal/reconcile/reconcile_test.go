@@ -665,3 +665,46 @@ func TestNextTunerBypassOnVertical(t *testing.T) {
 		}
 	}
 }
+
+// Mühle 30m: the vertical is the default, the fan dipole the alternate, and the ATU
+// is in line with either antenna (tuner_follow resource + resources).
+func vertical30mCfg() config.Config {
+	cfg := tunerFollowCfg()
+	cfg.WiringMap["port3"] = "vertical"
+	cfg.BandPolicy.Bands = map[string][]string{
+		"ultrabeam":  {"6m", "10m", "12m", "15m", "17m", "20m"},
+		"vertical":   {"30m", "40m"},
+		"fan-dipole": {"60m", "80m"},
+	}
+	cfg.BandPolicy.Alternates = map[string][]string{"30m": {"fan-dipole"}, "40m": {"fan-dipole"}}
+	cfg.TunerFollow.Resources = []string{"vertical"}
+	return cfg
+}
+
+func TestResolve30mDefaultsToVertical(t *testing.T) {
+	r := New(vertical30mCfg())
+	d := r.Resolve(Inputs{RadioOnline: true, RadioBand: "30m", StationActivity: "active"})
+	if d.Target != "port3" || d.Source != SourceAuto {
+		t.Errorf("30m: got target=%q source=%q, want port3 auto", d.Target, d.Source)
+	}
+}
+
+func TestNextTunerFollowInLineOn30mWithEitherAntenna(t *testing.T) {
+	r := New(vertical30mCfg())
+	for _, port := range []string{"port3", "port6"} {
+		act := r.Next(Inputs{RadioOnline: true, RadioBand: "30m", StationActivity: "active",
+			RadioTX: TXReceive, SwitchSelected: port, BandChoice: map[string]string{"30m": port}})
+		if act.SetInline == nil || !*act.SetInline {
+			t.Errorf("30m on %s: expected SetInline=true, got %v", port, act.SetInline)
+		}
+	}
+}
+
+func TestNextTunerFollowBypassesVerticalOn40m(t *testing.T) {
+	r := New(vertical30mCfg())
+	act := r.Next(Inputs{RadioOnline: true, RadioBand: "40m", StationActivity: "active",
+		RadioTX: TXReceive, SwitchSelected: "port3"})
+	if act.SetInline == nil || *act.SetInline {
+		t.Errorf("40m on the vertical: expected SetInline=false (bypass), got %v", act.SetInline)
+	}
+}

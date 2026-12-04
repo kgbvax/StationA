@@ -5,6 +5,7 @@
 // is a crash, not a soft failure — pinned here.
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hf_console/store/wiring.dart';
@@ -274,5 +275,45 @@ void main() {
 
   test('antennaMap names port3 the Vertical', () {
     expect(antennaMap['port3'], 'Vertical');
+  });
+
+  group('bandAntennaPorts mirrors antennaselect band_policy', () {
+    // Parse `key = "v"` / `key = ["a", "b"]` lines of one [section].
+    Map<String, List<String>> section(List<String> lines, String name) {
+      final out = <String, List<String>>{};
+      var inside = false;
+      for (final raw in lines) {
+        final line = raw.split('#').first.trim();
+        if (line.startsWith('[')) {
+          inside = line == '[$name]';
+          continue;
+        }
+        if (!inside || !line.contains('=')) continue;
+        final i = line.indexOf('=');
+        final k = line.substring(0, i).trim();
+        final vals = RegExp(r'"([^"]*)"').allMatches(line.substring(i + 1)).map((m) => m[1]!).toList();
+        out[k] = vals;
+      }
+      return out;
+    }
+
+    test('every band, its default, alternates and the fallback match', () {
+      final lines = File('../antennaselect/config.example.toml').readAsLinesSync();
+      final wiring = section(lines, 'wiring_map').map((k, v) => MapEntry(v.first, k)); // resource -> port
+      final bands = section(lines, 'band_policy.bands');
+      final alternates = section(lines, 'band_policy.alternates');
+      final fallback = section(lines, 'band_policy')['fallback']!.first;
+
+      final expected = <String, List<String>>{};
+      bands.forEach((resource, bs) {
+        for (final b in bs) {
+          expected[b] = [wiring[resource]!];
+        }
+      });
+      alternates.forEach((band, rs) => expected[band]!.addAll(rs.map((r) => wiring[r]!)));
+
+      expect(bandAntennaPorts, expected);
+      expect(bandAntennaFallback, [wiring[fallback]!]);
+    });
   });
 }

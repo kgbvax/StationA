@@ -255,7 +255,49 @@ func TestExampleConfigValid(t *testing.T) {
 	if got := cfg.BandPolicy.Alternates["40m"]; len(got) != 1 || got[0] != "fan-dipole" {
 		t.Errorf("alternates[40m] = %v, want [fan-dipole]", got)
 	}
+	if got := cfg.BandPolicy.Alternates["30m"]; len(got) != 1 || got[0] != "fan-dipole" {
+		t.Errorf("alternates[30m] = %v, want [fan-dipole]", got)
+	}
+	if got := cfg.TunerFollow.AllResources(); len(got) != 2 || got[0] != "fan-dipole" || got[1] != "vertical" {
+		t.Errorf("tuner_follow resources = %v, want [fan-dipole vertical]", got)
+	}
 	if cfg.StateDir != "/var/lib/antenna-select" {
 		t.Errorf("StateDir = %q", cfg.StateDir)
+	}
+}
+
+func TestValidateTunerFollowResources(t *testing.T) {
+	base := func() Config {
+		return Config{
+			Location:  "bauwagen",
+			Host:      "scmino",
+			MQTT:      MQTT{Site: "muehle", Station: "hf"},
+			WiringMap: map[string]string{"port3": "vertical", "port6": "fan-dipole"},
+			BandPolicy: BandPolicy{
+				Bands:    map[string][]string{"vertical": {"30m", "40m"}},
+				Fallback: "fan-dipole",
+			},
+			Idle: Idle{TimeoutMinutes: 30},
+		}
+	}
+	ok := base()
+	ok.TunerFollow = TunerFollow{Enabled: true, Slot: "tuner", Resource: "fan-dipole", Resources: []string{"vertical"}}
+	if err := ok.Validate(); err != nil {
+		t.Errorf("resource + resources: %v", err)
+	}
+	only := base()
+	only.TunerFollow = TunerFollow{Enabled: true, Slot: "tuner", Resources: []string{"vertical"}}
+	if err := only.Validate(); err != nil {
+		t.Errorf("resources alone: %v", err)
+	}
+	none := base()
+	none.TunerFollow = TunerFollow{Enabled: true, Slot: "tuner"}
+	if err := none.Validate(); err == nil {
+		t.Error("expected error with no tuner_follow resource")
+	}
+	unwired := base()
+	unwired.TunerFollow = TunerFollow{Enabled: true, Slot: "tuner", Resource: "fan-dipole", Resources: []string{"ultrabeam"}}
+	if err := unwired.Validate(); err == nil {
+		t.Error("expected error for an unwired tuner_follow resource")
 	}
 }

@@ -57,7 +57,7 @@ ssh io@192.168.1.178 'journalctl -u antenna-select -f'
 The seed config bakes the Mühle wiring map and band policy (matching
 `config.example.toml`); the MQTT connection details, `location`/`host`, the
 `[band_follow]` controller map (`resource`/`slot`), and the `[tuner_follow]` binding
-(`resource`/`slot`/`atu_bands`) are env-overridable. After the first deploy, edit
+(`resource`/`resources`/`slot`/`atu_bands`) are env-overridable. After the first deploy, edit
 `/etc/antenna-select/config.toml` on the device — `deploy.sh` will not overwrite it.
 
 
@@ -70,6 +70,10 @@ The seed config bakes the Mühle wiring map and band policy (matching
   request is the operator stand-down (tier 0): the reconciler resolves nothing and emits
   nothing — it must **never** move the antenna automatically while in manual (hard
   requirement; includes idle grounding and all follow bindings).
+  That includes a restart: after every (re)subscribe the client emits nothing until its
+  own retained `/cmd` is known (its first message, or 2 s with none; `cmdPending` in
+  `internal/mqtt/client.go`). Before this gate the retained radio replay moved the
+  switch before the retained `manual` arrived (2026-12-04).
 - **The antenna-mode lock outranks manual** (`hf/ant-mode` storm/maintenance, read via
   `shared/antmode`; contract `../antmode/docs/ant-mode-mqtt-api.md`): `lock.ground` →
   target `off`, source `lock`, even in manual — the one automatic move manual does not
@@ -96,8 +100,8 @@ The seed config bakes the Mühle wiring map and band policy (matching
 - **Idle overrides operator** (§10): station-inactive beats an operator port hold
   (walk-away safety). Documented, deliberate. The `manual` stand-down is the one
   exception (tier 0 > tier 1): idle grounding is itself an automatic move.
-- **Band choice** (`[band_policy.alternates]`, `internal/mqtt/choice.go`): 40m defaults to
-  the vertical (port3); the operator may choose the fan dipole (port6) with the one-shot
+- **Band choice** (`[band_policy.alternates]`, `internal/mqtt/choice.go`): 30m and 40m default
+  to the vertical (port3); the operator may choose the fan dipole (port6) with the one-shot
   `/cmd` `{"choose": {"band", "port"}}` (hf_console). Auto tier only, that band only;
   stored in `/var/lib/antenna-select/band-choice.json` (`StateDirectory=`), so it survives
   band changes and restarts. `/state.band_choice` shows it while on that band.
@@ -122,7 +126,8 @@ The seed config bakes the Mühle wiring map and band policy (matching
   expiring `station_hold` (bmrec's HF lab, slot `recorder`; 75auto, slot `auto-op`, while a session connects or runs) is presence while live
   (`/status` online, `hold_until` in the future, received < 10 min ago); the idle timeout
   runs from when it ends. Anything malformed is no hold. Never above the lock tier.
-- 30/60/80/160m on the fan dipole are non-resonant; the `[tuner_follow]` binding now engages
+- 30/60/80/160m on the fan dipole, and 30m on the vertical, are non-resonant; the
+  `[tuner_follow]` binding (`resource` + `resources`: fan-dipole, vertical) engages
   the `hf/tuner` ATU in-line for those bands and bypasses it otherwise (integration model
   §7.1 soft binding `tuner.set_inline ← band_policy`), closing the former §10 residual.
 - This reconciler is a coordination single point (§10): if it dies, band-follow, tuner

@@ -102,7 +102,7 @@ activity flips, or `last_activity` first appears (not on every VFO step).
 | `target` | string | the port the reconciler currently wants: `off` \| `port1`..`port6`. **Empty under a `manual` stand-down** — the reconciler resolves nothing while the operator owns the switch (§4). |
 | `source` | string | *why* the target is what it is: `lock` \| `idle` \| `operator` \| `auto` (model §5). Published so the live config documents the reason, not just the value. `lock` = the `hf/ant-mode` storm/maintenance lock (§5.1). |
 | `activity` | string | `active` \| `inactive` — the station activity the idle tier uses (`inactive` after `[idle].timeout_minutes` with no VFO change, TX or operator hold). powerseq keys its idle standby (antenna power off, shack PC to sleep) on it. |
-| `band_choice` | object | Present only while the radio is online on a band with `[band_policy.alternates]` (40m at Mühle). `band`: that band. `options`: the ports the operator may choose, the default first (`["port3", "port6"]`). `selected`: the port the auto tier uses on that band (the stored choice, else the default). Absent on every other band. |
+| `band_choice` | object | Present only while the radio is online on a band with `[band_policy.alternates]` (30m and 40m at Mühle). `band`: that band. `options`: the ports the operator may choose, the default first (`["port3", "port6"]` on both). `selected`: the port the auto tier uses on that band (the stored choice, else the default). Absent on every other band. |
 | `last_activity` | string | RFC 3339 (nano) time of the last real activity seen by this process. **Absent until the first one**: the retained `radio/state` replay at start is the baseline, not activity, so a restart never reads as fresh activity (powerseq wakes from standby only on a `last_activity` newer than its standby entry). |
 
 `target` is what the reconciler *wants*; the switch's own `selected`/`settled` report what
@@ -321,10 +321,12 @@ ATU out of line. This closes the model §10 residual (30/60/80/160 m on the fan-
 routed to a non-resonant antenna with the ATU *assumed* but never driven).
 
 Unlike the PA binding, this **is** gated on antenna selection: the ATU only matters when
-its served resource (`[tuner_follow].resource`, `fan-dipole` at Mühle) is the resolved
-target. The ATU engages when the resource is selected **and** the band is in
+one of its served resources (`[tuner_follow].resource` plus `[tuner_follow].resources`,
+`fan-dipole` and `vertical` at Mühle) is the resolved target. The ATU engages when one of
+these resources is selected **and** the band is in
 `[tuner_follow].atu_bands` (`30m`, `60m`, `80m`, `160m` at Mühle); it is bypassed for any other
-selection or band. Gated on radio online + a known band (§10). The reconciler's cold-switch
+selection or band. At Mühle this puts the ATU in line on 30 m with the vertical (the default)
+and with the fan dipole (the alternate), and bypasses it for the vertical on 40 m. Gated on radio online + a known band (§10). The reconciler's cold-switch
 sequencing already withholds a port change during TX, so the ATU is not re-keyed mid-TX.
 
 - Emit `<tuner_follow.slot>/cmd {"action":"set_inline","value": <bool>}` on radio band or

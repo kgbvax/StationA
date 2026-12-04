@@ -65,15 +65,26 @@ class AntennaPanel extends StatelessWidget {
     final grounded = selectedRaw == 'off';
 
     // Per-band antenna choice (antennaselect `band_choice`): present only
-    // while the current band has more than one antenna (40 m: Vertical or
+    // while the current band has more than one antenna (30 m, 40 m: Vertical or
     // Fan dipole). In auto, a tap on one of those port keys is the band
     // choice, not an operator hold: antennaselect keeps the choice for that
     // band only, so leaving 40 m does not drag the antenna along.
     final choice = _BandChoice.parse(store.stateValueAs<Map>('muehle/hf/antenna-select', 'band_choice'));
     bool isChoice(String port) => choice != null && mode == 'auto' && selectOnline && choice.options.contains(port);
 
+    // In auto only the antennas meant for the current band are selectable
+    // (30 m, 40 m: Vertical and Fan dipole). antennaselect's band_choice is the
+    // live source when present; otherwise the band policy mirror in
+    // wiring.dart, keyed by the radio's (TX slice) band. Unknown band or a
+    // dead radio: no filter. Manual, or the reconciler offline: all ports.
+    final radioBand = radioOnline ? store.stateValueAs<String>('muehle/hf/radio', 'band') : null;
+    final bandPorts = (mode == 'auto' && selectOnline)
+        ? (choice != null && choice.band == radioBand ? choice.options : antennaPortsForBand(radioBand))
+        : null;
+    bool meantForBand(String port) => bandPorts == null || bandPorts.contains(port);
+
     void selectPort(String port) {
-      if (!switchOnline || locked) return;
+      if (!switchOnline || locked || !meantForBand(port)) return;
       if (isChoice(port)) {
         // One-shot: antennaselect persists the choice itself, so a retained
         // copy must never sit on the topic that carries the auto/manual mode.
@@ -145,7 +156,9 @@ class AntennaPanel extends StatelessWidget {
                   return ElevatedButton(
                     // Exactly selectPort's guard: direct-drive moves the port
                     // only with RF inhibited and RX confirmed (fail closed).
-                    onPressed: switchOnline && !locked && (!direct || rfSafe) ? () => selectPort(port) : null,
+                    onPressed: switchOnline && !locked && meantForBand(port) && (!direct || rfSafe)
+                        ? () => selectPort(port)
+                        : null,
                     // Grounded is the one selection that prevents operation,
                     // so even while active it renders in solid red, not accent.
                     style: AppTheme.actionButton(
