@@ -10,7 +10,7 @@
 [[link]]
 group = "Station"
 name  = "hf_console (web)"
-url   = "http://scmino:8091/"
+url   = "https://scmino:8091/"
 host  = "scmino"
 note  = "Station console in the browser — HF/UHF operation, map, CAM tab"
 
@@ -100,6 +100,13 @@ note  = "Station Mosquitto — the station bus; bridged to the HA broker .50 (mu
 
 [[link]]
 group = "Infrastructure"
+name  = "Station CA (step-ca)"
+url   = "https://bunt.kgbvax.net/health"
+host  = "bunt"
+note  = "Private root CA kgbvax Internal CA; ACME directory /acme/acme/directory, root certificate /roots.pem"
+
+[[link]]
+group = "Infrastructure"
 name  = "rotctld UHF az/el"
 url   = "tcp://192.168.1.139:4534"
 host  = "shari"
@@ -139,6 +146,14 @@ hardware = "Raspberry Pi Compute Module 5, 4 GB"
 os       = "Debian 12 (bookworm)"
 storage  = "117 GB NVMe"
 role     = "Most device bridges + all logic slots, rigctld-ic9700, vhfcam-restream, hf_console web, testui, stationportal, Mosquitto mirror"
+
+[[host]]
+name     = "bunt"
+addr     = "192.168.1.156 (bunt.kgbvax.net)"
+hardware = "KVM virtual machine, 14 GB RAM"
+os       = "Ubuntu 22.04"
+storage  = "76 GB disk"
+role     = "Station CA (step-ca :443, ACME) — issues the internal TLS certificates"
 
 [[host]]
 name     = "hassio"
@@ -572,7 +587,7 @@ kind  = "ui"
 host  = "scmino"
 unit  = "hf-console-web"
 ports = "8091/tcp"
-note  = "Same Flutter app as the tablet APK"
+note  = "Same Flutter app as the tablet APK; https (certificate from the station CA), plain http on the port redirects"
 
 [[software]]
 name  = "testui"
@@ -601,6 +616,24 @@ host  = "scmino"
 unit  = "mosquitto"
 ports = "1883/tcp"
 note  = "Station broker; muehle/# bridged both ways to the HA broker .50"
+
+[[software]]
+name  = "step-ca"
+link  = "Station CA (step-ca)"
+path  = "pki/"
+kind  = "infra"
+host  = "bunt"
+unit  = "step-ca"
+ports = "443/tcp"
+note  = "Private root CA (kgbvax Internal CA) with an ACME provisioner"
+
+[[software]]
+name  = "lego (ACME client)"
+path  = "pki/acme-client/"
+kind  = "infra"
+host  = "scmino"
+unit  = "stationa-lego-renew.timer"
+note  = "Gets and renews the scmino certificate from the station CA (TLS-ALPN-01 on :443, only during a challenge); /etc/ssl/stationa"
 
 [[software]]
 name  = "hf_console (APK)"

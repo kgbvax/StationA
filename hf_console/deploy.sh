@@ -23,6 +23,12 @@
 #   INSTALL_DIR     remote install dir    (default: /opt/hf-console-web)
 #   HTTP_PORT       HTTP/WebSocket port   (default: 8091)
 #   MQTT_BROKER     MQTT broker TCP addr  (default: scmino:1883, the scmino station broker)
+#   TLS             auto | on | off       (default: auto = on when the host has the station
+#                                          certificate in /etc/ssl/stationa, see ../pki/README.md)
+#
+# With TLS the port serves https:// (and wss:// on /mqtt) and redirects plain
+# http:// requests on the same port. The certificate comes from the station CA
+# on bunt (lego on the host renews it; the bridge reloads it without a restart).
 #
 set -euo pipefail
 
@@ -34,6 +40,8 @@ SERVICE_USER="${SERVICE_USER:-hfconsoleweb}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/hf-console-web}"
 HTTP_PORT="${HTTP_PORT:-8091}"
 MQTT_BROKER="${MQTT_BROKER:-scmino:1883}"
+TLS="${TLS:-auto}"
+TLS_DIR="/etc/ssl/stationa"
 
 # Allow "user@host" in SSH_HOST; otherwise prepend SSH_USER.
 if [[ "$SSH_HOST" == *"@"* ]]; then
@@ -78,6 +86,20 @@ mkdir -p dist
 (cd webbridge && GOWORK=off GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../$WEBBRIDGE_OUT" .)
 echo "   built $WEBBRIDGE_OUT"
 
+# --- TLS -------------------------------------------------------------------
+if [[ "$TLS" == "auto" ]]; then
+  if ssh "$SSH_TARGET" "sudo test -s ${TLS_DIR}/fullchain.pem -a -s ${TLS_DIR}/key.pem"; then TLS=on; else TLS=off; fi
+fi
+TLS_ARGS=""
+TLS_GROUP=""
+SCHEME="http"
+if [[ "$TLS" == "on" ]]; then
+  TLS_ARGS=" -tls-cert ${TLS_DIR}/fullchain.pem -tls-key ${TLS_DIR}/key.pem"
+  TLS_GROUP="SupplementaryGroups=stationa-tls"
+  SCHEME="https"
+fi
+echo ">> TLS: ${TLS}"
+
 # --- generate systemd unit --------------------------------------------------
 UNIT_FILE="$(mktemp)"
 cat > "$UNIT_FILE" <<EOF
@@ -88,13 +110,15 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=${INSTALL_DIR}/hf-console-web -listen 0.0.0.0:${HTTP_PORT} -mqtt-broker ${MQTT_BROKER} -web-root ${INSTALL_DIR}/build/web
+ExecStart=${INSTALL_DIR}/hf-console-web -listen 0.0.0.0:${HTTP_PORT} -mqtt-broker ${MQTT_BROKER} -web-root ${INSTALL_DIR}/build/web${TLS_ARGS}
 Restart=on-failure
 RestartSec=5
 
 # Run as a dedicated unprivileged user (no login, no home).
 User=${SERVICE_USER}
 Group=${SERVICE_USER}
+# Read access to the station certificate (key mode 0640, group stationa-tls).
+${TLS_GROUP}
 
 # Hardening. The service only needs inbound TCP for HTTP/WebSocket and outbound
 # TCP to the MQTT broker. It needs no disk writes, no serial, no capabilities.
@@ -166,7 +190,7 @@ echo "--- service status ---"
 sudo systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
 REMOTE
 
-WEB_URL="http://${SSH_HOST##*@}:${HTTP_PORT}/"
+WEB_URL="${SCHEME}://${SSH_HOST##*@}:${HTTP_PORT}/"
 echo ""
 echo ">> Done. hf_console web deployed to ${SSH_TARGET} as systemd service '${SERVICE_NAME}'."
 echo "   Web UI: ${WEB_URL}"
