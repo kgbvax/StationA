@@ -347,4 +347,86 @@ void main() {
       expect(mqtt.publishes, isEmpty);
     });
   });
+
+  group('AntennaPanel band filter', () {
+    bool enabled(WidgetTester tester, String label) =>
+        tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, label)).onPressed != null;
+
+    testWidgets('auto on 40m offers only Vertical and Fan dipole', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setAntenna(selected: 'port3', mode: 'auto');
+      store.setRadio(freqHz: 7074000, band: '40m');
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(enabled(tester, 'VERTICAL'), isTrue);
+      expect(enabled(tester, 'FAN DIPOLE'), isTrue);
+      expect(enabled(tester, 'ULTRABEAM'), isFalse);
+      expect(enabled(tester, 'DUMMY'), isFalse);
+      expect(enabled(tester, 'GND'), isFalse);
+      // AUTO / MANUAL stay live.
+      expect(enabled(tester, 'MANUAL'), isTrue);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'ULTRABEAM'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes, isEmpty);
+    });
+
+    testWidgets('auto on 20m offers only the Ultrabeam', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setAntenna(selected: 'port4', mode: 'auto');
+      store.setRadio(); // 20m
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(enabled(tester, 'ULTRABEAM'), isTrue);
+      expect(enabled(tester, 'VERTICAL'), isFalse);
+      expect(enabled(tester, 'FAN DIPOLE'), isFalse);
+    });
+
+    testWidgets('an unlisted band falls back to the fan dipole', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setAntenna(selected: 'port6', mode: 'auto');
+      store.setRadio(freqHz: 1840000, band: '160m');
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(enabled(tester, 'FAN DIPOLE'), isTrue);
+      expect(enabled(tester, 'ULTRABEAM'), isFalse);
+      expect(enabled(tester, 'VERTICAL'), isFalse);
+    });
+
+    testWidgets('manual on 40m offers every antenna', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setAntenna(selected: 'port3', mode: 'manual');
+      store.setRadio(freqHz: 7074000, band: '40m');
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      for (final l in ['GND', 'DUMMY', 'VERTICAL', 'ULTRABEAM', 'FAN DIPOLE']) {
+        expect(enabled(tester, l), isTrue, reason: l);
+      }
+    });
+
+    testWidgets('unknown band: no filter', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setAntenna(selected: 'off', mode: 'auto');
+      // No radio state at all.
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const AntennaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(enabled(tester, 'ULTRABEAM'), isTrue);
+      expect(enabled(tester, 'VERTICAL'), isTrue);
+    });
+  });
 }

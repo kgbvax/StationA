@@ -14,6 +14,31 @@ const antennaMap = {
   'port6': 'Fan dipole',
 };
 
+// Band → the switch ports meant for that band (default first, then the
+// alternates the operator may choose). Mirrors antennaselect
+// config.example.toml [band_policy.bands] + [band_policy.alternates]; a band
+// not listed goes to the fallback (fan dipole via the ATU). In auto the
+// console offers only these ports for the radio's band.
+const bandAntennaPorts = {
+  '6m': ['port4'],
+  '10m': ['port4'],
+  '12m': ['port4'],
+  '15m': ['port4'],
+  '17m': ['port4'],
+  '20m': ['port4'],
+  '40m': ['port3', 'port6'],
+  '30m': ['port6'],
+  '60m': ['port6'],
+  '80m': ['port6'],
+};
+const bandAntennaFallback = ['port6'];
+
+/// The ports meant for [band], or null when the band is unknown (no filter).
+List<String>? antennaPortsForBand(String? band) {
+  if (band == null || band.isEmpty || band == 'unknown') return null;
+  return bandAntennaPorts[band] ?? bandAntennaFallback;
+}
+
 // Which /cmd topics are retained per the real bus policy.
 const cmdRetain = {
   'muehle/power/psu-13v8': true,
