@@ -43,6 +43,19 @@ const idleCheckInterval = 5 * time.Second
 // second; the grace only has to outlast that.
 const reextendStallGrace = 15 * time.Second
 
+// Tuner in-line check: the reconciler sends set_inline once per intent, and the TGXL
+// can miss it (a bypass during TX, or the tuner following the radio to a new band
+// right after the bypass; seen 2026-12-07, the ATU stayed in line on the vertical).
+// So after an intent the reconciler compares it with <tuner>/state.inline and re-sends
+// it while the two differ: at most tunerRetryMax times, tunerRetryGap apart, and only
+// within tunerVerifyWindow after the intent. After the window the observed state
+// stands, so an operator INLINE/BYPASS press in hf_console is not reverted later.
+const (
+	tunerRetryGap     = 3 * time.Second
+	tunerRetryMax     = 3
+	tunerVerifyWindow = 2 * time.Minute
+)
+
 type Client struct {
 	client  paho.Client
 	cfg     config.Config
@@ -59,6 +72,22 @@ type Client struct {
 	lastFollowFreq  int64
 	lastPaBand      string
 	lastTunerInline *bool
+
+	// Tuner in-line check (tunerRetry*, see checkTunerInline). tunerSeen is true once
+	// a <tuner>/state arrived; tunerInline / tunerOnline / tunerBusy are its last
+	// inline, device_online and ptt||settling. inlineIntentAt is when the current
+	// intent was first sent, inlineSentAt the last send (first or retry),
+	// inlineRetries the re-sends for this intent, inlineGaveUp the one Warn after
+	// the last retry. now is the clock (nil = time.Now; tests set it).
+	tunerSeen      bool
+	tunerInline    bool
+	tunerOnline    bool
+	tunerBusy      bool
+	inlineIntentAt time.Time
+	inlineSentAt   time.Time
+	inlineRetries  int
+	inlineGaveUp   bool
+	now            func() time.Time
 
 	// antLock is the last known hf/ant-mode lock label ("" = unlocked), kept
 	// for the lock-change log line. A malformed ant-mode/state never reaches
@@ -312,6 +341,9 @@ func (c *Client) subscribeAll() {
 	if c.cfg.MQTT.AntModeSlot != "" && c.cfg.BandFollow.Slot != "" && c.cfg.BandFollow.Resource != "" {
 		c.subscribe(c.siblingTopic(c.cfg.BandFollow.Slot, "state"), c.onFollowState)
 	}
+	if c.cfg.TunerFollow.Enabled && c.cfg.TunerFollow.Slot != "" {
+		c.subscribe(c.siblingTopic(c.cfg.TunerFollow.Slot, "state"), c.onTunerState)
+	}
 	c.subscribeHolds()
 	c.subscribe(c.selfTopic("cmd"), c.onOperatorCmd)
 	time.AfterFunc(cmdSettleWindow, func() {
@@ -389,6 +421,69 @@ func (c *Client) onRadioStatus(_ paho.Client, msg paho.Message) {
 			in.RadioOnline = c.radioBridgeOnline && c.radioDeviceOnline
 		})
 	})
+}
+
+// onTunerState reads the tuner's /state for the in-line check (checkTunerInline):
+// inline, device_online, and ptt/settling (busy: no re-send while the tuner keys
+// or tunes). An empty or malformed payload carries no information.
+func (c *Client) onTunerState(_ paho.Client, msg paho.Message) {
+	var s struct {
+		Inline       bool `json:"inline"`
+		DeviceOnline bool `json:"device_online"`
+		PTT          bool `json:"ptt"`
+		Settling     bool `json:"settling"`
+	}
+	if len(msg.Payload()) == 0 {
+		return
+	}
+	if err := json.Unmarshal(msg.Payload(), &s); err != nil {
+		slog.Error("[mqtt] bad tuner state; dropping message", "slot", c.cfg.TunerFollow.Slot, "err", err)
+		return
+	}
+	sharedmqtt.Enqueue(c.jobs, func() {
+		c.update(func(*reconcile.Inputs) {
+			c.tunerSeen = true
+			c.tunerInline = s.Inline
+			c.tunerOnline = s.DeviceOnline
+			c.tunerBusy = s.PTT || s.Settling
+		})
+	})
+}
+
+func (c *Client) clock() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+// checkTunerInline decides whether the current in-line intent goes out again
+// (caller holds c.mu). want is the reconciler's intent, already sent once (it
+// matches lastTunerInline). It returns true for a re-send when the tuner reports
+// the other state, is online and not keying or tuning, the radio is in RX, the
+// last send is tunerRetryGap old, the intent is younger than tunerVerifyWindow,
+// and fewer than tunerRetryMax re-sends went out. retry is the attempt number.
+func (c *Client) checkTunerInline(want bool) (resend bool, retry int, giveUp bool) {
+	if !c.tunerSeen || c.tunerInline == want || c.inlineIntentAt.IsZero() {
+		return false, 0, false
+	}
+	if !c.tunerOnline || c.tunerBusy || c.in.RadioTX == reconcile.TXTransmit {
+		return false, 0, false
+	}
+	now := c.clock()
+	if now.Sub(c.inlineIntentAt) > tunerVerifyWindow || now.Sub(c.inlineSentAt) < tunerRetryGap {
+		return false, 0, false
+	}
+	if c.inlineRetries >= tunerRetryMax {
+		if !c.inlineGaveUp {
+			c.inlineGaveUp = true
+			return false, c.inlineRetries, true
+		}
+		return false, 0, false
+	}
+	c.inlineRetries++
+	c.inlineSentAt = now
+	return true, c.inlineRetries, false
 }
 
 func (c *Client) onAntSwitchState(_ paho.Client, msg paho.Message) {
@@ -765,10 +860,24 @@ func (c *Client) update(mutate func(*reconcile.Inputs)) {
 	// radio/state replay on reconnect doesn't re-emit an unchanged value. The tuner /cmd is
 	// NOT retained (the ATU self-heals from this reconciler re-resolving on the retained
 	// radio/state replay at its own reconnect), exactly like the PA /cmd above.
+	var inlineRetry int
+	var inlineGiveUp bool
 	if act.SetInline != nil && (c.lastTunerInline == nil || *c.lastTunerInline != *act.SetInline) {
 		c.lastTunerInline = act.SetInline
 		pubInline = act.SetInline
+		c.inlineIntentAt = c.clock()
+		c.inlineSentAt = c.inlineIntentAt
+		c.inlineRetries = 0
+		c.inlineGaveUp = false
+	} else if act.SetInline != nil {
+		// Same intent as last sent: check that the tuner followed it.
+		var resend bool
+		resend, inlineRetry, inlineGiveUp = c.checkTunerInline(*act.SetInline)
+		if resend {
+			pubInline = act.SetInline
+		}
 	}
+	tunerReported := c.tunerInline
 	deferred := act.DeferredForTX
 	c.mu.Unlock()
 
@@ -799,9 +908,18 @@ func (c *Client) update(mutate func(*reconcile.Inputs)) {
 	if pubInline != nil {
 		// Tuner /cmd is NOT retained (the ATU self-heals from this reconciler re-resolving on
 		// the retained radio/state replay at reconnect), exactly like the PA /cmd above.
+		if inlineRetry > 0 {
+			slog.Warn("[reconcile] tuner did not follow the in-line intent; re-sending",
+				"slot", c.cfg.TunerFollow.Slot, "want", *pubInline, "reported", tunerReported,
+				"retry", inlineRetry, "max", tunerRetryMax)
+		}
 		c.publishJSON(c.siblingTopic(c.cfg.TunerFollow.Slot, "cmd"),
 			map[string]any{"action": "set_inline", "value": *pubInline}, 1, false)
 		slog.Info("[reconcile] tuner inline-follow", "slot", c.cfg.TunerFollow.Slot, "inline", *pubInline)
+	}
+	if inlineGiveUp {
+		slog.Warn("[reconcile] tuner still differs from the in-line intent after the re-sends; leaving it",
+			"slot", c.cfg.TunerFollow.Slot, "want", *act.SetInline, "reported", tunerReported, "retries", inlineRetry)
 	}
 }
 

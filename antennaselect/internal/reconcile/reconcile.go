@@ -111,7 +111,8 @@ type Actions struct {
 	// tuner.set_inline ← band_policy, §10 residual). nil = no emit; non-nil = emit that
 	// bool (true = ATU in line, false = bypass). Engages the ATU when the selected
 	// resource is one of the tuner's resources AND the band is non-resonant; bypasses otherwise.
-	// Gated on radio online + a known band (§10), like SetBand.
+	// Gated on radio online + a known band (§10), like SetBand, and withheld while the
+	// radio transmits (nil until RX).
 	SetInline *bool
 }
 
@@ -338,12 +339,15 @@ func (r *Reconciler) Next(in Inputs) Actions {
 	// engage the ATU in-line when the selected resource is one of its resources AND the
 	// band is non-resonant for that resource (resource_bands, else atu_bands); bypass it
 	// otherwise (so leaving a non-resonant band drops the ATU out of line). Gated on radio online + a known band (§10). The ATU engages only while the
-	// selected port is one of the tuner's resources — cold-switch sequencing above already
-	// withholds a port change during TX, so the ATU is not re-keyed mid-TX.
+	// selected port is one of the tuner's resources. Never while the radio transmits: the
+	// switch port change waits for RX (cold-switch above), the in-line change waits with
+	// it, so the ATU is never re-keyed mid-TX and never runs ahead of the switch. The TGXL
+	// may also ignore a bypass under TX, and the intent is then lost (seen 2026-12-07).
 	// Stands down under the antenna-mode lock: the ATU sits behind a grounded switch,
 	// so an in-line/bypass relay change is pointless motion; the mqtt layer resets its
 	// dedup on unlock so the current intent is re-sent.
-	if !in.Locked && r.cfg.TunerFollow.Enabled && len(r.tunerPorts) > 0 && in.RadioOnline && knownBand(in.RadioBand) {
+	if !in.Locked && r.cfg.TunerFollow.Enabled && len(r.tunerPorts) > 0 && in.RadioOnline && knownBand(in.RadioBand) &&
+		in.RadioTX != TXTransmit {
 		desired := contains(r.tunerBands[d.Target], in.RadioBand)
 		act.SetInline = &desired
 	}

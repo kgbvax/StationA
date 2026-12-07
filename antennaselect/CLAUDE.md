@@ -131,6 +131,10 @@ The seed config bakes the Mühle wiring map and band policy (matching
   the `hf/tuner` ATU in-line for those bands and bypasses it otherwise. The fan dipole
   has its own band list in `[tuner_follow.resource_bands]`, the vertical uses `atu_bands` (integration model
   §7.1 soft binding `tuner.set_inline ← band_policy`), closing the former §10 residual.
+- The tuner intent waits for RX, and the reconciler re-sends it (3 s apart, at most 3 times,
+  within 2 min) while `<tuner>/state.inline` differs. The TGXL can miss a single
+  `set_inline` (2026-12-07: the ATU stayed in line on the vertical on 40m). After the window
+  the reported state stands, so an operator press in hf_console is not fought.
 - This reconciler is a coordination single point (§10): if it dies, band-follow, tuner
   inline-follow, and antenna selection stop and the station degrades to manual —
   acceptable only because safety is hardware. Consider supervision/restart and an
