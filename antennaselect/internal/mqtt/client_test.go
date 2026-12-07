@@ -1819,3 +1819,100 @@ func TestRetractedWithoutUnlockNoStallResend(t *testing.T) {
 		t.Errorf("operator retract undone: %d follows, want %d", got, before)
 	}
 }
+
+// TestTunerInlineResendOnMismatch: the reconciler sends set_inline once, then re-sends
+// it while <tuner>/state reports the other state — tunerRetryGap apart, at most
+// tunerRetryMax times, never while the tuner keys or tunes, and never after
+// tunerVerifyWindow (an operator press then stands).
+func TestTunerInlineResendOnMismatch(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		record []recordedMsg
+	)
+	cfg := config.Config{
+		Location: "bauwagen", Host: "scmino",
+		MQTT:      config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
+		WiringMap: map[string]string{"port3": "vertical", "port6": "fan-dipole", "off": "grounded"},
+		BandPolicy: config.BandPolicy{
+			Bands:    map[string][]string{"vertical": {"30m", "40m"}},
+			Fallback: "fan-dipole",
+		},
+		TunerFollow: config.TunerFollow{Enabled: true, Slot: "tuner", Resource: "fan-dipole",
+			Resources: []string{"vertical"}, ATUBands: []string{"30m"}},
+	}
+	fake := fakePaho{pub: func(topic string, qos byte, retained bool, payload any) paho.Token {
+		b, _ := payload.([]byte)
+		mu.Lock()
+		record = append(record, recordedMsg{topic, qos, retained, b})
+		mu.Unlock()
+		return okToken{}
+	}}
+	now := time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC)
+	c := &Client{
+		client: fake, cfg: cfg, rec: reconcile.New(cfg),
+		site: "muehle", station: "hf", slot: "antenna-select",
+		jobs: make(chan func(), 256),
+		now:  func() time.Time { return now },
+	}
+	tunerCmds := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		n := 0
+		for _, m := range record {
+			if m.topic == "muehle/hf/tuner/cmd" {
+				n++
+			}
+		}
+		return n
+	}
+	band := "40m"
+	radio := func(in *reconcile.Inputs) {
+		in.RadioOnline = true
+		in.RadioBand = band
+		in.RadioTX = reconcile.TXReceive
+		in.StationActivity = "active"
+		in.SwitchSelected = "port3"
+	}
+	tuner := func(inline, busy bool) {
+		c.update(func(in *reconcile.Inputs) {
+			radio(in)
+			c.tunerSeen, c.tunerInline, c.tunerOnline, c.tunerBusy = true, inline, true, busy
+		})
+	}
+
+	c.update(radio) // 40m on the vertical: bypass sent once
+	if n := tunerCmds(); n != 1 {
+		t.Fatalf("first intent: %d tuner/cmd, want 1", n)
+	}
+	tuner(true, false) // tuner still in line, but within tunerRetryGap: no re-send yet
+	if n := tunerCmds(); n != 1 {
+		t.Fatalf("inside retry gap: %d tuner/cmd, want 1", n)
+	}
+	now = now.Add(tunerRetryGap)
+	tuner(true, true) // busy (ptt/settling): no re-send
+	if n := tunerCmds(); n != 1 {
+		t.Fatalf("tuner busy: %d tuner/cmd, want 1", n)
+	}
+	for i := 1; i <= tunerRetryMax+1; i++ {
+		tuner(true, false)
+		want := 1 + min(i, tunerRetryMax)
+		if n := tunerCmds(); n != want {
+			t.Fatalf("retry %d: %d tuner/cmd, want %d", i, n, want)
+		}
+		now = now.Add(tunerRetryGap)
+	}
+	tuner(false, false) // the tuner followed: nothing more
+
+	// A new intent (30m: in line) restarts the count; after the window nothing re-sends.
+	band = "30m"
+	c.update(radio)
+	base := tunerCmds()
+	if base != 5 {
+		t.Fatalf("30m intent: %d tuner/cmd, want 5", base)
+	}
+	now = now.Add(tunerVerifyWindow + time.Second)
+	tuner(false, false) // operator BYPASS after the window: stands
+	if n := tunerCmds(); n != base {
+		t.Errorf("after the verify window: %d tuner/cmd, want %d", n, base)
+	}
+}
