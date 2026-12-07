@@ -636,6 +636,7 @@ Widget _atr(StationSchematicModel m, List<_Hit> hits) {
   hits.add(const _Hit(a, 'TGXL', r));
   final q = m.quality(a);
   final inline = m.value<bool>(a, 'inline');
+  final standby = m.value<bool>(a, 'operate') == false;
   final settling = m.value<bool>(a, 'settling') == true;
   final swr = m.value<num>(a, 'swr')?.toDouble();
   final fwd = m.value<num>(a, 'fwd');
@@ -649,7 +650,9 @@ Widget _atr(StationSchematicModel m, List<_Hit> hits) {
       _big(
         w,
         41,
-        settling
+        standby
+            ? 'STANDBY'
+            : settling
             ? 'TUNING'
             : inline == null
             ? '—'

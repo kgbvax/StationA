@@ -165,6 +165,8 @@ class StationSchematicModel {
     if (!optionalSlots.contains(address) && problemText(address) != null) return Severity.alarm;
     switch (address) {
       case 'muehle/hf/tuner':
+        // STANDBY disconnects all antennas: the RF chain is open.
+        if (value<bool>(address, 'operate') == false) return Severity.alarm;
         return _swrSeverity(value<num>(address, 'swr')?.toDouble());
       case paSlot:
         // Reflected power only means something while the amp is keyed.

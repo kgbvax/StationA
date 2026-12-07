@@ -255,10 +255,11 @@ extension BusStoreFixtures on BusStore {
   }
 
   /// Populate the tuner slot.
-  void setTuner({bool inline = true, bool settling = false, String fault = '', double swr = 1.2}) {
+  void setTuner({bool inline = true, bool operate = true, bool settling = false, String fault = '', double swr = 1.2}) {
     setOnline('muehle/hf/tuner');
     applyState('muehle/hf/tuner', {
       'inline': inline,
+      'operate': operate,
       'settling': settling,
       'fault': fault,
       'swr': swr,
