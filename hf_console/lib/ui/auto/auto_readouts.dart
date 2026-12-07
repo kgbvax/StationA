@@ -505,8 +505,10 @@ class AutoTransmitBox extends StatelessWidget {
 
 /// The RATE box: logged QSOs per hour on the current band, as a moving
 /// average over the last [autoRateWindow], and a graph of the rate over
-/// the last [autoRateSpan]. The points and the QSO ticks are in the color
-/// of their band, so a band change shows as a change of color.
+/// the last [autoRateSpan]. The value is in the neutral readout color (a
+/// band color such as the red of 10m reads as an alarm). The points and the
+/// QSO ticks are in the color of their band, so a band change shows as a
+/// change of color.
 class _RateReadout extends StatelessWidget {
   const _RateReadout();
 
@@ -522,7 +524,6 @@ class _RateReadout extends StatelessWidget {
         ? const <AutoRateQso>[]
         : history.qsos.where((q) => q.timeMs > now - autoRateSpan.inMilliseconds && q.timeMs <= now).toList();
     final (text, sub) = rateText(value);
-    final color = value == null ? AppTheme.txtMute : AppTheme.bandColor(value.band);
     final tip = 'Logged QSOs per hour on the current band, as the mean of the last '
         '${autoRateWindow.inMinutes} minutes on that band. The graph shows the last '
         '${autoRateSpan.inMinutes} minutes in the color of the band; a tick is one QSO. '
@@ -548,7 +549,7 @@ class _RateReadout extends StatelessWidget {
                       Text(text,
                           key: const ValueKey('auto-rate-value'),
                           maxLines: 1,
-                          style: AppTheme.mono(23, color: value?.rate == null ? AppTheme.txtMute : color, weight: FontWeight.w600)
+                          style: AppTheme.mono(23, color: value?.rate == null ? AppTheme.txtMute : null, weight: FontWeight.w600)
                               .copyWith(height: 1.1)),
                       const SizedBox(width: 6),
                       Text(sub,
