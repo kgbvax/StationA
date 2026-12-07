@@ -178,8 +178,7 @@ type LogConfig struct {
 //
 // value is ALWAYS a TOML string: the stationa /cmd value-key convention carries
 // the argument under `value` as a string (model value_type is string|int|float,
-// NO bool), matching the live wire format (set_power on/off, set_enabled
-// "true"/"false").
+// NO bool), matching the live wire format (set_power on/off, set_trx on/off).
 type Step struct {
 	Name string `toml:"name"`
 	Kind string `toml:"kind"`

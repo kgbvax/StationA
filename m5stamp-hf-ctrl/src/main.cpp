@@ -1,24 +1,14 @@
 // main.cpp — M5 Stamp PLC #1 firmware (m5stamp-hf-ctrl).
 //
-// A compound embedded node: one M5 Stamp PLC publishes TWO station
-// integration-model slots that share device{model,serial} (model §3):
+// The PLC publishes one station integration-model slot:
 //
 //   muehle/hf/switch   — PA + TRX remote-on relays (relays 3 & 4). Read-write.
-//   muehle/hf/pa-arm   — the PA-enable arm relay (relay 1), with EMBEDDED arm
-//                        logic (fail-safe-open, heartbeat-driven). /cmd only
-//                        sets the `enabled` permit; `armed` is derived.
 //
-// The arm logic is the model's planned embedded safety node (§6, §11.3): the
-// firmware subscribes the radio, antenna switch, Ultrabeam controller, antenna
-// reconciler, PA and tuner feeds and computes (arm.h)
-//   armed = enabled ∧ all gates clear (held ARM_CLOSE_DWELL_MS, closed in RX)
-// driving relay 1 so that any hazard (radio lost/stale/tuning, unsafe band,
-// antenna grounded or switching, Ultrabeam moving/off-frequency, PA fault, ATU
-// tuning, 13.8 V lost, PLC crash) drops the relay open → PA disabled, and a band
-// change or Ultrabeam move holds it open until the station has followed.
+// Relays 1 and 2 are unused and stay de-energized (relayInit opens them and
+// nothing drives them again).
 //
 // See docs/m5stamp-hf-ctrl-mqtt-api.md and
-// ../stationa/docs/station-integration-model.md §7.1.
+// ../docs/station-integration-model.md §7.1.
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -29,7 +19,6 @@
 #include "config.h"
 #include "relay.h"     // uses the library global M5StamPLC
 #include "mqtt_slot.h"
-#include "arm.h"       // pa-arm interlock: inputs, gates, relay drive
 #include "ui.h"        // front-panel LCD drawing (needs M5GFX, via relay.h)
 
 // ---------------------------------------------------------------------------
@@ -51,34 +40,9 @@ bool paBootOffPending = true;
 unsigned long paBootOffMs = 0;
 #define PA_BOOT_OFF_GUARD_MS 10000
 
-// Slot instances are defined later (before setup); forward-declare the pointers
+// The slot instance is defined later (before setup); forward-declare the pointer
 // so command handlers can publish immediately after driving a relay.
 extern SlotMqtt* gSwitch;
-extern SlotMqtt* gPaArm;
-
-// ---------------------------------------------------------------------------
-// pa-arm slot state (relay 1 → channel 0). Inputs + gates live in arm.h.
-// ---------------------------------------------------------------------------
-bool enabled = false;        // software arm-permit (last /cmd set_enabled)
-String cmdError = "";        // last rejected /cmd value (D5: never a silent disarm)
-// A front-panel permit toggle (BtnA) stays the authoritative intent until the
-// PLC sees its own retained echo come back: until then it is re-published (on
-// reconnect, and every PERMIT_REPUBLISH_MS), and an inbound set_enabled with a
-// different value — the broker's stale retained intent — is not applied (D8,
-// for the permit).
-bool permitEchoPending = false;
-bool permitIntent = false;
-unsigned long permitPublishMs = 0;
-#define PERMIT_REPUBLISH_MS 2000
-arm::Eval armEval;           // the evaluation relay 1 was last driven from
-
-// Deduplication: publish immediately when enabled/armed/error/block change,
-// otherwise only on heartbeat. lastPublished* track the last snapshot sent.
-bool lastPublishedEnabled = false;
-bool lastPublishedArmed = false;
-String lastPublishedError = "";
-String lastPublishedBlock = "";
-String lastPublishedCmdError = "";
 
 // ---------------------------------------------------------------------------
 // forward decls
@@ -86,12 +50,8 @@ String lastPublishedCmdError = "";
 static void publishSwitchMeta(SlotMqtt& s);
 static void publishSwitchState(SlotMqtt& s);
 static void publishSwitchCmd(const char* action, const char* value);
-static void publishPaArmMeta(SlotMqtt& s);
-static void publishPaArmState(SlotMqtt& s);
 static void handleSwitchCmd(const char* topic, const uint8_t* payload, unsigned int len);
-static void handlePaArmCmd(const char* topic, const uint8_t* payload, unsigned int len);
 static bool onSwitchConnected();
-static bool onPaArmConnected();
 static void uiInit();
 static void uiRender();
 static void handleButtons();
@@ -150,32 +110,6 @@ static void handleSwitchCmd(const char* topic, const uint8_t* payload, unsigned 
     }
     // Publish the readback state for this slot immediately after a command.
     if (gSwitch && gSwitch->connected()) publishSwitchState(*gSwitch);
-}
-
-// ---------------------------------------------------------------------------
-// pa-arm slot
-// ---------------------------------------------------------------------------
-// The paArmSlot connection subscribes its own /cmd AND the arm input feeds
-// (arm.h INPUT_TOPICS). All arrive through the same PubSubClient callback:
-// arm::dispatch takes the input topics (exact match), anything else is our /cmd.
-static void handlePaArmCmd(const char* topic, const uint8_t* payload, unsigned int len) {
-    if (arm::dispatch(topic, payload, len)) return;
-    if (strcmp(topic, PA_ARM_BASE "/cmd") != 0) return;
-    JsonDocument doc;
-    if (deserializeJson(doc, payload, len)) return;  // unparseable — silent drop (R6.2)
-    String action = doc["action"] | "";
-    if (action != "set_enabled") return;            // unknown action — silent drop
-    bool v;
-    if (parseBoolish(doc["value"], "true", "false", v)) {
-        if (permitEchoPending) {
-            if (v != permitIntent) return;  // stale retained intent — the button press wins
-            permitEchoPending = false;      // our own echo: the broker holds the new intent
-        }
-        enabled = v;  // armed recomputed in main loop; relay driven from the gates
-        cmdError = "";
-    } else {
-        cmdError = "set_enabled: bad value";  // permit unchanged, reported in /state
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -238,22 +172,6 @@ static void publishSwitchState(SlotMqtt& s) {
     s.publish("state", true, out.c_str());
 }
 
-// publishPaArmPermit writes the local permit as the retained pa-arm/cmd intent
-// (the same wire form powerseq and the console use). We are subscribed to our
-// own /cmd, so the echo comes back and is re-applied — idempotent.
-static void publishPaArmPermit() {
-    permitEchoPending = true;  // cleared only by the echo (handlePaArmCmd)
-    permitIntent = enabled;
-    permitPublishMs = millis();
-    if (!gPaArm || !gPaArm->connected()) return;  // re-sent from the connect hook
-    JsonDocument doc;
-    doc["action"] = "set_enabled";
-    doc["value"] = enabled ? "true" : "false";
-    String out;
-    serializeJson(doc, out);
-    gPaArm->publish("cmd", true, out.c_str());
-}
-
 static void publishSwitchCmd(const char* action, const char* value) {
     if (!gSwitch || !gSwitch->connected()) return;
     JsonDocument doc;
@@ -264,103 +182,12 @@ static void publishSwitchCmd(const char* action, const char* value) {
     gSwitch->publish("cmd", true, out.c_str());
 }
 
-static void publishPaArmMeta(SlotMqtt& s) {
-    JsonDocument doc;
-    doc["schema"] = "1.0";
-    doc["role"] = "pa-arm";
-    JsonObject dev = doc["device"].to<JsonObject>();
-    dev["model"] = DEVICE_MODEL;  // SAME device as hf/switch (compound, §3)
-    dev["serial"] = DEVICE_SERIAL;
-    dev["firmware"] = FW_VERSION;
-    doc["link"] = "wifi";
-    doc["host"] = "embedded";
-    JsonObject caps = doc["capabilities"].to<JsonObject>();
-    caps["fail_safe"] = "open";
-    caps["heartbeat"] = true;
-    caps["relay"] = 1;
-    JsonArray inputs = caps["inputs"].to<JsonArray>();
-    inputs.add(RADIO_SLOT); inputs.add(ANT_SWITCH_SLOT); inputs.add(ANT_CTRL_SLOT);
-    inputs.add(ANT_SELECT_SLOT); inputs.add(PA_SLOT); inputs.add(TUNER_SLOT);
-    caps["ultrabeam_port"] = ULTRABEAM_PORT;
-    JsonObject expose = doc["expose"].to<JsonObject>();
-    JsonObject edev = expose["device"].to<JsonObject>();
-    edev["name"] = DEVICE_MODEL;
-    edev["model"] = DEVICE_MODEL;
-    edev["manufacturer"] = "M5Stack";
-    JsonArray fields = expose["fields"].to<JsonArray>();
-    {  // armed — read-only
-        JsonObject f = fields.add<JsonObject>();
-        f["key"] = "armed";
-        f["name"] = "Armed";
-        f["type"] = "boolean";
-        f["writable"] = false;
-    }
-    {  // enabled — writable permit
-        JsonObject f = fields.add<JsonObject>();
-        f["key"] = "enabled";
-        f["name"] = "Enabled (arm permit)";
-        f["type"] = "boolean";
-        f["writable"] = true;
-        JsonObject cmd = f["command"].to<JsonObject>();
-        cmd["action"] = "set_enabled";
-        cmd["value_key"] = "value";
-        // Wire form is a STRING ("true"/"false"); a JSON bool is accepted too
-        // (parseBoolish), anything else is rejected into /state.cmd_error.
-        // Must match the API doc §set_enabled; consumers key on this descriptor.
-        cmd["value_type"] = "string";
-    }
-    {  // block — read-only interlock reason
-        JsonObject f = fields.add<JsonObject>();
-        f["key"] = "block";
-        f["name"] = "Arm blocked by";
-        f["type"] = "string";
-        f["writable"] = false;
-    }
-    String out;
-    serializeJson(doc, out);
-    s.publish("meta", true, out.c_str());
-}
-
-// /state carries:
-//   enabled    the operator permit
-//   armed      relay 1 readback
-//   error      a FAULT among the gates (feed lost/stale, relay mismatch, PA
-//              fault, Ultrabeam controller offline while in circuit) —
-//              independent of `enabled` (D7: tells the operator why an arm would
-//              be blocked). Normal transitions are NOT errors (console FAULTS).
-//   block      why the arm is open / about to open, including normal
-//              transitions ("band change settling", "ultrabeam moving",
-//              "permit off", "waiting for rx"); absent when armed and clear
-//   cmd_error  the last rejected set_enabled value, until a valid one arrives
-static void publishPaArmState(SlotMqtt& s) {
-    JsonDocument doc;
-    doc["ts"] = millis();
-    doc["enabled"] = enabled;
-    doc["armed"] = arm::relayReadback;
-    doc["device_online"] = true;
-    String err = armEval.fault ? armEval.fault : "";
-    String block = arm::blockReason(armEval, enabled);
-    if (err.length() > 0) doc["error"] = err;
-    if (block.length() > 0) doc["block"] = block;
-    if (cmdError.length() > 0) doc["cmd_error"] = cmdError;
-    String out;
-    serializeJson(doc, out);
-    s.publish("state", true, out.c_str());
-
-    // Track what we just published so we can suppress duplicates on the heartbeat.
-    lastPublishedEnabled = enabled;
-    lastPublishedArmed = arm::relayReadback;
-    lastPublishedError = err;
-    lastPublishedBlock = block;
-    lastPublishedCmdError = cmdError;
-}
-
 // ---------------------------------------------------------------------------
 // local LCD UI — one column per front-panel button (drawing lives in ui.h)
 // ---------------------------------------------------------------------------
 // The M5 Stamp PLC has a 240x135 LCD and three buttons below it: A (left),
-// B (middle), C (right). The screen shows three columns, each over its button:
-// A = PA TX enable (arm permit), B = PA power, C = TRX power.
+// B (middle), C (right). The screen has one column over each button:
+// A = unused (blank), B = PA power, C = TRX power.
 
 static void uiInit() {
     M5StamPLC.setBacklight(true);
@@ -377,29 +204,8 @@ static ui::Model uiModel() {
     m.paOn = relayGet(RELAY_PA_REMOTE);
     m.trxOn = relayGet(RELAY_TRX_REMOTE);
 
-    if (arm::relayReadback) {
-        m.tx = ui::TX_ARMED;
-    } else if (!enabled) {
-        m.tx = ui::TX_OFF;
-    } else if (armEval.hazard || armEval.ready) {
-        m.tx = ui::TX_BLOCKED;
-        m.txFault = armEval.fault != nullptr;
-    } else {
-        m.tx = ui::TX_WAIT;  // permit on, nothing blocking: close dwell / waiting for RX
-    }
-
-    // Interlock summary. "permit off" is already the A column's state, so it reads
-    // as "gates clear" here: nothing but the permit stands in the way.
-    const char* reason = arm::blockReason(armEval, enabled);
-    if (!reason[0] || strcmp(reason, "permit off") == 0) {
-        reason = "gates clear";
-    } else {
-        m.gateTone = armEval.fault ? ui::TONE_ALARM : ui::TONE_CAUTION;
-    }
-    snprintf(m.gate, sizeof m.gate, "%s", reason);
-
     const bool wifiUp = (WiFi.status() == WL_CONNECTED);
-    m.link = !wifiUp ? ui::LINK_NONE : (gPaArm && gPaArm->connected() ? ui::LINK_MQTT : ui::LINK_WIFI);
+    m.link = !wifiUp ? ui::LINK_NONE : (gSwitch && gSwitch->connected() ? ui::LINK_MQTT : ui::LINK_WIFI);
     return m;
 }
 
@@ -415,15 +221,7 @@ static void handleButtons() {
     static unsigned long lastBtnMs = 0;
     if (millis() - lastBtnMs < UI_BTN_DEBOUNCE_MS) return;
 
-    // BtnA (leftmost) toggles the arm PERMIT — manual arm / disarm at the PLC.
-    // It never forces relay 1: arming still needs every gate clear, the dwell
-    // and RX (arm.h); disarming opens the relay on the next pass.
-    if (M5StamPLC.BtnA.wasPressed()) {
-        lastBtnMs = millis();
-        enabled = !enabled;
-        cmdError = "";
-        publishPaArmPermit();
-    }
+    // BtnA (leftmost) is unused.
 
     // BtnB (middle) toggles PA remote power.
     if (M5StamPLC.BtnB.wasPressed()) {
@@ -444,10 +242,9 @@ static void handleButtons() {
 }
 
 // ---------------------------------------------------------------------------
-// slot instances + connect bookkeeping
+// slot instance + connect bookkeeping
 // ---------------------------------------------------------------------------
 SlotMqtt* gSwitch = nullptr;
-SlotMqtt* gPaArm = nullptr;
 
 // Connect hooks run inside SlotMqtt::onConnect (same call as the dial), after
 // /status online + /cmd subscribe — the R8.1 reconnect order.
@@ -461,19 +258,6 @@ static bool onSwitchConnected() {
     publishSwitchMeta(*gSwitch);
     publishSwitchState(*gSwitch);
     return true;
-}
-static bool onPaArmConnected() {
-    // Every input back to unknown/closed BEFORE the retained replay lands: the
-    // arm can only close on data received over this connection.
-    arm::invalidate();
-    if (permitEchoPending) publishPaArmPermit();  // un-echoed BtnA press wins over the stale retained intent
-    publishPaArmMeta(*gPaArm);
-    publishPaArmState(*gPaArm);
-    bool ok = true;
-    for (int i = 0; i < arm::INPUT_TOPICS_COUNT; ++i) {
-        ok = gPaArm->subscribeAbs(arm::INPUT_TOPICS[i]) && ok;
-    }
-    return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -492,14 +276,6 @@ static void wifiConnect() {
 static void otaInit() {
     ArduinoOTA.setHostname(DEVICE_SERIAL);
     ArduinoOTA.setPassword(OTA_PASSWORD);
-    ArduinoOTA.onStart([]() {
-        // Best-effort: drop the arm relay before rebooting into the update. Also
-        // clear the commanded state, so a FAILED update that returns to loop()
-        // re-arms only through the dwell + RX path.
-        relaySet(RELAY_PA_ARM, false);
-        arm::relayCmd = false;
-        arm::closeOkValid = false;
-    });
     ArduinoOTA.onError([](ota_error_t err) {
         // Errors are logged only; the main loop keeps running.
         (void)err;
@@ -511,7 +287,6 @@ static void otaInit() {
 // setup / loop
 // ---------------------------------------------------------------------------
 SlotMqtt switchSlot(SWITCH_BASE, "switch", handleSwitchCmd, onSwitchConnected, MQTT_BUFFER_SIZE);
-SlotMqtt paArmSlot(PA_ARM_BASE, "pa-arm", handlePaArmCmd, onPaArmConnected, PA_ARM_MQTT_BUFFER_SIZE);
 
 void setup() {
     relayInit();
@@ -519,7 +294,6 @@ void setup() {
     wifiConnect();
     otaInit();
     gSwitch = &switchSlot;
-    gPaArm = &paArmSlot;
     // Publish meta/states are driven from loop()'s connect-edge handler.
 }
 
@@ -531,21 +305,17 @@ void loop() {
     // 2. Front-panel button toggles: B = PA remote-on, C = TRX remote-on.
     handleButtons();
 
-    // 3. WiFi + MQTT. The arm logic below runs on EVERY pass, link or not
-    //    (D1: it used to be skipped while WiFi was down, freezing relay 1).
+    // 3. WiFi + MQTT.
     static unsigned long lastWifiCheck = 0;
     static bool linkLost = false;
     bool wifiUp = (WiFi.status() == WL_CONNECTED);
     if (wifiUp) {
         if (linkLost) {
-            // The inputs were invalidated during the outage; force a fresh
-            // session so the connect hook re-subscribes and the broker replays.
-            paArmSlot.drop();
+            // Force a fresh session so the connect hook re-subscribes /cmd and
+            // re-publishes meta/state.
             switchSlot.drop();
             linkLost = false;
         }
-        // pa-arm first: the safety slot wins the shared reconnect backoff.
-        paArmSlot.loop();
         switchSlot.loop();
         ArduinoOTA.handle();
     } else {
@@ -555,36 +325,8 @@ void loop() {
             WiFi.reconnect();
         }
     }
-    // A button permit change not yet echoed back: re-send it.
-    if (permitEchoPending && paArmSlot.connected() &&
-        millis() - permitPublishMs >= PERMIT_REPUBLISH_MS) {
-        publishPaArmPermit();
-    }
 
-    // 4. No link ⇒ no supervision: every arm input drops to unknown/closed, so
-    //    relay 1 opens on this pass instead of holding its last position.
-    if (!wifiUp || !paArmSlot.connected()) arm::invalidate();
-
-    // 5. Arm logic: recompute + drive relay 1 every pass; publish /state
-    //    immediately when enabled, armed, error, block or cmd_error change,
-    //    otherwise only on the slow heartbeat.
-    static unsigned long lastArmPublish = 0;
-    armEval = arm::recompute(enabled, millis());
-    if (paArmSlot.connected()) {
-        String err = armEval.fault ? armEval.fault : "";
-        String block = arm::blockReason(armEval, enabled);
-        if (enabled != lastPublishedEnabled ||
-            arm::relayReadback != lastPublishedArmed ||
-            err != lastPublishedError ||
-            block != lastPublishedBlock ||
-            cmdError != lastPublishedCmdError ||
-            millis() - lastArmPublish >= PA_ARM_HEARTBEAT_MS) {
-            publishPaArmState(paArmSlot);
-            lastArmPublish = millis();
-        }
-    }
-
-    // 6. Local LCD (repaints only what changed).
+    // 4. Local LCD (repaints only what changed).
     uiRender();
 
     delay(LOOP_DELAY_MS);  // ~20 Hz poll; keeps CPU cool vs. a tight 10 ms loop

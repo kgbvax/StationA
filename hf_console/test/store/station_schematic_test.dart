@@ -84,7 +84,7 @@ void main() {
 
     test('PSU off: firmware-as-bridge slots whose LWT fired read unpowered, not down', () {
       final m = StationSchematicModel(_store(StationScenario.psuOff));
-      for (final a in ['muehle/hf/switch', 'muehle/hf/pa-arm', 'muehle/hf/ant-switch']) {
+      for (final a in ['muehle/hf/switch', 'muehle/hf/ant-switch']) {
         expect(m.store.slots[a]!.bridgeOnline, isFalse, reason: a);
         expect(m.quality(a), SlotQuality.unpowered, reason: a);
       }

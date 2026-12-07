@@ -82,13 +82,13 @@ Retained. Published on every (re)connect.
   "host": "scmino",
   "capabilities": {
     "controls": [
-      "muehle/hf/pa-arm", "muehle/hf/switch",
+      "muehle/hf/switch",
       "muehle/power/antennas", "muehle/power/psu-13v8",
       "muehle/power/shack-pc", "muehle/power/shack-pc-mains"
     ],
     "watches": [
       "muehle/hf/ant-ctrl", "muehle/hf/ant-mode", "muehle/hf/antenna-select",
-      "muehle/hf/pa", "muehle/hf/pa-arm", "muehle/hf/radio",
+      "muehle/hf/pa", "muehle/hf/radio",
       "muehle/hf/rotator", "muehle/hf/switch",
       "muehle/power/antennas", "muehle/power/psu-13v8",
       "muehle/power/shack-pc", "muehle/power/shack-pc-mains",
@@ -304,7 +304,7 @@ steps are local and continue.
 
 Cold start (2026-10-10, PC first since 2026-12-02): PC mains → 10 s → PC
 Wake-on-LAN → TRX PSU → TRX → 1 s → PA → antenna power, then the radio / PA
-confirmations before the PA is armed.
+confirmations.
 
 | Step | Kind | Emit / wait |
 |------|------|-------------|
@@ -318,13 +318,12 @@ confirmations before the PA is armed.
 | `pa-on` | `cmd` | `hf/switch` `set_pa` `on` |
 | `antennas-on` | `cmd` | `power/antennas` `set_power` `on` |
 | `wait-radio-online` | `wait_status` | `hf/radio` `/status` = `online` |
-| `wait-pa-power-on` | `wait_state` | `hf/pa` `/state` `.power` = `on` (+ `/status` online) |
-| `pa-arm-enable` | `cmd` | `hf/pa-arm` `set_enabled` `true` → `phase=running` |
+| `wait-pa-power-on` | `wait_state` | `hf/pa` `/state` `.power` = `on` (+ `/status` online) → `phase=running` |
 
 ### Default shutdown (`stop`)
 
 Reverse, with short staggers (`duration = "stagger"`) for inrush → `phase=idle`:
-`pa-arm-disable` → stagger → `antennas-off` → stagger → `pa-off` → stagger →
+`antennas-off` → stagger → `pa-off` → stagger →
 `trx-off` → stagger → `psu-off`. The site master mains is out of scope.
 
 Then the shack PC (2026-12-02):
@@ -499,7 +498,6 @@ sequencer's own `/cmd`. For the default §7.1 sequence this yields:
 |-------|----------|
 | `muehle/power/psu-13v8/status` | observability (controlled slot) |
 | `muehle/hf/switch/status` + `/state` | `wait-plc-online` liveness gate |
-| `muehle/hf/pa-arm/status` | observability (controlled slot) |
 | `muehle/hf/radio/status` + `/state` | `wait-radio-online` gate (radio online) |
 | `muehle/hf/ant-ctrl/…`, `muehle/hf/rotator/…` (`/status` + `/state`) | wake `wait-antenna-gear-online` gate |
 | `muehle/hf/pa/status` | `wait-pa-power-on` liveness precondition |

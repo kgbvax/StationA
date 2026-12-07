@@ -50,7 +50,6 @@ const cmdRetain = {
   // after bwpc shut down (PC PWR toggle).
   'muehle/power/shack-pc-mains': true,
   'muehle/hf/switch': true,
-  'muehle/hf/pa-arm': true,
   'muehle/hf/ant-ctrl': true,
   'muehle/hf/ant-switch': true,
   'muehle/hf/antenna-select': true,
@@ -110,7 +109,6 @@ const expectedSlots = [
   'muehle/hf/ant-ctrl',
   'muehle/hf/ant-switch',
   'muehle/hf/switch',
-  'muehle/hf/pa-arm',
   'muehle/hf/antenna-select',
   'muehle/hf/beam-steer',
   'muehle/hf/ant-mode',
@@ -239,17 +237,10 @@ String powerSeqLabel(String phase, String fault) => fault.isNotEmpty
         }[phase] ??
         'IDLE';
 
-// --- HF switch / PA arm ------------------------------------------------------
+// --- HF switch ---------------------------------------------------------------
 
 String switchSetPaPayload(String onOff) => cmdPayload('set_pa', onOff);
 String switchSetTrxPayload(String onOff) => cmdPayload('set_trx', onOff);
-
-// pa-arm.set_enabled value is a **string** "true" / "false".
-// It sets the arm *permit* only (PLC #1 firmware gates still decide the
-// relay). Published retained by the PA card's one-tap ARM PERMIT
-// button (pa_arm_row.dart), by powerseq and by PLC front-panel button A.
-String paArmPayload(bool enabled) =>
-    cmdPayload('set_enabled', enabled ? 'true' : 'false');
 
 // --- Rotator -----------------------------------------------------------------
 

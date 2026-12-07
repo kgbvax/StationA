@@ -327,7 +327,7 @@ Accepted actions:
 | `dvk_play` | `"N"` | Same, value form (for scripts / Node-RED) |
 | `dvk_stop` | `"N"` | Stop memory N and unkey |
 | `dvk_stop` | omitted | Stop the currently-active memory, resolved by the bridge from `/state.dvk_id` |
-| `set_rf_power_limit` | `"1"`…`"100"` (W) \| `"off"` | **RF power ceiling** (sent by the `tx-guard` logic slot while the HF PA is live and armed). Accepted while the radio is offline and held until changed (radio reconnects keep it; a bridge restart drops it until tx-guard re-sends). Enforced bridge-locally on every `transmit` status frame — see *RF power ceiling* below. `"off"` lifts the ceiling; the previous power is **not** restored. Other values (incl. `"0"`) are rejected. A **retained** `set_rf_power_limit` is ignored with a warning |
+| `set_rf_power_limit` | `"1"`…`"100"` (W) \| `"off"` | **RF power ceiling** (sent by the `tx-guard` logic slot while the HF PA is live). Accepted while the radio is offline and held until changed (radio reconnects keep it; a bridge restart drops it until tx-guard re-sends). Enforced bridge-locally on every `transmit` status frame — see *RF power ceiling* below. `"off"` lifts the ceiling; the previous power is **not** restored. Other values (incl. `"0"`) are rejected. A **retained** `set_rf_power_limit` is ignored with a warning |
 | `set_mic_profile` | `"<name>"` | **Native mic-profile load.** Sends `profile mic load "<name>"` (SmartSDR's own mic profiles). The name is double-quoted on the wire, so it must not contain `"`/`\`/control characters (rejected as invalid). If `/state.mic_profiles` is populated and `name` is not in it, the command is dropped as a likely typo; an empty list does not block (the list is empty only before the first `profile mic info` response). The bridge then tracks the loaded name on `/state.mic_profile` client-side (SmartSDR reports no active mic profile) |
 
 Examples:
@@ -356,7 +356,7 @@ fire-and-observe plane discipline: send intent, watch state.
 The one power command is a **ceiling, not a setpoint**: the bridge only ever lowers
 output, never raises it. It is still not a general power control: there is no
 `set_rf_power`/`set_drive`. The `tx-guard` logic slot (`muehle/hf/tx-guard`) is
-the single writer. It caps the FLEX while the HF PA is live and armed, so the
+the single writer. It caps the FLEX while the HF PA is live, so the
 ACOM is not overdriven. Manual writes are reverted by its next re-assert.
 
 The enforcer runs on its own goroutine. It wakes on every `transmit` status frame,
@@ -554,5 +554,5 @@ collapse off.
 
 Event-driven `/state` publishes are change-gated: an event that changes no field produces
 no publish. The 5 s heartbeat is the exception: it republishes the current snapshot while
-the radio link is up, so consumers that key liveness on message recency (the m5stamp
-pa-arm's 10 s window) do not starve on a quiet band.
+the radio link is up, so consumers that key liveness or recovery on message recency
+(antenna-select's recovery, for example) do not starve on a quiet band.

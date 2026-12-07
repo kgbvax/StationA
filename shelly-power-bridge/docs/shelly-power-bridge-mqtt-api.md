@@ -89,7 +89,7 @@ Retained. Published on every (re)connect.
   "host": "scmino",
   "capabilities": {
     "fail_safe": "on",
-    "feeds": ["hf/radio", "uhf/radio", "hf/tuner", "hf/ant-switch", "hf/switch", "hf/pa-arm"]
+    "feeds": ["hf/radio", "uhf/radio", "hf/tuner", "hf/ant-switch", "hf/switch"]
   },
   "expose": {
     "device": { "name": "Shelly Plug S", "model": "Shelly Plug S", "manufacturer": "Shelly" },

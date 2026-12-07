@@ -70,7 +70,7 @@ amp streaming within seconds. `/status` stays `online` throughout; only
 (opening the port never does). Discarded bytes and non-telemetry frames are
 counted and logged with the re-arm/outage lines; the first frame logs
 `telemetry streaming: mode=…`. 2026-10-18 history: a byte-keyed 5 s re-send
-plus close + 60 s backoff left a freshly powered amp unarmed for minutes and
+plus close + 60 s backoff left a freshly powered amp without telemetry for minutes and
 powerseq's `wait-pa-power-on` timed out. The bridge never drives the amp's
 power state; re-arming telemetry is not a power command.
 

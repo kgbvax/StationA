@@ -17,7 +17,7 @@
 #include <M5StamPLC.h>
 
 // relayInit prepares the PLC library (expander + relays). All relays start
-// DE-ENERGIZED (open) — the pa-arm fail-safe-open state on cold boot.
+// DE-ENERGIZED (open) on cold boot. Relays 1 and 2 are unused and stay open.
 inline void relayInit() {
     M5StamPLC.begin();
     for (int ch = 0; ch < 4; ++ch) {

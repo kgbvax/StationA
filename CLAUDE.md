@@ -32,7 +32,7 @@ created in-repo. There are no separate per-component remotes to push to.
 | tgxl-tuner-bridge | `tgxl-tuner-bridge/` | FlexRadio Tuner Genius XL (1x3) bridge (operate/bypass, antenna, autotune; TCP API :9010) — replaced atr1k-tuner-bridge |
 | waveshare_relay-antswitch-bridge | `waveshare_relay-antswitch-bridge/` | 1:6 antenna switch bridge (ESPHome, WaveShare relay-board family) |
 | shelly-power-bridge | `shelly-power-bridge/` | Shelly smart-plug bridge → `power/psu-13v8` + `power/antennas` + `power/shack-pc-mains` (supply layer; the site master mains is out of scope — HA-owned Athom plug that also powers the Pis/network) |
-| m5stamp-hf-ctrl | `m5stamp-hf-ctrl/` | M5 Stamp PLC #1 firmware → `hf/pa-arm` + `hf/switch` (PA/TRX remote-on + arm) |
+| m5stamp-hf-ctrl | `m5stamp-hf-ctrl/` | M5 Stamp PLC #1 firmware → `hf/switch` (PA/TRX remote-on) |
 | m5stamp-pol-ctrl | `m5stamp-pol-ctrl/` | M5 Stamp PLC #2 firmware → `uhf/pol-ctrl` (X-Quad polarization, ESPHome) |
 | powerseq | `powerseq/` | Startup/shutdown sequencer → `hf/power-seq` (ordered, delay + liveness confirmations; the stop ends with a bwpc shutdown, and it cuts the PC mains only after bwpc stayed offline 150 s); idle standby: antenna power off + bwpc sleep when antenna-select reports inactive, WOL + antenna power on at wake; idle shutdown: full power-down 2 h after the last activity; `auto_start` chain for the 75AUTO remote start (wake bwpc, start the digimode programs), a running 75auto session holds the idle logic and puts the PA in standby once |
 | winpc-power-bridge | `winpc-power-bridge/` | Windows agent on bwpc → `power/shack-pc` (`sleep` cmd from powerseq standby, refused while the operator uses the PC; `shutdown` cmd from the powerseq stop, unguarded; `ensure_program`/`stop_program` start and check AetherSDR, WSJT-X and 75auto for the powerseq `auto_start` chain; runs at logon via Task Scheduler) |
@@ -84,7 +84,6 @@ workspace.
 | `muehle/hf/ant-ctrl` | ultrabridge | Ultrabeam RCU-06, USB-serial via FTDI — on scmino since 2026-10-09 (HamClock took :8080 on shari) |
 | `muehle/hf/ant-switch` | waveshare_relay-antswitch-bridge | 1:6 antenna switch, wifi (ESPHome) |
 | `muehle/hf/switch` | m5stamp-hf-ctrl | M5 Stamp PLC #1 — PA/TRX remote-on relays (relays 3 & 4), wifi |
-| `muehle/hf/pa-arm` | m5stamp-hf-ctrl | M5 Stamp PLC #1 — PA arm relay (relay 1), wifi |
 | `muehle/hf/antenna-select` | antennaselect | logic slot — no device (runs on scmino) |
 | `muehle/hf/pa` | acom1200s-pa-bridge | ACOM 1200S, serial (`set_power`/RTS removed; `power` is telemetry only) — on scmino since 2026-10-12 (Prolific adapter re-plugged there) |
 | `muehle/hf/rotator` | wrc-rotator-bridge | Yaesu G-450DC via AF6SA WRC, websocket — on scmino since 2026-10-12 (GS-232 :7373 / PstRotator :12040 moved with it) |
@@ -107,7 +106,7 @@ workspace.
 **Antennas are not slots.** `ant-ctrl` is the *controller* that tunes the Ultrabeam
 (canonical role `ant-ctrl`; the device name Ultrabeam RCU-06 lives in `/meta.device`,
 never in the address), not "the antenna." The physical antennas are **passive
-resources** — `ant/ultrabeam` (port 4; also PLC #1 `ULTRABEAM_PORT`), `ant/vertical`
+resources** — `ant/ultrabeam` (port 4), `ant/vertical`
 40 m (port 3, the 40 m default; the operator may choose the fan dipole on 40 m in hf_console,
 `[band_policy.alternates]`), `ant/fan-dipole` 80/40 (port 6), `ant/dummy-load` (port 1) — with no MQTT presence; they are defined in the
 `antennaselect` wiring map (also hard-coded in hf_console `antennaMap`). Routing among them is `ant-switch` (actuator) driven by

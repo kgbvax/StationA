@@ -1,15 +1,14 @@
 // ui.h — front-panel LCD for the M5 Stamp PLC (240x135, landscape).
 //
-// The screen is three columns, one per physical button below it:
+// The screen has one column over each physical button below it:
 //
-//     A  PA TX enable   — the arm PERMIT (never forces the relay; arm.h decides)
+//     A  (unused)       — left blank
 //     B  PA power       — PA remote-on relay
 //     C  TRX power      — TRX remote-on relay
 //
-// Each column is a lit window whose colour is its state, with a key badge at the
-// foot that repeats the button letter and says what a press does now. A strip
-// across the top carries the interlock summary (why TX is held, or "gates clear")
-// and the link state.
+// Each used column is a lit window whose colour is its state, with a key badge at
+// the foot that repeats the button letter and says what a press does now. A strip
+// across the top carries the node label and the link state.
 //
 // Pure rendering: no Arduino, no globals. main.cpp builds a Model from live state;
 // tools/lcd-preview renders the same code on a desktop. The includer must have
@@ -17,7 +16,6 @@
 #pragma once
 
 #include <stdint.h>
-#include <string.h>
 
 namespace ui {
 
@@ -41,27 +39,19 @@ constexpr uint32_t SLATE = 0x1C2228;    // idle window
 constexpr uint32_t SLATE_EDGE = 0x333D46;
 constexpr uint32_t MIST = 0x93A0AB;     // idle text
 constexpr uint32_t PAPER = 0xE6EBEF;    // key badge, text on dark
-constexpr uint32_t GO = 0x2FCB73;       // energised / armed
-constexpr uint32_t CAUTION = 0xF2B134;  // waiting / held by a gate
-constexpr uint32_t ALARM = 0xE5484D;    // held by a fault
+constexpr uint32_t GO = 0x2FCB73;       // energised
+constexpr uint32_t CAUTION = 0xF2B134;  // WiFi up, MQTT down
+constexpr uint32_t ALARM = 0xE5484D;    // no link
 
-enum Tx : uint8_t {
-    TX_OFF,      // permit off
-    TX_WAIT,     // permit on, nothing blocking, arming (dwell / waiting for RX)
-    TX_BLOCKED,  // permit on, a gate holds the arm open
-    TX_ARMED,    // arm relay closed
-};
-enum Tone : uint8_t { TONE_OK, TONE_CAUTION, TONE_ALARM };
+// Label at the left of the top strip.
+constexpr const char* LABEL = "PLC #1 remote-on";
+
 enum Link : uint8_t { LINK_NONE, LINK_WIFI, LINK_MQTT };
 
 struct Model {
-    Tx tx = TX_OFF;
-    bool txFault = false;  // TX_BLOCKED because of a fault, not a normal gate
     bool paOn = false;
     bool trxOn = false;
     Link link = LINK_NONE;
-    Tone gateTone = TONE_OK;
-    char gate[32] = "";  // interlock summary; never empty when painted
 };
 
 // What was last drawn, so only the parts that changed are repainted — no flicker,
@@ -113,10 +103,9 @@ inline void strip(Gfx& d, const Model& m) {
     text(d, &fnt::DejaVu9, lc, right, STRIP_H / 2, dat::middle_right, word);
     d.fillCircle(right - ww - 7, STRIP_H / 2, 3, lc);
 
-    uint32_t gc = m.gateTone == TONE_ALARM ? ALARM : m.gateTone == TONE_CAUTION ? CAUTION : MIST;
     static const lgfx::v1::IFont* const sizes[] = {&fnt::DejaVu12, &fnt::DejaVu9};
     int avail = right - ww - 7 - 8 - 6;
-    text(d, fit(d, m.gate, avail, sizes, 2), gc, 6, STRIP_H / 2, dat::middle_left, m.gate);
+    text(d, fit(d, LABEL, avail, sizes, 2), MIST, 6, STRIP_H / 2, dat::middle_left, LABEL);
 }
 
 // One column: lit window (acronym, noun, state word, optional sub-state) over a
@@ -149,35 +138,6 @@ inline void tile(Gfx& d, int col, const char* acronym, const char* noun, const c
     text(d, &fnt::DejaVu9, PAPER, bx + 20, py + 11, dat::middle_left, verb);
 }
 
-// A is a toggle for the permit, so the big word is the permit (ON/OFF); the
-// sub-state is how the interlock answered it.
-inline void txTile(Gfx& d, const Model& m) {
-    Look look{SLATE, SLATE_EDGE, MIST, MIST};
-    bool idle = true;
-    const char* sub = "";
-    switch (m.tx) {
-        case TX_OFF:
-            break;
-        case TX_WAIT:
-            look = Look{CAUTION, CAUTION, INK, INK};
-            idle = false;
-            sub = "WAIT";
-            break;
-        case TX_BLOCKED:
-            look = m.txFault ? Look{ALARM, ALARM, PAPER, PAPER} : Look{CAUTION, CAUTION, INK, INK};
-            idle = false;
-            sub = "BLOCKED";
-            break;
-        case TX_ARMED:
-            look = Look{GO, GO, INK, INK};
-            idle = false;
-            sub = "ARMED";
-            break;
-    }
-    tile(d, 0, "PA TX", "enable", idle ? "OFF" : "ON", sub, idle, look, 'A',
-         idle ? "turn on" : "turn off");
-}
-
 inline void powerTile(Gfx& d, int col, const char* acronym, bool on, char key) {
     Look look = on ? Look{GO, GO, INK, INK} : Look{SLATE, SLATE_EDGE, MIST, MIST};
     tile(d, col, acronym, "power", on ? "ON" : "OFF", "", !on, look, key,
@@ -191,9 +151,7 @@ inline void paint(detail::Gfx& d, const Model& m, Painter& p) {
     const Model& o = p.last;
     const bool all = !p.painted;
     if (all) d.fillScreen(INK);
-    if (all || m.link != o.link || m.gateTone != o.gateTone || strcmp(m.gate, o.gate) != 0)
-        detail::strip(d, m);
-    if (all || m.tx != o.tx || m.txFault != o.txFault) detail::txTile(d, m);
+    if (all || m.link != o.link) detail::strip(d, m);
     if (all || m.paOn != o.paOn) detail::powerTile(d, 1, "PA", m.paOn, 'B');
     if (all || m.trxOn != o.trxOn) detail::powerTile(d, 2, "TRX", m.trxOn, 'C');
     p.last = m;

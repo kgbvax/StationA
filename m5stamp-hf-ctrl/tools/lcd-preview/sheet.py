@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw
 OUT = Path(sys.argv[1])
 SCALE = 3
 CENTRES = (40, 120, 200)  # keep in step with ui::BTN_CX
-ORDER = ["cold", "powered", "wait", "held", "fault", "armed", "nolink", "wifionly"]
+ORDER = ["cold", "powered", "trxonly", "nolink", "wifionly"]
 
 shots = [(n, Image.open(OUT / f"{n}.ppm")) for n in ORDER if (OUT / f"{n}.ppm").exists()]
 w, h = shots[0][1].size

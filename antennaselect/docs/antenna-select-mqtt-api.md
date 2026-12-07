@@ -205,8 +205,7 @@ In `storm` and `maintenance` the `antmode` slot publishes a retained `/state` wi
   sits behind a grounded switch.
 - **PA band-follow continues** (unless the manual stand-down is also active): `set_band`
   only selects the ACOM's band memory — no antenna, element or rotator motion, nothing
-  the lock protects — the grounded switch already keeps the PA unarmed (PLC grounded
-  gate), and a current band means the 1st TX after unlock does not trip the amp.
+  the lock protects — and a current band means the 1st TX after unlock does not trip the amp.
 - **Not activity:** entering or leaving a lock never marks the station active, never
   sets `last_activity`, never resets the idle clock. The idle tier keeps counting under
   the lock, and `/state.activity` still flips to `inactive` (powerseq standby).
@@ -302,7 +301,7 @@ interlock the antenna cold-switch relies on, model §6). Gated by `[pa_follow].e
   reconciler re-resolving on the retained `radio/state` replay at its own reconnect, not
   from a retained `pa/cmd`. Deduped against the last band pushed.
 
-`pa-arm` remains out of scope here (no MQTT keying path — the ACOM is keyed in hardware,
+PA keying is out of scope here (no MQTT keying path — the ACOM is keyed in hardware,
 `key_input: hardware`). The `set_band` vocabulary matches acombridge's existing `/cmd`
 contract; the PA bridge needs no change for this feature — it already dispatches `set_band`
 and dedups `current == target`.

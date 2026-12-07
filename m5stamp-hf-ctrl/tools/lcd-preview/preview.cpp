@@ -16,16 +16,11 @@ struct Scenario {
     ui::Model m;
 };
 
-static ui::Model mk(ui::Tx tx, bool fault, bool pa, bool trx, ui::Link link, ui::Tone tone,
-                    const char* gate) {
+static ui::Model mk(bool pa, bool trx, ui::Link link) {
     ui::Model m;
-    m.tx = tx;
-    m.txFault = fault;
     m.paOn = pa;
     m.trxOn = trx;
     m.link = link;
-    m.gateTone = tone;
-    snprintf(m.gate, sizeof m.gate, "%s", gate);
     return m;
 }
 
@@ -33,14 +28,11 @@ int main(int argc, char** argv) {
     if (argc < 2) return 2;
     using namespace ui;
     std::vector<Scenario> sc = {
-        {"cold", mk(TX_OFF, false, false, false, LINK_MQTT, TONE_OK, "gates clear")},
-        {"powered", mk(TX_OFF, false, true, true, LINK_MQTT, TONE_OK, "gates clear")},
-        {"wait", mk(TX_WAIT, false, true, true, LINK_MQTT, TONE_CAUTION, "waiting for rx")},
-        {"held", mk(TX_BLOCKED, false, true, true, LINK_MQTT, TONE_CAUTION, "ultrabeam moving")},
-        {"fault", mk(TX_BLOCKED, true, true, true, LINK_MQTT, TONE_ALARM, "antenna switch offline")},
-        {"armed", mk(TX_ARMED, false, true, true, LINK_MQTT, TONE_OK, "gates clear")},
-        {"nolink", mk(TX_OFF, false, false, false, LINK_NONE, TONE_ALARM, "radio feed stale")},
-        {"wifionly", mk(TX_BLOCKED, true, true, false, LINK_WIFI, TONE_ALARM, "relay mismatch")},
+        {"cold", mk(false, false, LINK_MQTT)},
+        {"powered", mk(true, true, LINK_MQTT)},
+        {"trxonly", mk(false, true, LINK_MQTT)},
+        {"nolink", mk(false, false, LINK_NONE)},
+        {"wifionly", mk(true, false, LINK_WIFI)},
     };
     for (auto& s : sc) {
         lgfx::LGFX_Sprite spr;

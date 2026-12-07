@@ -25,7 +25,7 @@ subscribing to each other's state, never by calling one another.
   mic profile; Ultrabeam frequency, band, direction and retract; PA
   operate/standby and band; tuner in-line/bypass and tune; HF rotator azimuth
   and UHF az/el rotators (goto, stop, park); antenna-switch port and
-  antenna-selection hold; power plugs, PA arm and TRX/PA remote-on;
+  antenna-selection hold; power plugs and TRX/PA remote-on;
   polarization; antenna mode, power-sequence start/stop and shack-PC sleep —
   all settable via `/cmd` and confirmed via `/state`. The radio frequency
   itself is read-only.
@@ -42,9 +42,9 @@ subscribing to each other's state, never by calling one another.
 - **Power sequencing** — powerseq runs the ordered cold start and shutdown,
   idle standby (antenna power off, shack PC asleep, WOL on wake) and full idle
   shutdown 2 h after the last activity, and keeps its phase across a restart.
-- **PA safety and remote-on** — the M5 Stamp PLC (m5stamp-hf-ctrl) drives the
-  PA/TRX remote-on relays and the fail-safe-open PA arm relay, which closes only
-  while every interlock gate is clear.
+- **PA and TRX remote-on** — the M5 Stamp PLC (m5stamp-hf-ctrl) drives the
+  PA/TRX remote-on relays. There is no software PA interlock: TX safety relies on
+  the hardware (radio, PA, ATU) only.
 - **Working-station feed** — working-station (opsotter) publishes the
   operator-keyed station from DXLog/Log4OM on `hf/station-log/working` (it
   replaced the retired logger-spot-bridge / `hf/spots`). It took over this feed
@@ -92,7 +92,6 @@ routing among them is `ant-switch` (actuator) driven by `antenna-select` (policy
 | `hf/ant-ctrl` | ultrabridge | Ultrabeam RCU-06 antenna controller | USB-serial (FTDI) |
 | `hf/ant-switch` | waveshare_relay-antswitch-bridge | 1:6 antenna switch — dumb actuator (ESPHome firmware, no Go bridge) | Wi-Fi (ESPHome) |
 | `hf/switch` | m5stamp-hf-ctrl | M5 Stamp PLC #1 — PA / TRX remote-on relays | Wi-Fi |
-| `hf/pa-arm` | m5stamp-hf-ctrl | M5 Stamp PLC #1 — PA arm relay (fail-safe open, interlock gates) | Wi-Fi |
 | `hf/antenna-select` | antennaselect | antenna-selection reconciler (logic) | — |
 | `hf/pa` | acom1200s-pa-bridge | ACOM 1200S PA bridge (operate/standby, band; `power` is telemetry only) | Serial (USB) |
 | `hf/rotator` | wrc-rotator-bridge | HF rotator (Yaesu G-450DC via AF6SA WRC) | WebSocket |

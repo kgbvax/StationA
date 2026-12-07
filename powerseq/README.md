@@ -22,8 +22,8 @@ The default sequence (model §7.1, shipped in `config.example.toml`):
 **Startup:** the PC first: `power/shack-pc-mains` on → 10 s → WOL bwpc →
 `power/psu-13v8` on →
 wait `hf/switch` online → `hf/switch` trx on → 1 s → `hf/switch` pa on →
-`power/antennas` on → wait `hf/radio` online → wait `hf/pa` power on →
-`hf/pa-arm` enabled. **Shutdown** is the reverse with short staggers for inrush
+`power/antennas` on → wait `hf/radio` online → wait `hf/pa` power on.
+**Shutdown** is the reverse with short staggers for inrush
 then a bwpc shutdown and, once bwpc stayed offline 150 s, `power/shack-pc-mains`
 off.
 

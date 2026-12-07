@@ -105,7 +105,7 @@ level = "info"
 #                                 # retained, model §8)
 #
 #   kind = "wait_status"  wait until every listed slot's /status == state.
-#     slots     = ["hf/switch", "hf/pa-arm"]   # site-relative; logical AND;
+#     slots     = ["hf/switch", "hf/radio"]    # site-relative; logical AND;
 #                                             # every entry must be non-empty
 #     state     = "online"                     # optional, default "online";
 #                                             # "online" is two-layer: /status
@@ -312,7 +312,8 @@ timeout_s = 180
 
 # 11. Wait for the PA to report power on (state.power == "on"). The implicit
 #     two-layer liveness precondition means a dead bridge (LWT) or a dead PA
-#     behind a live bridge cannot pass on stale /state.
+#     behind a live bridge cannot pass on stale /state. Last startup step →
+#     phase=running.
 [[startup]]
 name = "wait-pa-power-on"
 kind = "wait_state"
@@ -320,29 +321,9 @@ slot = "hf/pa"
 field = "power"
 value = "on"
 
-# 12. Arm the PA (permit RF). Last startup step → phase=running.
-[[startup]]
-name = "pa-arm-enable"
-kind = "cmd"
-slot = "hf/pa-arm"
-action = "set_enabled"
-value = "true"
-
 # --- shutdown (reverse, short staggers for inrush) ----------------------------
 # The station steps first, then the shack PC: shut Windows down, confirm that
 # it is off, and only then cut the PC mains (pc-wake .. pc-mains-off at the end).
-[[shutdown]]
-name = "pa-arm-disable"
-kind = "cmd"
-slot = "hf/pa-arm"
-action = "set_enabled"
-value = "false"
-
-[[shutdown]]
-name = "stagger-1"
-kind = "delay"
-duration = "stagger"
-
 [[shutdown]]
 name = "antennas-off"
 kind = "cmd"
@@ -463,18 +444,6 @@ retain = false
 # sleeps it, so the next start is fast). Antenna power is already
 # off from standby; switching it off again is harmless and keeps this list
 # correct on its own.
-[[idle_shutdown]]
-name = "pa-arm-disable"
-kind = "cmd"
-slot = "hf/pa-arm"
-action = "set_enabled"
-value = "false"
-
-[[idle_shutdown]]
-name = "stagger-1"
-kind = "delay"
-duration = "stagger"
-
 [[idle_shutdown]]
 name = "antennas-off"
 kind = "cmd"

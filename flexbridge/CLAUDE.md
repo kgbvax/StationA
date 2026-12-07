@@ -28,7 +28,7 @@ SmartSDR radio (the station's FLEX-8400; the SmartSDR TCP/IP API is common to th
   a custom preset layer. There is **no save** — `profile mic save` is obsolete on SmartSDR
   v4+ (malformed reply); profile creation uses a file-transfer mechanism out of scope here.
 - **RF power ceiling** (`set_rf_power_limit`): the `tx-guard` logic slot sets a ceiling
-  in watts while the HF PA is live and armed. The bridge holds it (it survives radio
+  in watts while the HF PA is live. The bridge holds it (it survives radio
   reconnects, not a bridge restart) and enforces it **bridge-locally** in
   `internal/bridge/powerlimit.go`. On every `transmit` status frame (`sub tx all`) it
   lowers `rfpower`/`tunepower` above the ceiling (`clamp`) and/or drives the radio's own
@@ -175,8 +175,8 @@ omitted until a slice has reported `rxant`),
 `rf_power_limit_w` (enforced ceiling; absent = none). `drive` is always 0 on the
 FLEX-8400: it never sends `radio drive=`.
 
-**Split.** `/state` always follows the TX slice (that is where RF goes and what antenna-select,
-ultrabridge and the pa-arm tune for). Slice A — `index_letter=A`, what SmartSDR CAT and so the
+**Split.** `/state` always follows the TX slice (that is where RF goes and what antenna-select
+and ultrabridge tune for). Slice A — `index_letter=A`, what SmartSDR CAT and so the
 logger call VFO A — is published alongside as the RX side while another slice holds `tx=1`
 (`resolveRxSlice`; lowest index when no letter has been seen). `cross_band` is the operator-intent
 warning (spot click retuned VFO A, VFO B still transmitting on the old band); `gen`/`unknown`
