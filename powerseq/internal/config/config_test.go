@@ -15,19 +15,16 @@ func exampleStartup() []Step {
 		{Name: "master-on", Kind: KindCmd, Slot: "power/master", Action: "set_power", Value: "on"},
 		{Name: "network-delay", Kind: KindDelay, Duration: "network"},
 		{Name: "psu-on", Kind: KindCmd, Slot: "power/psu-13v8", Action: "set_power", Value: "on"},
-		{Name: "wait-controllers-online", Kind: KindWaitStatus, Slots: []string{"hf/switch", "hf/pa-arm", "hf/ant-switch"}},
+		{Name: "wait-controllers-online", Kind: KindWaitStatus, Slots: []string{"hf/switch", "hf/ant-switch"}},
 		{Name: "trx-on", Kind: KindCmd, Slot: "hf/switch", Action: "set_trx", Value: "on"},
 		{Name: "wait-radio-online", Kind: KindWaitStatus, Slots: []string{"hf/radio"}},
 		{Name: "pa-on", Kind: KindCmd, Slot: "hf/switch", Action: "set_pa", Value: "on"},
 		{Name: "wait-pa-power-on", Kind: KindWaitState, Slot: "hf/pa", Field: "power", Value: "on"},
-		{Name: "pa-arm-enable", Kind: KindCmd, Slot: "hf/pa-arm", Action: "set_enabled", Value: "true"},
 	}
 }
 
 func exampleShutdown() []Step {
 	return []Step{
-		{Name: "pa-arm-disable", Kind: KindCmd, Slot: "hf/pa-arm", Action: "set_enabled", Value: "false"},
-		{Name: "stagger-1", Kind: KindDelay, Duration: "stagger"},
 		{Name: "pa-off", Kind: KindCmd, Slot: "hf/switch", Action: "set_pa", Value: "off"},
 		{Name: "stagger-2", Kind: KindDelay, Duration: "stagger"},
 		{Name: "trx-off", Kind: KindCmd, Slot: "hf/switch", Action: "set_trx", Value: "off"},
@@ -250,18 +247,18 @@ func TestExampleFileDecodesAndValidates(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate example: %v", err)
 	}
-	if len(cfg.Startup) != 12 || len(cfg.Shutdown) != 14 {
-		t.Errorf("example sequence = %d/%d steps, want 12/14", len(cfg.Startup), len(cfg.Shutdown))
+	if len(cfg.Startup) != 11 || len(cfg.Shutdown) != 12 {
+		t.Errorf("example sequence = %d/%d steps, want 11/12", len(cfg.Startup), len(cfg.Shutdown))
 	}
-	if cfg.Idle.ShutdownMinutes != 120 || len(cfg.IdleShutdown) != 10 {
-		t.Errorf("example idle shutdown = %d min / %d steps, want 120 / 10", cfg.Idle.ShutdownMinutes, len(cfg.IdleShutdown))
+	if cfg.Idle.ShutdownMinutes != 120 || len(cfg.IdleShutdown) != 8 {
+		t.Errorf("example idle shutdown = %d min / %d steps, want 120 / 8", cfg.Idle.ShutdownMinutes, len(cfg.IdleShutdown))
 	}
 	// Cold-start order: the PC first (mains → 10 s → WOL), then PSU → (PLC online) → TRX → 1 s → PA → antenna power.
 	var order []string
 	for _, st := range cfg.Startup {
 		order = append(order, st.Name)
 	}
-	want := "pc-mains-on pc-mains-settle pc-boot psu-on wait-plc-online trx-on trx-settle pa-on antennas-on wait-radio-online wait-pa-power-on pa-arm-enable"
+	want := "pc-mains-on pc-mains-settle pc-boot psu-on wait-plc-online trx-on trx-settle pa-on antennas-on wait-radio-online wait-pa-power-on"
 	if got := strings.Join(order, " "); got != want {
 		t.Errorf("startup order:\n got  %s\n want %s", got, want)
 	}
@@ -318,8 +315,8 @@ func TestExampleFileDecodesAndValidates(t *testing.T) {
 	if cfg.Startup[0].Name != "pc-mains-on" {
 		t.Errorf("startup[0] = %+v, want pc-mains-on", cfg.Startup[0])
 	}
-	if cfg.Shutdown[0].Name != "pa-arm-disable" {
-		t.Errorf("shutdown[0] = %+v, want pa-arm-disable", cfg.Shutdown[0])
+	if cfg.Shutdown[0].Name != "antennas-off" {
+		t.Errorf("shutdown[0] = %+v, want antennas-off", cfg.Shutdown[0])
 	}
 }
 

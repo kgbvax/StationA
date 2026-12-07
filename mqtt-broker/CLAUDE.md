@@ -5,8 +5,8 @@ since 2026-10-01; originally planned for shari) and bridged to the Home
 Assistant broker at `192.168.1.50:1883`.
 
 **Current state: this is the station broker.** All station clients connect to
-`scmino:1883`, including M5 Stamp PLC #1 (`m5stamp-hf-ctrl`, `hf/switch` +
-`hf/pa-arm`; `MQTT_HOST` in its gitignored `src/secrets.h`), shelly-power-bridge
+`scmino:1883`, including M5 Stamp PLC #1 (`m5stamp-hf-ctrl`, `hf/switch`;
+`MQTT_HOST` in its gitignored `src/secrets.h`), shelly-power-bridge
 (`power/*`) and the Shelly plugs it fronts. A Shelly's native topics
 (`<shelly_id>/…`) are NOT under `muehle/#`, so a plug must use the same broker as
 the bridge. The bridge to the HA broker `.50` mirrors `muehle/#` both ways (login

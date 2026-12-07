@@ -8,8 +8,7 @@ import '../../support/fixtures.dart';
 import '../../support/test_harness.dart';
 
 void main() {
-  // The PA's own liveness lives in the header pill; the arm row below the
-  // meters carries a separate OFFLINE tag for the pa-arm slot.
+  // The PA's own liveness lives in the header pill.
   Finder inPill(Finder f) => find.descendant(of: find.byType(StatusPill), matching: f);
 
   group('PaPanel', () {

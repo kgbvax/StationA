@@ -39,7 +39,7 @@ void main() {
     for (final t in [
       'FLEX-8400', '14.074.000', 'DATA', 'RX', 'ACOM', 'OPER', 'TGXL', 'INLINE', '13.8 V', 'AUTO',
       'Ultrabeam', '20 m Forward', '212°', '145.212.500', 'IDLE', '200°', 'AWAKE',
-      '$_scminoTotal/$_scminoTotal', '1/1', 'TRX ON', 'PA ON', 'ARMED', 'NO PASS',
+      '$_scminoTotal/$_scminoTotal', '1/1', 'TRX ON', 'PA ON', 'NO PASS',
     ]) {
       expect(find.text(t), findsOneWidget, reason: t);
     }
@@ -193,17 +193,6 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(find.byKey(const ValueKey('schematic-popover')), findsNothing);
-  });
-
-  testWidgets('the PA arm has its own details', (tester) async {
-    final s = BusStore()..seedStation();
-    s.applyState('muehle/hf/pa-arm', {'device_online': true, 'enabled': true, 'armed': false, 'error': 'FEED STALE'});
-    await _pump(tester, StationScenario.running, store: s);
-    expect(find.text('SAFE'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('schematic-hit-muehle/hf/pa-arm')));
-    await tester.pump();
-    expect(find.text('PLC #1 PA arm'), findsOneWidget);
-    expect(find.text('FEED STALE'), findsWidgets);
   });
 
   testWidgets('the PSU block has its own details', (tester) async {

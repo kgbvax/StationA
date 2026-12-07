@@ -145,8 +145,8 @@ and `hf/pa` (the HF power amplifier). Possibly the PA takes mains power directly
 list. Unresolved — the operator must confirm what the rail physically feeds.
 Code-check verdict: still open; the seeded eight-entry list in
 `config.example.toml` and `deploy.sh` is unchanged.
-Update 2026-10-23: the `psu-13v8` list is now six entries (`hf/radio`,
-`uhf/radio`, `hf/tuner`, `hf/ant-switch`, `hf/switch`, `hf/pa-arm`); `uhf/pol-ctrl`
+Update 2026-12-07: the `psu-13v8` list is now five entries (`hf/radio`,
+`uhf/radio`, `hf/tuner`, `hf/ant-switch`, `hf/switch`); `uhf/pol-ctrl`
 and `hf/pa` are still absent. `power/master` was retired 2026-10-18 (852cd81).
 
 ## [decision] Metering in `/state`

@@ -144,7 +144,7 @@ type Publisher interface {
 //
 // value is always a string — the stationa /cmd value-key convention carries the
 // argument under `value` as a string (model value_type is string|int|float, no
-// bool), matching the live wire format (set_power "on", set_enabled "true").
+// bool), matching the live wire format (set_power "on", set_trx "off").
 type Step struct {
 	Name string
 	Kind string // KindCmd | KindWaitStatus | KindWaitState | KindDelay

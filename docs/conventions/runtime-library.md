@@ -113,10 +113,9 @@ The recovery argument, which any implementation MUST keep valid:
   message is re-armed by the next announce of the same snapshot.
 - **Limit (a real incident):** the argument holds only for inputs that eventually
   re-announce. A publisher that announces *only on change* never re-arms a drop. Live
-  instance: the radio bridge published its `/state` only when a field changed, starving the
-  power-amplifier arm relay during radio-idle-but-healthy periods — the PA arm (the
-  safety-permit relay that lets the amplifier transmit) dropped even though everything was
-  healthy. The arm relay needs a 10 s heartbeat.
+  instance: the radio bridge published its `/state` only when a field changed, starving its
+  consumers during radio-idle-but-healthy periods (antenna-select's recovery after an
+  idle ground, for example).
 - Therefore: any component that serves its state with a heartbeat MUST republish
   periodically; any consumer whose inputs are change-driven (not retained-snapshot-replayed)
   MUST NOT rely on the drop-on-full queue alone for correctness.
@@ -126,10 +125,9 @@ The recovery argument, which any implementation MUST keep valid:
 
 Code-check verdict: flexbridge now carries a 5 s `/state` heartbeat
 (`Bridge.StateHeartbeat`, `DefaultStateHeartbeat = 5 * time.Second` in
-flexbridge/internal/bridge/bridge.go, explicitly sized inside the 10 s pa-arm window) —
+flexbridge/internal/bridge/bridge.go) —
 fixed in code at flexbridge/cmd/flexbridge/main.go:112 (0f79130, 2026-08-29) and deployed
-(flexbridge has run on scmino since 2026-10-12). The PLC #1 PA-arm logic keys its 10 s
-radio freshness window on it (m5stamp-hf-ctrl/src/arm.h).
+(flexbridge has run on scmino since 2026-10-12).
 
 ## [requirement] Re-seed input state from retained replay on every reconnect
 
@@ -320,8 +318,7 @@ confirmation.
 
 Code-check verdict: still open on site. As seeded, the Ultrabeam is on port 4:
 antennaselect/config.example.toml and antennaselect/deploy.sh seed `port4 = "ultrabeam"`,
-hf_console/lib/store/wiring.dart maps port4, and the PLC #1 firmware hard-codes
-`ULTRABEAM_PORT "port4"` (m5stamp-hf-ctrl/src/config.h). Fan dipole port 6 and dummy load
+and hf_console/lib/store/wiring.dart maps port4. Fan dipole port 6 and dummy load
 port 1 as seeded. Port 3 remains only in the
 antennaselect/internal/reconcile/reconcile_test.go fixtures and the Ultrabeam note in
 stationportal/internal/inventory/inventory.toml. Resolution needs the live scmino config
@@ -338,7 +335,7 @@ Silent drop-on-full was survivable in the current model because of the retained-
 recovery argument; visible drop counters + rate-limited logging were recommended but not
 required. The promotion condition: if the re-implementation keeps any change-driven
 (non-replaying) input, drop telemetry must be promoted to a requirement — the
-flexbridge/pa-arm heartbeat starvation was the live evidence that change-only inputs break
+flexbridge `/state` heartbeat starvation was the live evidence that change-only inputs break
 the drop-recovery assumption.
 
 Status note: a log line now exists in shared/mqtt (see the defect section); a counter and

@@ -143,19 +143,16 @@ func exampleStartup() []Step {
 		{Name: "master-on", Kind: KindCmd, Slot: "power/master", Action: "set_power", Value: "on"},
 		{Name: "network-delay", Kind: KindDelay, Duration: "network"},
 		{Name: "psu-on", Kind: KindCmd, Slot: "power/psu-13v8", Action: "set_power", Value: "on"},
-		{Name: "wait-controllers", Kind: KindWaitStatus, Slots: []string{"hf/switch", "hf/pa-arm", "hf/ant-switch"}},
+		{Name: "wait-controllers", Kind: KindWaitStatus, Slots: []string{"hf/switch", "hf/ant-switch"}},
 		{Name: "trx-on", Kind: KindCmd, Slot: "hf/switch", Action: "set_trx", Value: "on"},
 		{Name: "wait-radio", Kind: KindWaitStatus, Slots: []string{"hf/radio"}},
 		{Name: "pa-on", Kind: KindCmd, Slot: "hf/switch", Action: "set_pa", Value: "on"},
 		{Name: "wait-pa-power", Kind: KindWaitState, Slot: "hf/pa", Field: "power", Value: "on"},
-		{Name: "pa-arm-enable", Kind: KindCmd, Slot: "hf/pa-arm", Action: "set_enabled", Value: "true"},
 	}
 }
 
 func exampleShutdown() []Step {
 	return []Step{
-		{Name: "pa-arm-disable", Kind: KindCmd, Slot: "hf/pa-arm", Action: "set_enabled", Value: "false"},
-		{Name: "stagger-1", Kind: KindDelay, Duration: "stagger"},
 		{Name: "pa-off", Kind: KindCmd, Slot: "hf/switch", Action: "set_pa", Value: "off"},
 		{Name: "stagger-2", Kind: KindDelay, Duration: "stagger"},
 		{Name: "trx-off", Kind: KindCmd, Slot: "hf/switch", Action: "set_trx", Value: "off"},
@@ -217,7 +214,7 @@ func (s *Sequencer) setState(rel, field, value string) {
 
 // allObserved pre-satisfies every wait in the example startup.
 func (s *Sequencer) allObserved() {
-	s.markOnline("hf/switch", "hf/pa-arm", "hf/ant-switch", "hf/radio", "hf/pa")
+	s.markOnline("hf/switch", "hf/ant-switch", "hf/radio", "hf/pa")
 	s.setState("hf/pa", "power", "on")
 }
 
@@ -299,7 +296,7 @@ func TestStartupOrder(t *testing.T) {
 	}, time.Second)
 
 	// Inject controllers online → proceeds to wait-radio.
-	s.markOnline("hf/switch", "hf/pa-arm", "hf/ant-switch")
+	s.markOnline("hf/switch", "hf/ant-switch")
 	runUntil(t, s, func() bool {
 		_, step, _ := s.Phase()
 		return step == "wait-radio"
@@ -322,7 +319,6 @@ func TestStartupOrder(t *testing.T) {
 		{abs("power/psu-13v8") + "/cmd", "set_power", "on", true},
 		{abs("hf/switch") + "/cmd", "set_trx", "on", true},
 		{abs("hf/switch") + "/cmd", "set_pa", "on", true},
-		{abs("hf/pa-arm") + "/cmd", "set_enabled", "true", true},
 	}
 	cmds := pub.cmds()
 	if len(cmds) != len(want) {
@@ -353,7 +349,6 @@ func TestShutdownReverseOrder(t *testing.T) {
 	runUntil(t, s, func() bool { return phaseIs(s, PhaseIdle) }, time.Second)
 
 	want := []cmdTuple{
-		{abs("hf/pa-arm") + "/cmd", "set_enabled", "false", true},
 		{abs("hf/switch") + "/cmd", "set_pa", "off", true},
 		{abs("hf/switch") + "/cmd", "set_trx", "off", true},
 		{abs("power/psu-13v8") + "/cmd", "set_power", "off", true},
@@ -372,7 +367,7 @@ func TestShutdownReverseOrder(t *testing.T) {
 
 func TestWaitTimeoutFaultNoRollback(t *testing.T) {
 	s, pub := newTestSeq(t)
-	// Only master online; leave switch/pa-arm/ant-switch offline so
+	// Only master online; leave switch/ant-switch offline so
 	// wait-controllers times out. (StepTimeout is 200ms.)
 	s.markOnline("power/master")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -427,8 +422,8 @@ func TestStaleStateIdempotentPass(t *testing.T) {
 		t.Errorf("idempotent startup took %s; expected to fast-path", elapsed)
 	}
 	// Every cmd re-emits the same retained intent.
-	if len(pub.cmds()) != 5 {
-		t.Errorf("expected 5 startup cmds, got %d", len(pub.cmds()))
+	if len(pub.cmds()) != 4 {
+		t.Errorf("expected 4 startup cmds, got %d", len(pub.cmds()))
 	}
 }
 
@@ -466,7 +461,7 @@ func TestBusyGuards(t *testing.T) {
 	// stop while idle (no fault) → honored: idempotent teardown (the fault
 	// latch is in-memory; a restart wipes it, so stop must not depend on it).
 	s.Stop()
-	runUntil(t, s, func() bool { return len(pub.cmds()) == 5 }, time.Second)
+	runUntil(t, s, func() bool { return len(pub.cmds()) == 4 }, time.Second)
 	if !phaseIs(s, PhaseIdle) {
 		t.Errorf("stop from plain idle ended in phase=%s, want idle", mustPhase(s))
 	}
@@ -508,10 +503,10 @@ func TestRestartAfterFaultStopStillHonored(t *testing.T) {
 	runUntil(t, s2, func() bool { return phaseIs(s2, PhaseIdle) }, time.Second)
 
 	s2.Stop()
-	runUntil(t, s2, func() bool { return len(pub2.cmds()) == 5 }, time.Second)
+	runUntil(t, s2, func() bool { return len(pub2.cmds()) == 4 }, time.Second)
 	cmds := pub2.cmds()
-	if len(cmds) != 5 {
-		t.Fatalf("post-restart stop emitted %+v, want 5 shutdown cmds", cmds)
+	if len(cmds) != 4 {
+		t.Fatalf("post-restart stop emitted %+v, want 4 shutdown cmds", cmds)
 	}
 	last := cmds[len(cmds)-1]
 	if last.topic != abs("power/master")+"/cmd" || last.value != "off" {
@@ -541,13 +536,13 @@ func TestStopFromIdleOnFaultResumes(t *testing.T) {
 	// phase is already idle from the fault, so wait for the shutdown's 5 cmds
 	// (not phase==idle, which would return instantly).
 	s.Stop()
-	runUntil(t, s, func() bool { return len(pub.cmds()) == 5 }, time.Second)
+	runUntil(t, s, func() bool { return len(pub.cmds()) == 4 }, time.Second)
 	// fault cleared after a completed shutdown.
 	if _, _, fault := s.Phase(); fault != "" {
 		t.Errorf("fault = %q after completed shutdown, want cleared", fault)
 	}
-	if got := len(pub.cmds()); got != 5 {
-		t.Errorf("resume shutdown emitted %d cmds, want 5", got)
+	if got := len(pub.cmds()); got != 4 {
+		t.Errorf("resume shutdown emitted %d cmds, want 4", got)
 	}
 }
 
@@ -556,7 +551,7 @@ func TestSubscriptionDerivation(t *testing.T) {
 	statusSlots, stateSlots := s.Subscriptions()
 
 	wantStatus := []string{
-		abs("hf/ant-switch"), abs("hf/pa"), abs("hf/pa-arm"),
+		abs("hf/ant-switch"), abs("hf/pa"),
 		abs("hf/radio"), abs("hf/switch"), abs("power/master"), abs("power/psu-13v8"),
 	}
 	if fmt.Sprint(statusSlots) != fmt.Sprint(wantStatus) {
@@ -564,7 +559,7 @@ func TestSubscriptionDerivation(t *testing.T) {
 	}
 	// wait_state slots + every wait_status online slot (device_online gate).
 	wantState := []string{
-		abs("hf/ant-switch"), abs("hf/pa"), abs("hf/pa-arm"), abs("hf/radio"), abs("hf/switch"),
+		abs("hf/ant-switch"), abs("hf/pa"), abs("hf/radio"), abs("hf/switch"),
 	}
 	if fmt.Sprint(stateSlots) != fmt.Sprint(wantState) {
 		t.Errorf("stateSlots = %v, want %v", stateSlots, wantState)
@@ -584,12 +579,12 @@ func TestMetaDerivation(t *testing.T) {
 	controls, _ := caps["controls"].([]any)
 	watches, _ := caps["watches"].([]any)
 
-	wantControls := []any{abs("hf/pa-arm"), abs("hf/switch"), abs("power/master"), abs("power/psu-13v8")}
+	wantControls := []any{abs("hf/switch"), abs("power/master"), abs("power/psu-13v8")}
 	if fmt.Sprint(controls) != fmt.Sprint(wantControls) {
 		t.Errorf("controls = %v, want %v (cmd slots only)", controls, wantControls)
 	}
 	wantWatches := []any{
-		abs("hf/ant-switch"), abs("hf/pa"), abs("hf/pa-arm"),
+		abs("hf/ant-switch"), abs("hf/pa"),
 		abs("hf/radio"), abs("hf/switch"), abs("power/master"), abs("power/psu-13v8"),
 	}
 	if fmt.Sprint(watches) != fmt.Sprint(wantWatches) {
@@ -600,7 +595,7 @@ func TestMetaDerivation(t *testing.T) {
 func TestWaitStateLivenessPrecondition(t *testing.T) {
 	s, _ := newTestSeq(t)
 	// Satisfy the earlier startup waits so the sequence reaches wait-pa-power.
-	s.markOnline("hf/switch", "hf/pa-arm", "hf/ant-switch", "hf/radio")
+	s.markOnline("hf/switch", "hf/ant-switch", "hf/radio")
 	// The PA is OFFLINE (dead device, LWT never published an online), but its
 	// retained /state.power says "on" (stale). The wait must NOT pass on the
 	// stale /state alone.
@@ -633,7 +628,7 @@ func TestWaitStateLivenessPrecondition(t *testing.T) {
 // (model §3/§7.1); powerseq gated on the LWT only until 2026-09-03.
 func TestWaitStateDeviceOnlinePrecondition(t *testing.T) {
 	s, _ := newTestSeq(t)
-	s.markOnline("hf/switch", "hf/pa-arm", "hf/ant-switch", "hf/radio", "hf/pa")
+	s.markOnline("hf/switch", "hf/ant-switch", "hf/radio", "hf/pa")
 	// Bridge online, device link dead, retained /state.power says "on" (stale).
 	s.SetState(abs("hf/pa"), []byte(`{"power":"on","device_online":false}`))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1005,9 +1000,9 @@ func TestBusyGuardDoubleStart(t *testing.T) {
 	runUntil(t, s, func() bool { return phaseIs(s, PhaseRunning) }, time.Second)
 
 	// Give the runner a moment to drain + drop the second command.
-	runUntil(t, s, func() bool { return len(pub.cmds()) == 5 }, time.Second)
-	if got := len(pub.cmds()); got != 5 {
-		t.Errorf("double-tapped start ran %d cmds, want 5 (one startup; second dropped by begin re-check)", got)
+	runUntil(t, s, func() bool { return len(pub.cmds()) == 4 }, time.Second)
+	if got := len(pub.cmds()); got != 4 {
+		t.Errorf("double-tapped start ran %d cmds, want 4 (one startup; second dropped by begin re-check)", got)
 	}
 }
 
@@ -1482,9 +1477,6 @@ func TestIdleShutdownAfterTimeoutThenStart(t *testing.T) {
 	}
 	if sw := cmdsTo(pub, "hf/switch"); len(sw) != 2 || sw[0].value != "off" || sw[1].value != "off" {
 		t.Errorf("hf/switch cmds = %+v, want pa off + trx off", sw)
-	}
-	if arm := cmdsTo(pub, "hf/pa-arm"); len(arm) != 1 || arm[0].value != "false" {
-		t.Errorf("pa-arm cmds = %+v, want one disable", arm)
 	}
 	if pc := cmdsTo(pub, "power/shack-pc"); len(pc) != 2 || pc[1].retained {
 		t.Errorf("shack-pc cmds = %+v, want standby + idle-shutdown sleep (not retained)", pc)

@@ -36,6 +36,13 @@
 #      goes. Result: pc-mains-on, pc-mains-settle, pc-boot, psu-on, ... The
 #      blocks keep their own keys (the real MAC stays); comment lines inside
 #      the moved blocks are dropped.
+#   5. pa-arm removed (2026-12-07): the PLC no longer publishes hf/pa-arm, so
+#      every step block with slot = "hf/pa-arm" goes (pa-arm-enable,
+#      pa-arm-disable) together with the comment lines right above it, and
+#      "hf/pa-arm" leaves every slots = [...] list (a wait step whose only slot
+#      it was goes too). A comment run that holds a "# ---" section divider
+#      stays. Other steps, such as a stagger delay that followed a removed
+#      step, stay.
 set -euo pipefail
 
 CFG="${1:?usage: migrate-config.sh <config.toml>}"
@@ -300,5 +307,62 @@ else
     echo "migrated: PC first on start ([[startup]] pc-mains-on, pc-mains-settle, pc-boot, psu-on, ...)"
   else
     echo "migrate-config: [[startup]] has no psu-on < psu-settle < pc-boot — PC-first order not applied"
+  fi
+fi
+
+# --- 5. pa-arm removed ----------------------------------------------------------
+if ! has '^[[:space:]]*[^#[:space:]][^#]*"hf/pa-arm"'; then
+  : # nothing to remove
+else
+  TMP5="$(mktemp)"
+  trap 'rm -f "${TMP:-}" "${TMP2:-}" "${TMP3:-}" "${TMP4:-}" "$TMP5"' EXIT
+  # Chunks start at every table header. A chunk is dropped when its slot is
+  # hf/pa-arm, or when its slots list held only hf/pa-arm. The comment run
+  # right above a dropped header (the tail of the previous chunk) goes with it;
+  # the comment run after the dropped chunk's last key belongs to the next
+  # block and stays.
+  if awk '
+    function isComment(t) { return substr(t, 1, 1) == "#" }
+    function trim(t) { sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t); return t }
+    {
+      line = $0
+      t = trim(line)
+      if (substr(t, 1, 1) == "[") { n++; hdr[n] = NR }
+      if (t ~ /^slots[ \t]*=/ && index(line, "\"hf/pa-arm\"")) {
+        gsub(/"hf\/pa-arm"[ \t]*,[ \t]*/, "", line)
+        gsub(/,[ \t]*"hf\/pa-arm"/, "", line)
+        gsub(/"hf\/pa-arm"/, "", line)
+        if (line ~ /\[[ \t]*\]/) drop[n] = 1
+        changed = 1
+      }
+      if (t ~ /^slot[ \t]*=[ \t]*"hf\/pa-arm"/) { drop[n] = 1; changed = 1 }
+      L[NR] = line
+    }
+    END {
+      if (!changed) exit 3
+      total = NR
+      hdr[n + 1] = total + 1
+      for (i = 1; i <= n; i++) {
+        if (!drop[i]) continue
+        # comment run directly above the header (no blank line in between)
+        s = hdr[i]
+        while (s > 1 && isComment(trim(L[s - 1]))) s--
+        # a run that holds a "# ---" section divider describes the section,
+        # not this step: keep it
+        for (k = s; k < hdr[i]; k++) if (trim(L[k]) ~ /^# ---/) { s = hdr[i]; break }
+        # end of the chunk = last key line before the next header
+        e = hdr[i + 1] - 1
+        while (e > hdr[i] && (trim(L[e]) == "" || isComment(trim(L[e])))) e--
+        # one blank line after the dropped block goes too
+        if (e + 1 < hdr[i + 1] && trim(L[e + 1]) == "") e++
+        for (k = s; k <= e; k++) gone[k] = 1
+      }
+      for (k = 1; k <= total; k++) if (!gone[k]) print L[k]
+    }
+  ' "$CFG" > "$TMP5"; then
+    cat "$TMP5" > "$CFG"   # in place: keeps owner + mode of the 0600 file
+    echo "migrated: hf/pa-arm steps and slots removed"
+  else
+    echo "migrate-config: hf/pa-arm found but no step or slots list to change" >&2
   fi
 fi

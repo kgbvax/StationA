@@ -235,7 +235,7 @@ is the source of truth; this app's palette must be kept in sync with it.
 
 ## Retained /cmd policy
 
-Retained cmd slots (self-healing steady state): `power/psu-13v8`, `power/antennas` (rotators + Ultrabeam controller plug, ANT PWR toggle), `power/shack-pc-mains` (bwpc mains plug, PC PWR toggle — off asks for confirmation), `hf/switch`, `hf/pa-arm`, `hf/ant-switch`, `hf/antenna-select`, `hf/beam-steer` (`enable`/`disable` — the smart-rotation toggle survives a beamsteer restart), `uhf/pol-ctrl` (`set_pol` — desired phase re-applies after a controller reboot or broker reconnect, KTD13's deliberate contrast with the one-shot sat rotators).
+Retained cmd slots (self-healing steady state): `power/psu-13v8`, `power/antennas` (rotators + Ultrabeam controller plug, ANT PWR toggle), `power/shack-pc-mains` (bwpc mains plug, PC PWR toggle — off asks for confirmation), `hf/switch`, `hf/ant-switch`, `hf/antenna-select`, `hf/beam-steer` (`enable`/`disable` — the smart-rotation toggle survives a beamsteer restart), `uhf/pol-ctrl` (`set_pol` — desired phase re-applies after a controller reboot or broker reconnect, KTD13's deliberate contrast with the one-shot sat rotators).
 
 Retained but one-shot (consumer clears the topic after every execution — a command does NOT re-apply if the bridge restarts): `hf/ant-ctrl`, `hf/ant-mode` (`set_ant_mode` / `repark` / `dismiss_suggestion`; antmode applies, then clears — a request sent during a short antmode restart is applied once it is back, within the 30 s window of the `ts` the console stamps on it).
 
@@ -247,7 +247,6 @@ The machine-readable source of truth is `cmdRetain` in `lib/store/wiring.dart`; 
 
 - `ant-switch` / `antenna-select`: value-key-only, no `action`
 - `uhf/radio` actions carry no `value` — the action name is the whole intent (receive-only posture, 2026-09; the per-VFO string-value deviation is gone with the removed tuning actions)
-- `pa-arm.set_enabled`: value is a **string** `"true"` / `"false"`
 - `tuner.set_inline`: value is a real JSON **bool**
 - `tuner.tune`: value is a **string** `"auto"` (legacy `"mem"` / `"full"` accepted by the bridge)
 

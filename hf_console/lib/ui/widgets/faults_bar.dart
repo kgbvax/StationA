@@ -77,7 +77,7 @@ class FaultsBar extends StatelessWidget {
       offline.add(_Fault(_clockTime(since, time), since, entry, active: true));
     }
 
-    // Root cause: a switched-off PSU silently kills hf/switch, pa-arm,
+    // Root cause: a switched-off PSU silently kills hf/switch,
     // ant-switch and everything downstream of 13.8 V — the wall of
     // 'device unreachable' entries needs its cause named on the top line.
     // Confirmed-off only: a missing 'power' key is unknown, not off —

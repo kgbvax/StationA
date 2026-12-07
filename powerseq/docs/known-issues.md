@@ -59,14 +59,6 @@ The fast-path guard logs a normal repeated `start` at warn level. This puts nois
 
 Code-check verdict (2026-09-03): **still open** — `powerseq/internal/seq/seq.go` `request()` logs `cmd %s ignored: phase=%s fault=%q` at warn for the benign fast-path case.
 
-## [defect] PA-arm heartbeat starvation when the radio bridge publishes `/state` only on change
-
-Cross-component hard requirement. The PA arm relay de-energizes when the radio bridge does not refresh its enabling input (the radio's `/state`) within 10 s. The radio bridge publishes `/state` only on change. This starves the heartbeat when the radio is idle-but-healthy. The radio bridge must add a periodic heartbeat republish (for example every ≤5 s) or something equal. powerseq's `wait-pa-power-on` gate does not protect against this once startup has completed.
-
-Code-check verdict (2026-09-03): **fix exists in source, live deployment unverified** — `flexbridge/internal/bridge/bridge.go` defines `DefaultStateHeartbeat = 5 * time.Second` and a `StateHeartbeat` goroutine that republishes `/state` while the radio link is live; whether the shari-hosted flexbridge is running this build is not verified from here.
-
-Update 2026-10-23: flexbridge runs on scmino since 2026-10-12, deployed from a tree that contains the heartbeat (0f79130, 2026-08-29); the live heartbeat was not checked.
-
 ## Notes on items dropped as fixed or duplicated (not salvage-worthy)
 
 - `wait_state` trusting an arbitrarily old `/state` snapshot — **fixed**: `powerseq/internal/seq/seq.go` now requires the target's `/state.device_online` to not be `"false"` (absent field does not block), with a regression test in `seq_test.go`.

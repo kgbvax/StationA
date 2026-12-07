@@ -723,41 +723,25 @@ List<Widget> _hfRotatorAndController(StationSchematicModel m, List<_Hit> hits) {
 }
 
 Widget _plc1(StationSchematicModel m, List<_Hit> hits) {
-  const a = 'muehle/hf/switch', arm = 'muehle/hf/pa-arm';
+  const a = 'muehle/hf/switch';
   const r = Rect.fromLTWH(40, 482, 268, 62);
   hits.add(const _Hit(a, 'PLC #1 relays', r));
-  final q = m.quality(a), qArm = m.quality(arm);
+  final q = m.quality(a);
   final trxWord = m.value<String>(a, 'trx'), paWord = m.value<String>(a, 'pa');
   final trx = trxWord == 'on', pa = paWord == 'on';
   String relay(String name, String? word) =>
       '$name ${word == null || q == SlotQuality.unpowered ? '?' : word.toUpperCase()}';
-  hits.add(_Hit(arm, 'PA arm', Rect.fromCenter(center: r.topLeft + const Offset(244, 42), width: 56, height: 40)));
-  final armed = m.value<bool>(arm, 'armed');
-  final sev = m.severity(a) == Severity.alarm || m.severity(arm) == Severity.alarm ? Severity.alarm : Severity.none;
   final label = _mono(11, color: AppTheme.txtMute);
   return _card(
     r,
     q: q,
-    sev: sev,
+    sev: m.severity(a) == Severity.alarm ? Severity.alarm : Severity.none,
     rows: (w) => [
       _title(w, 17, 'PLC #1'),
       _chip(const Offset(60, 34), on: trx, q: q),
       _chip(const Offset(182, 34), on: pa, q: q),
-      _chip(const Offset(244, 34), on: armed == true, q: qArm),
       _text(60, 55, relay('TRX', trxWord), label, align: TextAlign.center, width: 80),
       _text(182, 55, relay('PA', paWord), label, align: TextAlign.center, width: 80),
-      _text(
-        244,
-        55,
-        armed == null || qArm == SlotQuality.unpowered
-            ? 'ARM ?'
-            : armed
-            ? 'ARMED'
-            : 'SAFE',
-        label,
-        align: TextAlign.center,
-        width: 60,
-      ),
     ],
   );
 }
@@ -1571,7 +1555,6 @@ const _slotNames = {
   'muehle/hf/ant-ctrl': 'Ultrabeam RCU-06',
   'muehle/hf/rotator': 'G-450 rotator',
   'muehle/hf/switch': 'PLC #1 relays',
-  'muehle/hf/pa-arm': 'PLC #1 PA arm',
   'muehle/hf/antenna-select': 'Antenna select',
   'muehle/hf/beam-steer': 'Beam steer',
   'muehle/hf/ant-mode': 'Antenna mode',

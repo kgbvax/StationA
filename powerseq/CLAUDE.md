@@ -87,7 +87,7 @@ PC first since 2026-12-02): `power/shack-pc-mains` set_power on → 10 s (NIC
 standby power) → WOL bwpc → `power/psu-13v8` (TRX PSU) set_power on → wait `hf/switch` online (retained-cmd collapse guard) →
 `hf/switch` set_trx on → 1 s → `hf/switch` set_pa on → `power/antennas`
 set_power on → wait `hf/radio` online → wait `hf/pa` `state.power` on →
-`hf/pa-arm` set_enabled true → `phase=running`.
+`phase=running`.
 The site master mains is out of scope (Home Assistant; it powers the Pis and
 the network too) — no step touches it.
 **Shutdown** is the reverse with short staggers for inrush, then the shack PC
@@ -271,7 +271,7 @@ and cold starts timed out. A wait timeout now names what was seen, e.g.
 `/state` (in addition to `/meta` and `/status=online`) so a broker wipe that
 drops retained messages restores an idle sequencer's `/state`. The controlled
 slots' `/cmd` (which the sequencer *emits*) **are** retained — power slots and
-the remote-on / arm-permit slots hold steady-state intent. See
+the remote-on slots hold steady-state intent. See
 `docs/powerseq-mqtt-api.md` for the full on-the-wire contract, including the
 watched topics it subscribes.
 
@@ -321,7 +321,9 @@ on stop (the five `pc-*` steps appended to `[[shutdown]]`, same MAC copy;
 deploy winpc-power-bridge with the `shutdown` action first); 4. PC first on
 start (`[[startup]]` reordered to `pc-mains-on`, `pc-mains-settle` 10 s,
 `pc-boot`, `psu-on`; `psu-settle` dropped; skipped when the live list has
-no `psu-on` < `psu-settle` < `pc-boot`).
+no `psu-on` < `psu-settle` < `pc-boot`); 5. pa-arm removed (2026-12-07: every
+step with `slot = "hf/pa-arm"` and its comment lines go, and `hf/pa-arm` leaves
+every `slots` list; a stagger that followed a removed step stays).
 Add future migrations to that script as their own idempotent block.
 
 The unit is hardened like tgxl-tuner-bridge (network-only):

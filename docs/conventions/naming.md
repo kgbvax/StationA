@@ -72,8 +72,7 @@ A bridge that fronts one specific piece of hardware is named
 > project, not a `-bridge` binary — like the ant-switch, the M5 Stamp's custom firmware
 > speaks the canonical schema directly over MQTT (device, adapter, and host collapsed
 > into one embedded node). The firmware repo name follows `<devtag>-<role-or-site>-…`;
-> `m5stamp-hf-ctrl` fronts the HF station's `pa-arm` + `switch` slots (a compound device,
-> integration-model §3). The same family fronts `uhf/pol-ctrl` on a second M5 Stamp
+> `m5stamp-hf-ctrl` fronts the HF station's `switch` slot. The same family fronts `uhf/pol-ctrl` on a second M5 Stamp
 > (`m5stamp-pol-ctrl`, an ESPHome config rather than custom firmware).
 > The `m5dial` row is the same pattern applied to a *consumer*: `m5dial-hf-rotctrl`
 > fronts no slot at all — it is a physical control head for the HF `rotator` slot
@@ -149,7 +148,7 @@ number) per the rule above.
 | _(new)_ `tgxl-tuner-bridge` | `tgxl-tuner-bridge` | device (convention; ATR-1000 / N7DDC family) |
 | _(renamed)_ `antswitchbridge` | `waveshare_relay-antswitch-bridge` | device (formerly contract-first exception; **renamed 2026-07** to follow the family-tag pattern; `_` in `waveshare_relay` is a recorded deviation, see the deviation notes under "Device bridges" above) |
 | _(new)_ `shelly-power-bridge` | `shelly-power-bridge` | device (convention; Shelly family; fronts `power/psu-13v8` + `power/antennas` + `power/shack-pc-mains`) |
-| _(new)_ `m5stamp-hf-ctrl` | `m5stamp-hf-ctrl` | embedded firmware (M5Stamp family; fronts `hf/pa-arm` + `hf/switch`) |
+| _(new)_ `m5stamp-hf-ctrl` | `m5stamp-hf-ctrl` | embedded firmware (M5Stamp family; fronts `hf/switch`) |
 | _(new)_ `m5stamp-pol-ctrl` | `m5stamp-pol-ctrl` | embedded ESPHome config (M5Stamp family; fronts `uhf/pol-ctrl`) |
 | _(new)_ `m5dial-hf-rotctrl` | `m5dial-hf-rotctrl` | embedded firmware (M5Stack Dial; consumer + `/cmd` stimulator of `hf/rotator`, not a slot) |
 | _(new)_ `m5dualkey-hf-antctrl` | `m5dualkey-hf-antctrl` | embedded firmware (M5Stack Chain DualKey; consumer + `/cmd` stimulator of `hf/ant-ctrl` and `hf/radio`, not a slot) |

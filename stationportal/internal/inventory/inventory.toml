@@ -245,13 +245,6 @@ link      = "wifi"
 host      = "embedded"
 
 [[slot]]
-address   = "muehle/hf/pa-arm"
-component = "m5stamp-hf-ctrl"
-device    = "M5 Stamp PLC #1 — PA arm relay"
-link      = "wifi"
-host      = "embedded"
-
-[[slot]]
 address   = "muehle/hf/antenna-select"
 component = "antennaselect"
 device    = "logic slot"
@@ -656,7 +649,7 @@ path  = "m5stamp-hf-ctrl/"
 kind  = "firmware"
 host  = "M5 Stamp PLC #1"
 note  = "PlatformIO"
-slots = ["muehle/hf/switch", "muehle/hf/pa-arm"]
+slots = ["muehle/hf/switch"]
 
 [[software]]
 name  = "m5stamp-pol-ctrl"

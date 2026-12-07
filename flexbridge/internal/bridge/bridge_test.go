@@ -1373,8 +1373,8 @@ func TestHandleCommand_SetMicProfile(t *testing.T) {
 	})
 }
 
-// TestBridge_StateHeartbeat pins the recency contract the m5stamp pa-arm's 10 s
-// radio heartbeat depends on: while the radio link is live the snapshot is
+// TestBridge_StateHeartbeat pins the recency contract that recency-based
+// consumers of radio/state depend on: while the radio link is live the snapshot is
 // republished on the ticker even with zero radio activity (nothing else in
 // flexbridge publishes /state on a change-only basis), and it stops — without
 // stopping the loop — as soon as device_online goes false.

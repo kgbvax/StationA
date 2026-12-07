@@ -242,7 +242,7 @@ Update 2026-10-30: `select_rx`: trim + lowercase; only `ant1`/`ant2`/`rx_a` (→
 
 ## Verified fixed / dropped (code checks 2026-09-03)
 
-- **Change-only `/state` starving the PA-arm 10 s heartbeat (PRD §3.4, HARD requirement)** — FIXED: `cmd/flexbridge/main.go` runs `go b.StateHeartbeat(ctx, bridge.DefaultStateHeartbeat)`; comment cites the 10 s PA-arm heartbeat explicitly.
+- **Change-only `/state` starving consumers on a quiet band (PRD §3.4, HARD requirement)** — FIXED: `cmd/flexbridge/main.go` runs `go b.StateHeartbeat(ctx, bridge.DefaultStateHeartbeat)`, a 5 s `/state` republish while the radio link is up.
 - **`device_online` wire form (PRD open decision 2)** — settled in `docs/station-integration-model.md` (explicit bool; memory + consumers rely on the explicit form).
 - **Broker topology (PRD open decision 1)** — covered by `docs/conventions/mqtt-topology.md`; two-broker work merged to main.
 - Topic tables, `/meta`/`/state` payload shapes, HA-discovery payload details, `/cmd` action list, config keys, env overrides, deployment steps, systemd unit — covered by `flexbridge/docs/radio2mqtt-schema.md`, `flexbridge/CLAUDE.md`, `docs/conventions/*`; not salvaged.

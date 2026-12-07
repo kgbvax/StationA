@@ -52,7 +52,6 @@ const psuPoweredSlots = {
   'muehle/hf/radio',
   'muehle/hf/tuner',
   'muehle/hf/switch',
-  'muehle/hf/pa-arm',
   'muehle/hf/ant-switch',
 };
 

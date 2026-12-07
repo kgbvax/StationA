@@ -27,7 +27,6 @@ extension StationFixtures on BusStore {
     _device('muehle/power/shack-pc-mains', {'power': 'on'});
     _logic('muehle/power/shack-pc', {});
     _device('muehle/hf/switch', {'trx': 'on', 'pa': 'on'});
-    _device('muehle/hf/pa-arm', {'enabled': true, 'armed': true});
     _device('muehle/hf/radio', {'freq_hz': 14074000, 'band': '20m', 'mode': 'data', 'tx': 'rx', 'tuning': false, 'rx_input': 'ant1'});
     _device('muehle/hf/pa', {
       'power': 'on', 'mode': 'operate', 'keyed': 'rx', 'fwd_power_w': 0, 'rfl_power_w': 0,
@@ -120,7 +119,7 @@ extension StationFixtures on BusStore {
         for (final a in ['muehle/hf/radio', 'muehle/hf/tuner', 'muehle/hf/pa']) {
           applyState(a, {'device_online': false});
         }
-        for (final a in ['muehle/hf/switch', 'muehle/hf/pa-arm', 'muehle/hf/ant-switch']) {
+        for (final a in ['muehle/hf/switch', 'muehle/hf/ant-switch']) {
           applyStatus(a, 'offline');
         }
         applyState('muehle/uhf/radio', {

@@ -78,7 +78,7 @@ can be built and run day to day.
 | [wrc-rotator-bridge](wrc-rotator-bridge/) | HF rotator bridge (Yaesu G-450DC via AF6SA WRC) | `muehle/hf/rotator` | WebSocket (AF6SA WRC) |
 | [tgxl-tuner-bridge](tgxl-tuner-bridge/) | Tuner Genius XL bridge | `muehle/hf/tuner` | ethernet (TCP API) |
 | [shelly-power-bridge](shelly-power-bridge/) | Shelly smart-plug bridge (13.8 V PSU, antenna power, shack PC mains) | `muehle/power/psu-13v8`, `muehle/power/antennas`, `muehle/power/shack-pc-mains` | wifi (Shelly MQTT, Gen1 + Gen2+) |
-| [m5stamp-hf-ctrl](m5stamp-hf-ctrl/) | M5 Stamp PLC firmware (PA/TRX remote-on + arm relay) | `muehle/hf/switch`, `muehle/hf/pa-arm` | wifi (embedded) |
+| [m5stamp-hf-ctrl](m5stamp-hf-ctrl/) | M5 Stamp PLC firmware (PA/TRX remote-on) | `muehle/hf/switch` | wifi (embedded) |
 | [powerseq](powerseq/) | Station startup/shutdown sequencer | `muehle/hf/power-seq` | logic slot |
 | [hadiscovery](hadiscovery/) | Home Assistant discovery consumer | `muehle/hf/discovery` | logic slot (reads `/meta`) |
 | [oscarwatch-sattrack-bridge](oscarwatch-sattrack-bridge/) | Satellite-tracking source (OscarWatch Satellite link) | `muehle/uhf/sat-track` | WebSocket (OscarWatch, read-only) |
@@ -119,8 +119,7 @@ The **power-distribution layer** shows how the model's slots fit together:
   owns the 13.8 V DC rail, the antenna power plug and the shack-PC mains plug.
 - `winpc-power-bridge` (`muehle/power/shack-pc`) puts the shack PC to sleep.
 - The site master mains is a Home Assistant-owned plug outside StationA.
-- The M5 Stamp PLC owns the PA/TRX remote-on relays (`hf/switch`) and the fail-safe-open
-  PA arm relay (`hf/pa-arm`).
+- The M5 Stamp PLC owns the PA/TRX remote-on relays (`hf/switch`).
 - `powerseq` runs the startup/shutdown of the whole chain in order, with delays and
   confirmations.
 
@@ -146,7 +145,6 @@ muehle/
     ant-switch/      ← waveshare_relay-antswitch-bridge  (1:6 antenna switch, dumb actuator)
     antenna-select/  ← antennaselect    (reconciler - picks the antenna)
     switch/          ← m5stamp-hf-ctrl  (M5 Stamp PLC #1 - PA + TRX remote-on relays)
-    pa-arm/          ← m5stamp-hf-ctrl  (M5 Stamp PLC #1 - PA arm relay, fail-safe-open)
     power-seq/       ← powerseq          (startup/shutdown sequencer)
     pa/              ← acom1200s-pa-bridge (ACOM 1200S - operate/standby + band; power read-only, powered via switch)
     rotator/         ← wrc-rotator-bridge   (Yaesu G-450DC via AF6SA WRC, websocket)

@@ -72,8 +72,8 @@ checked from the repo — needs the human at the device.
 PRD evidence: re-arming activity is *itself* a TX. The select the reconciler wants in
 that same resolution stays TX-deferred (cold-switch rule). So the first transmission
 after an idle ground keys the radio into the grounded/short port; the select fires only
-at un-key, when `tx=="rx"` arrives. (The PA stays disarmed through a separate
-`antenna_ready` chain, so the amplifier does not key — but the radio keys into a short.)
+at un-key, when `tx=="rx"` arrives. The radio keys into a short, and nothing in software
+keeps the PA out of it (there is no software PA interlock).
 Structural gap: recovery from ground had no non-TX trigger.
 
 Verdict 2026-09-03: **still open** in the auto path. The operator-hold-as-presence fix
@@ -81,18 +81,16 @@ Verdict 2026-09-03: **still open** in the auto path. The operator-hold-as-presen
 non-TX re-arm, but an operator who just keys the mic still transmits into the short;
 memory note "antenna grounding recovery gaps" (2026-08-29) confirms this live.
 
-## [defect] Change-only radio-state publishing starves recovery; PA-arm heartbeat (PRD §16.2)
+## [defect] Change-only radio-state publishing starves recovery (PRD §16.2)
 
 PRD evidence: the radio bridge publishes `radio/state` only on content change (no
 periodic heartbeat). During a quiet receive period no messages arrive; the reconciler
-cannot distinguish "idle-but-alive" from "abandoned". Also a separate consumer — the
-PA-arm relay controller, which needs a `radio/state` message within its 10 s heartbeat
-window — silently drops its arm and cannot re-arm. The reconciler cannot fix this
+cannot distinguish "idle-but-alive" from "abandoned". The reconciler cannot fix this
 alone; the documented fix is a periodic radio-state heartbeat (about ≤5 s while the
 link is live) on the radio bridge.
 
 Verdict 2026-09-03: **still open** — the flexbridge-side heartbeat fix is built but not
-running (memory: m5stamp/flexbridge "radio feed stale" fix built but not deployed).
+running.
 
 ## [defect] TX deferral has no timeout (PRD §16.4, §9)
 
@@ -225,8 +223,7 @@ Normative ladder rules and their rationale beyond what `antennaselect/CLAUDE.md`
   reconciler must hold the last selection (no chatter, no grounding from liveness
   alone).
 - The "reconciler is never part of the RF-safety enforcement path" framing: the
-  hardware interlock chain enforces safety (TX-inhibit, PA-arm, cold-switch hard
-  limits); the reconciler owns *ordering and intent* only. Killing it degrades the
+  hardware enforces safety (TX-inhibit, cold-switch hard limits); the reconciler owns *ordering and intent* only. Killing it degrades the
   station to manual operation but cannot make it unsafe.
 
 ## [unique] Rebuild constraints worth keeping (PRD §2.1, §13, §14, §17, §11)

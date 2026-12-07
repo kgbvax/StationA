@@ -45,7 +45,6 @@ const slotHosts = <String, SlotHost>{
   'muehle/uhf/el-rotator': SlotHost('spid-ercm-rotator-bridge', 'shari'),
   'muehle/hf/ant-switch': SlotHost('waveshare_relay-antswitch-bridge', embeddedHost),
   'muehle/hf/switch': SlotHost('m5stamp-hf-ctrl', embeddedHost),
-  'muehle/hf/pa-arm': SlotHost('m5stamp-hf-ctrl', embeddedHost),
   'muehle/uhf/pol-ctrl': SlotHost('m5stamp-pol-ctrl', embeddedHost),
 };
 

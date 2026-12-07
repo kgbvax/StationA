@@ -78,7 +78,7 @@ The seed config bakes the Mühle wiring map and band policy (matching
   `shared/antmode`; contract `../antmode/docs/ant-mode-mqtt-api.md`): `lock.ground` →
   target `off`, source `lock`, even in manual — the one automatic move manual does not
   block. While locked: no `ant-ctrl` band-follow, no tuner follow; PA band-follow
-  continues (band memory only, PA unarmed behind the grounded switch; not in manual).
+  continues (band memory only, behind the grounded switch; not in manual).
   The lock is **not activity** (never touches the idle clock / `last_activity`). On
   unlock the follow dedup is reset so the unchanged frequency is re-sent — the only path
   that re-extends the Ultrabeam; until `ant-ctrl/state` shows the elements out, an RCU-06

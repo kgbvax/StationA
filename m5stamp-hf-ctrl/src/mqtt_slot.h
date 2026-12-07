@@ -1,21 +1,17 @@
-// mqtt_slot.h — one MQTT connection per slot, each with its own LWT.
+// mqtt_slot.h — one MQTT connection per slot, with its own LWT.
 //
-// The PLC is a compound device publishing two slots (hf/switch, hf/pa-arm). MQTT
-// 3.1.1 allows one Will per client, so a PLC crash would only fire one slot's
-// /status will if we used a single connection. Instead each slot gets its own
-// PubSubClient (its own WiFiClient + LWT on its own <slot>/status), so a crash
-// takes BOTH slots offline at once with no stale-online gap — the embedded
-// analog of the Go compound bridge's one-client-per-slot decision.
+// The PLC publishes one slot (hf/switch). Each SlotMqtt is one PubSubClient
+// (its own WiFiClient + LWT on its own <slot>/status), so a second slot would
+// get its own connection and its own will.
 //
-// Each SlotMqtt:
+// A SlotMqtt:
 //   - connects with a CLEAN session (PubSubClient 2.8 forces cleanSession=1) and
 //     a retained LWT "offline" on <base>/status — so the broker forgets every
 //     subscription on disconnect, and self-heal relies on retained replay only
 //   - on (re)connect publishes "online" to <base>/status, re-subscribes
 //     <base>/cmd (retained /cmd is replayed by the broker → self-heal, model §8)
-//     and then runs the slot's onConnected hook IN THE SAME CALL, so extra
-//     subscriptions (the pa-arm input feeds) can never be skipped by a missed
-//     connect edge
+//     and then runs the slot's onConnected hook IN THE SAME CALL, so the
+//     meta/state publish can never be skipped by a missed connect edge
 //   - exposes publish(topic, retained, payload) and a per-slot callback for /cmd
 #pragma once
 
@@ -31,9 +27,8 @@ typedef bool (*ConnectedHook)();
 
 // BoundedConnectClient bounds the TCP connect wait. PubSubClient dials through
 // the 2-arg Client overloads; the ESP32 core's default is a 3 s select() wait
-// against a silent host — with TWO slots dialing every pass that stalled the
-// arm-logic loop ~6 s per round (observed ~16 s arm drop vs the documented
-// ~10 s bound). The 3-arg overloads take milliseconds and have no read-side
+// against a silent host, which stalls the main loop (buttons, LCD) for 3 s per
+// dial. The 3-arg overloads take milliseconds and have no read-side
 // side effects (setTimeout() would also shrink SO_RCVTIMEO — not wanted).
 class BoundedConnectClient : public WiFiClient {
    public:
@@ -65,14 +60,13 @@ class SlotMqtt {
     }
 
     // loop drives the MQTT state machine; call every main iteration. Handles
-    // reconnect with a shared backoff: at most ONE slot dials per pass, so a
-    // down broker can never stall the arm-logic loop on both connections in
-    // the same iteration (defect D6). Returns true while connected.
+    // reconnect with a backoff (shared by all instances), so a down broker
+    // cannot stall the main loop on every pass (defect D6). Returns true while
+    // connected.
     bool loop() {
         if (client_.connected()) {
             // PubSubClient reads at most one packet per loop(); drain a bounded
-            // burst so a retained replay or keyed-PA telemetry cannot starve
-            // radio/state (MQTT_DRAIN_MAX in config.h).
+            // burst (MQTT_DRAIN_MAX in config.h).
             for (int i = 0; i < MQTT_DRAIN_MAX; ++i) {
                 if (!client_.loop()) break;
                 if (net_.available() <= 0) break;
@@ -96,7 +90,7 @@ class SlotMqtt {
     // drop tears the session down so the next loop() redials and re-runs the
     // connect hook. Used after a WiFi outage: ESP32's WiFiClient can still
     // report a short-blipped socket as connected, and then nothing would
-    // re-subscribe (the arm inputs were invalidated during the outage).
+    // re-subscribe /cmd or re-publish meta/state.
     void drop() {
         client_.disconnect();
         net_.stop();
@@ -121,9 +115,6 @@ class SlotMqtt {
         return client_.subscribe(topic);
     }
 
-    // subscribe an arbitrary absolute topic (the pa-arm input feeds).
-    bool subscribeAbs(const char* topic) { return client_.subscribe(topic); }
-
    private:
     const char* base_;
     const char* suffix_;
@@ -141,14 +132,12 @@ class SlotMqtt {
     }
 
     // onConnect runs inside the same loop() call that dialed, so the connect
-    // edge can never be missed (it used to be sampled by main once per pass: a
-    // drop + redial inside one SlotMqtt::loop() skipped the feed re-subscribe
-    // and left pa-arm on "radio feed stale" until the next observed drop).
+    // edge can never be missed (a drop + redial inside one SlotMqtt::loop()
+    // used to skip it when main sampled the edge once per pass).
     void onConnect() {
         publish("status", true, "online");
         // Replay retained /cmd (broker delivers the last retained command on
-        // subscribe → self-heal); the hook then publishes meta/state and
-        // subscribes any extra feeds.
+        // subscribe → self-heal); the hook then publishes meta/state.
         bool ok = subscribe("cmd");
         if (ok && onConnected_) ok = onConnected_();
         if (!ok) {

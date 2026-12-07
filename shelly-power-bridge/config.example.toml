@@ -81,7 +81,6 @@ feeds = [
   "hf/tuner",
   "hf/ant-switch",
   "hf/switch",
-  "hf/pa-arm",
 ]
 
 # Antenna power — the HF + UHF rotators and the Ultrabeam RCU-06. powerseq

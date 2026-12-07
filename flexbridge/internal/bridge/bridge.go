@@ -32,9 +32,7 @@ type bandTransition struct {
 
 // DefaultStateHeartbeat is how often the /state snapshot is republished while the
 // radio link is live (see StateHeartbeat). 5 s sits well inside the 10 s
-// freshness windows consumers key their liveness on (m5stamp pa-arm's
-// RADIO_HEARTBEAT_MS holds its arm only while a radio/state message arrived
-// within the last 10 s).
+// freshness windows consumers key their liveness on.
 const DefaultStateHeartbeat = 5 * time.Second
 
 // Bridge owns the radio state model and translates radio events (TCP
@@ -347,9 +345,8 @@ func (b *Bridge) Reset() {
 // else that publishes /state is change-gated, so a quiet RX band — someone
 // listening without touching the VFO and not transmitting — produces no publishes
 // at all for arbitrarily long. Consumers that derive liveness from message
-// recency starve on that silence: the m5stamp pa-arm drops its arm 10 s after the
-// last radio/state and cannot re-assert until some radio field changes (moving
-// the antenna doesn't refresh its heartbeat), with no error surfaced. This
+// recency starve on that silence and cannot tell a quiet band from a dead
+// link until some radio field changes, with no error surfaced. This
 // ticker is the "link live" proof those consumers actually need; while the link
 // is down, device_online=false in the frozen retained snapshot already tells
 // them the link state, so the heartbeat deliberately skips instead of masking it.

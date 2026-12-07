@@ -175,7 +175,7 @@ bwpc: {
 
 scmino.antennaselect <- bus: "consume:\nhf/radio, hf/ant-ctrl,\nhf/ant-switch, hf/ant-mode state\n(ANDs /status + /state.device_online)"
 scmino.antennaselect -> bus: "cmd → hf/ant-switch;\nfollow → hf/ant-ctrl, hf/pa, hf/tuner"
-scmino.powerseq <-> bus: "orchestrates\npower/shack-pc-mains, power/psu-13v8,\nhf/switch, power/antennas, hf/pa-arm\n(+ WOL / power/shack-pc sleep)\n→ hf/power-seq"
+scmino.powerseq <-> bus: "orchestrates\npower/shack-pc-mains, power/psu-13v8,\nhf/switch, power/antennas\n(+ WOL / power/shack-pc sleep)\n→ hf/power-seq"
 scmino.beamsteer <-> bus: "hf/beam-steer;\ncmd → hf/rotator, hf/ant-ctrl"
 scmino.antmode <-> bus: "hf/ant-mode (lock read by bridges,\nantennaselect, beamsteer, powerseq);\nborrows power/antennas"
 scmino.workingstation -> bus: "hf/station-log (+ /working)"
@@ -240,7 +240,7 @@ firmware: {
     class: bridge
   }
   plc1: {
-    label: "m5stamp-hf-ctrl — PLC #1\nrelays: pa-arm (r1),\nPA/TRX remote-on (r3,r4)"
+    label: "m5stamp-hf-ctrl — PLC #1\nrelays: PA/TRX remote-on (r3,r4)"
     class: bridge
   }
   plc2: {
@@ -314,7 +314,7 @@ bridges.satbridge -> bus: "muehle/uhf/sat-track"
 shari.spid -> bus: "muehle/uhf/az-rotator\nmuehle/uhf/el-rotator"
 bwpc.winpc -> bus: "muehle/power/shack-pc"
 firmware.antswitch -> bus: "muehle/hf/ant-switch"
-firmware.plc1 -> bus: "muehle/hf/pa-arm\nmuehle/hf/switch"
+firmware.plc1 -> bus: "muehle/hf/switch"
 firmware.plc2 -> bus: "muehle/uhf/pol-ctrl"
 
 firmware.m5dial <-> bus: "muehle/hf/rotator\n(/cmd stimulator)"

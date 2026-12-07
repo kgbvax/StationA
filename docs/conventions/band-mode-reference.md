@@ -190,13 +190,11 @@ selection (canonical label, source declared by the `band_source` capability,
 There is no shared band package. These files carry a copy of the tables above:
 
 - Band edges: flexbridge `internal/flexradio/band.go`; opsotter `operating/working-station`
-  `internal/working/working.go` (`BandOfHz`, `bandFor`, edges in `internal/band/band.go`); m5stamp-hf-ctrl `src/config.h` (PA arm band safety, with the
-  same exit hysteresis as flexbridge); testui `internal/web/static/app.js`;
+  `internal/working/working.go` (`BandOfHz`, `bandFor`, edges in `internal/band/band.go`); testui `internal/web/static/app.js`;
   ultrabridge `internal/ub/service/controller.go` (`bandName`); icom9700-radio-bridge
   `internal/civ/codec.go`.
 - Band centres: ultrabridge `internal/mqtt/client.go` (`bandCenterKHz`) and
-  `internal/web/http.go` (band buttons); m5stamp-hf-ctrl `src/arm.h`
-  (`UB_BAND_CENTRES`, mirrors ultrabridge for the arm deadband check).
+  `internal/web/http.go` (band buttons).
 - Band colours: hf_console `lib/ui/theme.dart`.
 - Mode normalization: flexbridge `internal/flexradio/status.go` (`NormalizeMode`);
   oscarwatch-sattrack-bridge `internal/bridge/bridge.go` (`CanonicalMode`);

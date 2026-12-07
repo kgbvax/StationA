@@ -487,7 +487,7 @@ func TestStopDuringChain(t *testing.T) {
 				}
 			}
 		}
-		if m.Topic == abs("hf/pa-arm")+"/cmd" && firstShutdown < 0 {
+		if m.Topic == abs("hf/switch")+"/cmd" && strings.Contains(string(m.Payload), `"off"`) && firstShutdown < 0 {
 			firstShutdown = i
 		}
 	}
@@ -735,7 +735,7 @@ func TestStopDuringAutoStartStartup(t *testing.T) {
 	if c.Fault != "stopped by the operator" {
 		t.Fatalf("chain = %+v", c)
 	}
-	runUntil(t, r.s, func() bool { return len(cmdsTo(r.rec(), "hf/pa-arm")) > 0 && phaseIs(r.s, PhaseIdle) }, 2*time.Second)
+	runUntil(t, r.s, func() bool { return switchOffSent(r.rec()) && phaseIs(r.s, PhaseIdle) }, 2*time.Second)
 	if n := len(ensureCmds(r.rec())); n != 0 || r.wol.n() != 0 {
 		t.Fatalf("chain ran: ensure=%d wol=%d", n, r.wol.n())
 	}
@@ -752,7 +752,7 @@ func TestStopBeforeQueuedAutoStart(t *testing.T) {
 	if c.Fault != "stopped by the operator" {
 		t.Fatalf("chain = %+v", c)
 	}
-	runUntil(t, r.s, func() bool { return len(cmdsTo(r.rec(), "hf/pa-arm")) > 0 && phaseIs(r.s, PhaseIdle) }, 2*time.Second)
+	runUntil(t, r.s, func() bool { return switchOffSent(r.rec()) && phaseIs(r.s, PhaseIdle) }, 2*time.Second)
 	for _, c := range cmdsTo(r.rec(), "power/master") {
 		if c.value == "on" {
 			t.Fatalf("startup ran: %+v", c)
@@ -924,4 +924,14 @@ func TestFreshWaitCountsStartingBeforeWaitStep(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	s.setState("power/shack-pc", "program_wsjtx", "ready")
 	runUntil(t, s, func() bool { return phaseIs(s, PhaseRunning) }, time.Second)
+}
+
+// switchOffSent reports whether the shutdown sent its first remote-on off.
+func switchOffSent(pub *recPublisher) bool {
+	for _, c := range cmdsTo(pub, "hf/switch") {
+		if c.value == "off" {
+			return true
+		}
+	}
+	return false
 }

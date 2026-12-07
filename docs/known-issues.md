@@ -50,7 +50,7 @@ Remedy: Recorded live gap. After any grounded→selected transition, the operato
 
 Code-check verdict (2026-09-03): **still open** — `antennaselect/internal/mqtt/client.go` line 261 copies the switch's `settled` field into the reconcile input (`SwitchSettled`), but `antennaselect/internal/reconcile/reconcile.go` never reads it: re-activation is not gated on the switch having settled.
 
-Update (2026-10-23): since aaceb17 (2026-10-06) the PA side of this race is mitigated by the PLC #1 arm interlock (`m5stamp-hf-ctrl/src/arm.h`; details in the idle-grounding entry below). The reconciler gap above is unchanged.
+Update (2026-12-07): there is no software PA interlock. Nothing on the bus keeps the PA out of this race. The reconciler gap above is unchanged.
 
 Update (2026-11-27): 75auto transmitted into the grounded switch twice (2026-11-26 13:25:15 and 2026-11-27 07:54:00 local). Both were the first FT8 transmission of a new 75auto session. The switch was idle-grounded, and the transmission itself was the first activity that antenna-select saw, so it selected the port in the same second. 75auto already published a `station_hold` on `muehle/hf/auto-op`, but the live `[idle].hold_slots` held only `recorder`. Fix: `hold_slots = ["recorder", "auto-op"]` (live config and the `deploy.sh` default), so a 75auto session ungrounds the antenna when it starts and suspends idle grounding while it runs. Second fix: 75auto refuses and halts TX while antenna-select targets `off` or the switch is not settled on the target (75auto `[antenna]` gate). Manual WSJT-X operation without 75auto stays open: only a TX inhibit on the radio closes it.
 
@@ -83,7 +83,7 @@ Update 2026-10-23: the docs now follow the seed config. Root `CLAUDE.md`, `READM
 Observed: working split on 20 m (slice A RX, slice B TX), a spot click in the logger retunes
 VFO A = slice A to 17 m; slice B keeps the TX flag on 20 m. The operator listens on 17 m and
 the next key-up goes out on 20 m. flexbridge publishes the **TX slice**, so antenna-select,
-ultrabridge, the ACOM and the pa-arm all follow 20 m: the RF chain is self-consistent, nothing
+ultrabridge and the ACOM all follow 20 m: the RF chain is self-consistent, nothing
 is mistuned. The hazard is operator intent (calling the 17 m station on 20 m, possibly on top
 of someone), not RF into the wrong antenna.
 
@@ -98,11 +98,9 @@ Decision: **warn only by default.** flexbridge publishes `split` (TX slice ≠ s
 CAT/logger notion of VFO A/B, `index_letter=A` with lowest-index fallback), `rx_freq_hz` /
 `rx_band` (slice A while split) and `cross_band` (split across two ham bands; `gen`/`unknown`
 never count). hf_console shows a full-width amber strip on every page while the radio is live
-and `cross_band` is true, and `SPLIT` on the TRX pill. m5stamp-hf-ctrl carries a READINESS
-gate `split cross-band` behind `SPLIT_CROSS_BAND_GATE` (`config.h`), **compiled out in the
-deployed build**; set it to 1 and reflash for contest operation. The reference slice is A (not
+and `cross_band` is true, and `SPLIT` on the TRX pill. The reference slice is A (not
 the active slice) so the monitoring workflow — TX stays on slice A, slice B browses another
-band — never trips it.
+band — never trips the warning.
 
 Amended 2026-11-16: a **band change of slice A while split** is no longer warn-only. The
 operator asked for this. flexbridge collapses the split: slice A takes the TX flag on the new
@@ -131,7 +129,7 @@ Update 2026-10-23: the model (§7.3) now names the shack-PC node `muehle/host/bw
 
 The X-Quad polarization slot is attributed to the m5stamp project, but no PLC #2 firmware exists in the repo. Treat the slot as unimplemented, not as a component to deploy. Decide: add it or formally descope it.
 
-Code-check verdict (2026-09-03): **still open** — `m5stamp-hf-ctrl/src/` implements only the two `hf/` slots (`hf/switch`, `hf/pa-arm`); no `uhf/pol-ctrl` slot anywhere.
+Code-check verdict (2026-09-03): **still open** — `m5stamp-hf-ctrl/src/` implements only `hf/` slots (today only `hf/switch`); no `uhf/pol-ctrl` slot anywhere.
 
 Update (2026-09-13, sat-ops plan U10/U11): **still open — no longer a descope question, now a flash-and-verify question.** The firmware exists as a component: `m5stamp-pol-ctrl` (ESPHome config implementing the full `uhf/pol-ctrl` four-plane — authoritative wire contract in `m5stamp-pol-ctrl/docs/m5stamp-pol-ctrl-mqtt-api.md`), and the Tier-2 console surface (`hf_console` X-Quad polarization panel, `set_pol` retained steady-state publishing, unit-tested). Both halves are built and unit-tested; neither is live. The controller is NOT deployed — PLC #2 runs pre-OTA field firmware, so the first flash must be physical USB (same constraint as PLC #1), a bench step not yet done. **Closure requires exactly:** (a) the physical USB flash of PLC #2 with `m5stamp-pol-ctrl`, and (b) a live `set_pol` → `/state` verification — the AE4 bench acceptance checklist in `m5stamp-pol-ctrl/docs/m5stamp-pol-ctrl-mqtt-api.md` §9 (boot honesty, interlock scope-verified, retained-cmd self-heal, loud invalid-value rejection, web auth) run on the real device. Do not close this entry on code review alone.
 
@@ -144,51 +142,15 @@ Code-check verdict (2026-09-03, updated 2026-10-23): **partially mitigated in th
 # 06-safety.md
 > Extracted from PRD (2026-09-03) before PRD deletion. Prose is verbatim PRD text unless marked.
 
-## [defect] Arm relay freezes during WiFi outage
-
-From PRD §2.3 (and repeated in §7.2): "the main loop now early-returns before re-evaluating `armed` when WiFi is down. The relay *freezes* in its last position for the outage duration — a contract violation of \"any failure drops the relay\". The arm evaluation must run regardless of link state. The safe direction drops the arm. Never hold the arm."
-
-Code-check verdict: FIXED 2026-10-06 (aaceb17 on main, flashed to PLC #1 by 2026-10-12; `src/arm.h`) — the arm is recomputed every loop pass with or without a link, and WiFi loss / pa-arm disconnect resets every input to closed, so the relay opens on that pass. Previously: `m5stamp-hf-ctrl/src/main.cpp` loop step 3 early-returned while `WiFi.status() != WL_CONNECTED`, so `recomputeArm` never runs during an outage (relay holds last position). Also tracked by the m5stamp PRD extractor; treat as duplicate there, keep one copy.
-
-## [defect] Silent disarm on a JSON-boolean /cmd value
-
-From PRD §2.3: "the parser extracts `/cmd` values as JSON strings. A sender publishing `\"value\": true` — a JSON boolean — yields the empty string. For `set_enabled` that **silently disarms**. The command parser must either accept JSON booleans or reject the command loudly. Silent disarm on a well-formed-looking payload is a defect."
-
-Code-check verdict: FIXED 2026-10-06 (aaceb17 on main, flashed to PLC #1 by 2026-10-12; `src/main.cpp` `parseBoolish`) — `parseBoolish` accepts a JSON bool or "true"/"false" (case-insensitive); anything else leaves the permit unchanged and sets `/state.cmd_error`. Previously: `parseCmd` did `value = doc["value"] | \"\"` with no type check, and `handlePaArmCmd` does `enabled = (value == \"true\")`; a JSON boolean `true` yields a non-`"true"` string, i.e. disarm.
-
-## [defect] antenna_ready input has no staleness bound
-
-From PRD §2.3: "the antenna-switch input has no freshness window, so a stale \"ready\" stays ready forever. The ant-switch slot's LWT is not used here either. The arm can therefore close on data from a dead slot whose retained state shows a selected antenna. The antenna-ready input must carry a freshness bound and/or the `/status` liveness layer."
-
-Code-check verdict: FIXED 2026-10-06 (aaceb17 on main, flashed to PLC #1 by 2026-10-12; `src/arm.h`) — the ant-switch `/status` LWT is subscribed and ANDed in (two-layer liveness; the producer is change-only, so no age window), `settled` is honoured, and inputs reset on every reconnect. Previously: `main.cpp` read `antennaReady = (sel != "" && sel != "off")` from the ant-switch snapshot with no freshness timestamp and no `/status` subscription on the ant-switch slot; only the radio input is freshness-gated.
-
-## [defect] Missing `tuning` field defaults fail-open
-
-From PRD §2.2/REQ-S13: "One input defaults the other way: a missing `tuning` field counts as `false` (not tuning), the permissive side. This is a known fail-open gap: a radio state snapshot without the `tuning` key lets the arm close during a real tune cycle."
-
-From PRD §8 item 16: "Either default the missing field to `true` (fail closed — a deliberate contract change against the deployed firmware) or keep the deployed default and document the fail-open risk."
-
-Code-check verdict: FIXED 2026-10-06 (aaceb17 on main, flashed to PLC #1 by 2026-10-12; `src/arm.h`) — missing `tuning` now defaults to true (fail closed). Previously: `radioTuning = doc["tuning"] | false;` (absent key → false → permissive).
-
 ## [decision] Ultrabeam and fan-dipole switch ports: the repo contradicts itself
 
-From PRD §7.3/§8 item 1: "The repo disagrees with itself on which physical switch port carries the Ultrabeam beam. The integration model, root docs, and the arbitrator's tests say **port 3**. The arbitrator's example config and deploy seed — and the console's antenna map — say **port 4**. The live on-device config on the deployment host is authoritative, but it stayed **unreadable** while the authors wrote this PRD. Port 1 (dummy load) is consistent everywhere. The fan dipole's port is itself contested (6 or 2 — the integration model's passive-resource list says port 2). Safety consequence: the wiring map is pure configuration and must never appear in code. The port truth must get on-device confirmation before commissioning. A wrong map sends RF to the wrong antenna. The hardware exclusivity (REQ-S17) and arm chain still hold. But the band policy and band-follow can then tune the wrong antenna."
+From PRD §7.3/§8 item 1: "The repo disagrees with itself on which physical switch port carries the Ultrabeam beam. The integration model, root docs, and the arbitrator's tests say **port 3**. The arbitrator's example config and deploy seed — and the console's antenna map — say **port 4**. The live on-device config on the deployment host is authoritative, but it stayed **unreadable** while the authors wrote this PRD. Port 1 (dummy load) is consistent everywhere. The fan dipole's port is itself contested (6 or 2 — the integration model's passive-resource list says port 2). Safety consequence: the wiring map is pure configuration and must never appear in code. The port truth must get on-device confirmation before commissioning. A wrong map sends RF to the wrong antenna. The hardware exclusivity (REQ-S17) still holds. But the band policy and band-follow can then tune the wrong antenna."
 
 Code-check verdict: STILL OPEN (on site). As of 130dc0f, `docs/station-integration-model.md` said `ant/ultrabeam` (port 3), `ant/fan-dipole` (port 2); root `CLAUDE.md` said port 3 and fan-dipole **port 6**; `antennaselect/config.example.toml` and `antennaselect/deploy.sh` seed say `port4 = "ultrabeam"`; `hf_console/lib/store/wiring.dart` maps `'port4': 'Ultrabeam'`. On-device confirmation on scmino (`/etc/antenna-select/config.toml`) is still the missing truth. antenna-select moved from shari on 2026-10-12. The repo does not record whether the live file was copied from shari or re-seeded with the deploy.sh `port4` seed.
 
-Update 2026-10-23: the PLC #1 firmware also hard-codes `ULTRABEAM_PORT "port4"` (`m5stamp-hf-ctrl/src/config.h:109`, aaceb17, 2026-10-06). The arm's Ultrabeam gates (retracted, commanded, moving, not tuned, settling, offline) apply only while the switch reports port4, so a port-3 truth would silently disable them, and changing it needs a reflash. Its comment says the live antennaselect wiring map targets port4 on 17m, which is bus evidence for the live config but not proof of the physical wiring. In hf_console, `antenna_panel.dart` (`_ports`) and the station schematic (`schematicPorts`) also hard-code port4. `stationportal/internal/inventory/inventory.toml` says port 3.
+Update 2026-10-23: in hf_console, `antenna_panel.dart` (`_ports`) and the station schematic (`schematicPorts`) also hard-code port4. `stationportal/internal/inventory/inventory.toml` says port 3.
 
 Update 2026-10-23: the docs now follow the seed config. Root `CLAUDE.md`, `README.md` and `docs/station-integration-model.md` §7.1 (`wiring_map` and **Passive resources**) say Ultrabeam port 4 as seeded, fan dipole port 6 and dummy load port 1, and on-site confirmation is still open. The port-3 and fan-dipole-port-2 claims above are history. Port 3 is still in the antennaselect reconcile test fixtures and the stationportal inventory note only. Resolved 2026-11-30: a 40 m vertical is now on port 3, so the Ultrabeam is on port 4. The antennaselect config, deploy seed and tests, the portal inventory and hf_console say `port3` = vertical, `port4` = Ultrabeam, `port6` = fan dipole.
-
-## [decision] `60m` in the arm band allow-list
-
-From PRD §2.2/§8 item 17: "the PLC firmware's `SAFE_BANDS` list contains 11 bands including `60m`. The ACOM 1200S covers 10 bands and has no `60m` filter (`set_band` on the PA bridge accepts the same 10). Either drop `60m` from `band_safe`, or check on hardware and document why `60m` operation with the PA is safe. Until resolved, the arm can close on a band the PA does not cover."
-
-Code-check verdict: DECIDED 2026-10-06 — `60m` removed from `SAFE_BANDS` (15 W EIRP allocation, no ACOM 60m band); the band is now derived from `freq_hz`. Previously: `SAFE_BANDS[]` = `160m, 80m, 60m, 40m, 30m, 20m, 17m, 15m, 12m, 10m, 6m` (11 entries, `60m` present).
-
-## [decision] Arm evaluation during a link outage — deliberate contract change needed
-
-From PRD §8 item 4: "current code freezes the relay (§7.2). The recommendation is compute the arm condition always — drop is the safe direction. This is a deliberate contract change. A reimplementation must make it explicitly." **DECIDED 2026-10-06: compute always; drop on link loss** (`src/arm.h`). Related §8 item 3: the error reason for heartbeat staleness ("radio feed stale" is the shipped string. Both related sub-questions were decided 2026-10-06 (aaceb17, `src/arm.h`). The arm ANDs the ant-switch `/status` LWT with its state; the producer is change-only, so there is no age window. An offline or never-seen ant-switch is a readiness gate that reports the fault "antenna switch offline" in `/state.error` (see `m5stamp-hf-ctrl/docs/m5stamp-hf-ctrl-mqtt-api.md` §4)).
 
 ## [requirement] REQ-S6 — handler isolation (messaging-plane robustness)
 
@@ -200,19 +162,13 @@ From PRD §1.4: "A shutdown signal (SIGTERM-class) must interrupt every blocking
 
 ## [requirement] REQ-S11a — local front-panel toggles vs retained-cmd replay
 
-From PRD §2.1: "The front-panel buttons B and C of the PLC directly toggle the PA and TRX remote-on relays. They work with WiFi down. A local toggle made during an MQTT outage is silently reverted on reconnect, because the broker replays the retained `/cmd` intent. A rebuild must reproduce this revert behavior or must consciously change it (for example, re-publish the local intent after the replay). Either way, the rebuild must document the choice. The arm relay stays outside this: no button can force it (REQ-S11)." (REQ-S11 companion: "The arm relay must not be commandable… no arm, disarm, or force action… no local override: no physical control on the device can force it closed.")
+From PRD §2.1: "The front-panel buttons B and C of the PLC directly toggle the PA and TRX remote-on relays. They work with WiFi down. A local toggle made during an MQTT outage is silently reverted on reconnect, because the broker replays the retained `/cmd` intent. A rebuild must reproduce this revert behavior or must consciously change it (for example, re-publish the local intent after the replay). Either way, the rebuild must document the choice."
 
 Code-check verdict: behavior confirmed as still current — `main.cpp` `handleButtons()` runs before the WiFi gate ("so the front-panel buttons work even when WiFi/MQTT are down"), and the retained `/cmd` replay on reconnect re-applies the broker intent.
 
-## [requirement] REQ-S12 — firmware update de-energizes the arm before reboot
-
-From PRD §2.1: "A firmware update must de-energize the arm relay before rebooting. The device then cold-boots with all relays open (REQ-S9) and re-converges from retained MQTT state."
-
-Code-check verdict: implemented in current firmware — `ArduinoOTA.onStart` in `m5stamp-hf-ctrl/src/main.cpp` does `relaySet(RELAY_PA_ARM, false)` (commented best-effort) before the update reboot.
-
 ---
 
-Items from PRD §2.3/§7.2 checked and **dropped as fixed** (not salvaged): "silent arm drop on heartbeat timeout" — the firmware now publishes `"radio feed stale"` in `currentPaArmError`, and flexbridge now republishes `/state` on a heartbeat cadence while the radio link is live (`flexbridge/internal/bridge/bridge.go` + tests). Note (updated 2026-10-23): PLC #1 is no longer on pre-OTA firmware. It was reflashed by 2026-10-03 (scmino broker in `MQTT_HOST`, 4 KB buffer) and has been updated over the air since then (`deploy.sh ota`). The 447ebf4 build was flashed 2026-10-12 (5a7f4a8). Check the running build in `/meta` `device.firmware`. The stale-feed error is now the arm.h hazard "radio feed stale", published in `muehle/hf/pa-arm/state.error`. `currentPaArmError` was removed in aaceb17.
+Note (updated 2026-10-23): PLC #1 is no longer on pre-OTA firmware. It was reflashed by 2026-10-03 (scmino broker in `MQTT_HOST`, 4 KB buffer) and has been updated over the air since then (`deploy.sh ota`). The 447ebf4 build was flashed 2026-10-12 (5a7f4a8). Check the running build in `/meta` `device.firmware`.
 
 # 00-system-overview.md + 02-interface-spec.md + 07-priorities-milestones.md
 > Extracted from PRD (2026-09-03) before PRD deletion. Prose is verbatim PRD text unless marked.
@@ -301,13 +257,9 @@ as activity. Since 41b44b6 and 55f8146 (2026-10-19), neither does a radio link d
 reconnect or a SmartSDR client connect. The idle clock is still not persisted: a restart starts the station active
 with a fresh 30-minute window from process start. The TX deferral still has no timeout.
 
-Update 2026-10-23: since aaceb17 (2026-10-06) the PA half of the first key-up race is mitigated by the
-PLC #1 arm interlock (`m5stamp-hf-ctrl/src/arm.h`). `antenna grounded` and `antenna
-switching` are hazard gates that open the arm relay at once, and `antenna not converged`
-is a readiness gate. The ACOM therefore cannot be armed into a grounded or moving
-switch. Still open: reconciler re-activation is not gated on `settled` (`SwitchSettled`
-is never read), and a barefoot key-up from the FLEX can still go into the grounded
-switch.
+Update 2026-12-07: there is no software PA interlock. Still open: reconciler
+re-activation is not gated on `settled` (`SwitchSettled` is never read), and a key-up
+from the FLEX can still go into the grounded switch.
 
 ## [decision] Antenna-switch wiring: two contested ports (requires on-device confirmation)
 
@@ -460,7 +412,7 @@ From PRD 02 §0.1. Candidate home: appendix of `docs/conventions/band-mode-refer
   else the lowest-index active slice.
 - **Key-up / keying line**: the transceiver's transmit-request signal path — the wire
   that switches the amplifier into transmit. The PA amplifies only while this line is
-  active, so a relay in this line works as the PA arm interlock.
+  active.
 - **IARU Region 1**: the amateur-radio band-allocation plan for Europe, Africa, and
   the Middle East.
 - **DX spot**: a report that says another operator heard a distant ("DX") station on
@@ -493,8 +445,7 @@ PRD 00 §7 items later resolved in code, recorded so nobody re-opens them:
 - **Radio state heartbeat starvation (PRD 00 §7.5, §6).** FIXED: flexbridge now
   republishes `/state` every 5 s while the radio link is live
   (`flexbridge/internal/bridge/bridge.go`, `DefaultStateHeartbeat = 5 * time.Second`,
-  started from `cmd/flexbridge/main.go`), sitting well inside the PA-arm PLC's
-  10 s heartbeat window.
+  started from `cmd/flexbridge/main.go`).
 - **`pelcobridge2` / `muehle/uhf/rotator` retired (2026-10-10).** The UHF pan/tilt
   rotator TUI + rotctld on the shack PC was not in use; the component was removed
   from the repo and the slot from the inventory. UHF az/el rotation is
@@ -679,8 +630,8 @@ actuates real hardware:
 > review. The block below is kept as the audit record.
 
 The IC-9700 bridge puts a **remotely keyable transmitter** on the bus — the radio
-slot `muehle/uhf/radio` is not a telemetry consumer like `hf/pa` and not an
-external-amplifier relay like `hf/pa-arm`: `ptt` keys the transceiver itself. This
+slot `muehle/uhf/radio` is not a telemetry consumer like `hf/pa`: `ptt` keys the
+transceiver itself. This
 block is the plan's R17 gate, landed before any deploy step (its gate 1). The KTD
 numbers cited below are THIS plan's (KTD-4, KTD-5, KTD-7); the register has no KTD
 series of its own — plan-scoped citations are the established pattern here.
@@ -1027,13 +978,12 @@ scmino, and the repo does not record the current settings:
 
 - **Tune hazard (decision, no gate):** `tune` → TGXL `autotune` keys the FLEX over the LAN. The
   station has no PGXL, so nothing puts the ACOM 1200S into standby, and the bridge does not check
-  `hf/pa` / `hf/pa-arm`. The operator must have the PA in standby before tuning.
+  `hf/pa`. The operator must have the PA in standby before tuning.
 - **Units unverified live:** `fwd` (dBm) and `swr` (API says "dB", treated as return loss) are
   converted from the vendor PDF only. Verify with a known carrier before relying on them
   (`printf 'C1|info\nC2|status\n' | nc 192.168.1.145 9010`).
 - **flexbridge overlap:** unknown whether a TGXL tune also shows as `tuning` in flexbridge's
-  `sub atu` status (which `hf/radio/state.tuning` and PLC #1 gate on); PLC #1 also gates on the
-  tuner's own `settling`.
+  `sub atu` status (`hf/radio/state.tuning`).
 - **Antenna routing undecided:** the bridge exposes the TGXL ANT1–3 selection (`antenna`,
   `set_antenna`) but nothing drives it; `antennaselect [tuner_follow]` still only toggles
   `set_inline` for the fan-dipole bands.

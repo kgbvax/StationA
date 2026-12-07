@@ -116,7 +116,7 @@ Retained JSON, published on every (re)connect and again whenever the identity or
 
 ## 5. `/state` — live state
 
-Retained JSON snapshot, QoS 1. Published on every field change and on every (re)connect[; plus a periodic heartbeat every N s if a consumer keys liveness on message recency, e.g. flexbridge's 5 s heartbeat for the PA-arm interlock].
+Retained JSON snapshot, QoS 1. Published on every field change and on every (re)connect[; plus a periodic heartbeat every N s if a consumer keys liveness on message recency, e.g. flexbridge's 5 s heartbeat].
 
 ```json
 {

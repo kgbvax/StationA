@@ -143,7 +143,7 @@ trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}"' EXIT
   echo "fail_safe     = \"on\""
   echo "feeds = ["
   echo "  \"hf/radio\", \"uhf/radio\", \"hf/tuner\","
-  echo "  \"hf/ant-switch\", \"hf/switch\", \"hf/pa-arm\","
+  echo "  \"hf/ant-switch\", \"hf/switch\","
   echo "]"
   echo ""
   echo "# --- antenna power (HF + UHF rotators, Ultrabeam RCU-06) ---"
