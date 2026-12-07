@@ -68,8 +68,8 @@ class TunerPanel extends StatelessWidget {
             children: [
               // Toggle: in line → bypass; bypassed or in standby → back in
               // line (the bridge leaves standby first). antennaselect's
-              // tuner follow only re-sends on a band or antenna change, so
-              // this key is the operator's way back.
+              // tuner follow sends on a band or antenna change and re-sends
+              // only within 2 min of that, so a later press here stands.
               Expanded(child: ElevatedButton(
                 onPressed: online ? () => setInline(!inline) : null,
                 style: AppTheme.actionButton(amber: true, active: !inline),
