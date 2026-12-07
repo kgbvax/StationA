@@ -78,12 +78,26 @@ type PAFollow struct {
 // antenna selection — the ATU only matters when its resource is in circuit. Unlike
 // PAFollow, the tuner /cmd is NOT retained (self-heal from the retained radio/state
 // replay at reconnect). Enabled defaults false; the deploy seed turns it on.
+//
+// ResourceBands replaces ATUBands for one resource: an antenna listed there uses its own
+// band list, the others use ATUBands. At Mühle the fan dipole needs the ATU on 40m and
+// the vertical does not, so the fan dipole has its own list.
 type TunerFollow struct {
-	Enabled   bool     `toml:"enabled"`
-	Slot      string   `toml:"slot"`      // target slot, default "tuner" (canonical role)
-	Resource  string   `toml:"resource"`  // wiring-map resource the ATU serves (e.g. "fan-dipole")
-	Resources []string `toml:"resources"` // further resources the ATU serves (e.g. ["vertical"])
-	ATUBands  []string `toml:"atu_bands"` // non-resonant bands needing the ATU in-line
+	Enabled       bool                `toml:"enabled"`
+	Slot          string              `toml:"slot"`           // target slot, default "tuner" (canonical role)
+	Resource      string              `toml:"resource"`       // wiring-map resource the ATU serves (e.g. "fan-dipole")
+	Resources     []string            `toml:"resources"`      // further resources the ATU serves (e.g. ["vertical"])
+	ATUBands      []string            `toml:"atu_bands"`      // non-resonant bands needing the ATU in-line
+	ResourceBands map[string][]string `toml:"resource_bands"` // per-resource replacement for atu_bands
+}
+
+// BandsFor returns the bands on which the ATU goes in line for resource: its
+// ResourceBands entry when it has one, else ATUBands.
+func (t TunerFollow) BandsFor(resource string) []string {
+	if bands, ok := t.ResourceBands[resource]; ok {
+		return bands
+	}
+	return t.ATUBands
 }
 
 // AllResources returns Resource and Resources, without empty names and duplicates.
@@ -264,6 +278,20 @@ func (c Config) Validate() error {
 		for _, r := range resources {
 			if _, ok := r2p[r]; !ok {
 				problems = append(problems, fmt.Sprintf("tuner_follow resource %q is not in wiring_map", r))
+			}
+		}
+		var keys []string
+		for r := range c.TunerFollow.ResourceBands {
+			keys = append(keys, r)
+		}
+		sort.Strings(keys)
+		for _, r := range keys {
+			found := false
+			for _, x := range resources {
+				found = found || x == r
+			}
+			if !found {
+				problems = append(problems, fmt.Sprintf("tuner_follow.resource_bands: %q is not a tuner_follow resource", r))
 			}
 		}
 	}

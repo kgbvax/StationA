@@ -325,8 +325,10 @@ one of its served resources (`[tuner_follow].resource` plus `[tuner_follow].reso
 `fan-dipole` and `vertical` at Mühle) is the resolved target. The ATU engages when one of
 these resources is selected **and** the band is in
 `[tuner_follow].atu_bands` (`30m`, `60m`, `80m`, `160m` at Mühle); it is bypassed for any other
-selection or band. At Mühle this puts the ATU in line on 30 m with the vertical (the default)
-and with the fan dipole (the alternate), and bypasses it for the vertical on 40 m. Gated on radio online + a known band (§10). The reconciler's cold-switch
+selection or band. A resource with an entry in `[tuner_follow.resource_bands]` uses that band
+list in place of `atu_bands` (at Mühle the fan dipole: `30m`, `40m`, `60m`, `80m`, `160m`).
+At Mühle this puts the ATU in line on 30 m with the vertical (the default) and with the fan
+dipole (the alternate), and on 40 m with the fan dipole, and bypasses it for the vertical on 40 m. Gated on radio online + a known band (§10). The reconciler's cold-switch
 sequencing already withholds a port change during TX, so the ATU is not re-keyed mid-TX.
 
 - Emit `<tuner_follow.slot>/cmd {"action":"set_inline","value": <bool>}` on radio band or

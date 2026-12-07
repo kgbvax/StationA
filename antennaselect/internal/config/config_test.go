@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -261,6 +262,12 @@ func TestExampleConfigValid(t *testing.T) {
 	if got := cfg.TunerFollow.AllResources(); len(got) != 2 || got[0] != "fan-dipole" || got[1] != "vertical" {
 		t.Errorf("tuner_follow resources = %v, want [fan-dipole vertical]", got)
 	}
+	if got := cfg.TunerFollow.BandsFor("fan-dipole"); !slices.Contains(got, "40m") {
+		t.Errorf("tuner_follow bands for fan-dipole = %v, want 40m in it", got)
+	}
+	if got := cfg.TunerFollow.BandsFor("vertical"); slices.Contains(got, "40m") {
+		t.Errorf("tuner_follow bands for vertical = %v, want no 40m", got)
+	}
 	if cfg.StateDir != "/var/lib/antenna-select" {
 		t.Errorf("StateDir = %q", cfg.StateDir)
 	}
@@ -299,5 +306,27 @@ func TestValidateTunerFollowResources(t *testing.T) {
 	unwired.TunerFollow = TunerFollow{Enabled: true, Slot: "tuner", Resource: "fan-dipole", Resources: []string{"ultrabeam"}}
 	if err := unwired.Validate(); err == nil {
 		t.Error("expected error for an unwired tuner_follow resource")
+	}
+	perRes := base()
+	perRes.TunerFollow = TunerFollow{Enabled: true, Slot: "tuner", Resource: "fan-dipole", Resources: []string{"vertical"},
+		ResourceBands: map[string][]string{"fan-dipole": {"40m"}}}
+	if err := perRes.Validate(); err != nil {
+		t.Errorf("resource_bands for a tuner resource: %v", err)
+	}
+	stray := base()
+	stray.TunerFollow = TunerFollow{Enabled: true, Slot: "tuner", Resource: "fan-dipole",
+		ResourceBands: map[string][]string{"vertical": {"40m"}}}
+	if err := stray.Validate(); err == nil {
+		t.Error("expected error for resource_bands on a resource the ATU does not serve")
+	}
+}
+
+func TestTunerFollowBandsFor(t *testing.T) {
+	tf := TunerFollow{ATUBands: []string{"30m"}, ResourceBands: map[string][]string{"fan-dipole": {"30m", "40m"}}}
+	if got := tf.BandsFor("fan-dipole"); len(got) != 2 || got[1] != "40m" {
+		t.Errorf("BandsFor(fan-dipole) = %v, want [30m 40m]", got)
+	}
+	if got := tf.BandsFor("vertical"); len(got) != 1 || got[0] != "30m" {
+		t.Errorf("BandsFor(vertical) = %v, want atu_bands [30m]", got)
 	}
 }

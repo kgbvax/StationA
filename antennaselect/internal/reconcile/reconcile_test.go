@@ -708,3 +708,26 @@ func TestNextTunerFollowBypassesVerticalOn40m(t *testing.T) {
 		t.Errorf("40m on the vertical: expected SetInline=false (bypass), got %v", act.SetInline)
 	}
 }
+
+// Mühle 40m: the fan dipole needs the ATU (resource_bands adds 40m for it), the vertical
+// does not (it keeps atu_bands, without 40m).
+func TestNextTunerFollowInLineFanDipoleOn40mOnly(t *testing.T) {
+	cfg := vertical30mCfg()
+	cfg.TunerFollow.ResourceBands = map[string][]string{"fan-dipole": {"30m", "40m", "60m", "80m", "160m"}}
+	r := New(cfg)
+	act := r.Next(Inputs{RadioOnline: true, RadioBand: "40m", StationActivity: "active",
+		RadioTX: TXReceive, SwitchSelected: "port6", BandChoice: map[string]string{"40m": "port6"}})
+	if act.SetInline == nil || !*act.SetInline {
+		t.Errorf("40m on the fan dipole: expected SetInline=true, got %v", act.SetInline)
+	}
+	act = r.Next(Inputs{RadioOnline: true, RadioBand: "40m", StationActivity: "active",
+		RadioTX: TXReceive, SwitchSelected: "port3"})
+	if act.SetInline == nil || *act.SetInline {
+		t.Errorf("40m on the vertical: expected SetInline=false (bypass), got %v", act.SetInline)
+	}
+	act = r.Next(Inputs{RadioOnline: true, RadioBand: "30m", StationActivity: "active",
+		RadioTX: TXReceive, SwitchSelected: "port3"})
+	if act.SetInline == nil || !*act.SetInline {
+		t.Errorf("30m on the vertical: expected SetInline=true, got %v", act.SetInline)
+	}
+}

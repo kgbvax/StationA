@@ -37,6 +37,8 @@
 #   TUNER_FOLLOW_RESOURCE tuner_follow.resource (default: fan-dipole)
 #   TUNER_FOLLOW_RESOURCES tuner_follow.resources (default: vertical; comma-separated, "" = none)
 #   TUNER_FOLLOW_ATU_BANDS tuner_follow.atu_bands (default: 30m,60m,80m,160m; comma-separated)
+#   TUNER_FOLLOW_RESOURCE_BANDS tuner_follow.resource_bands.<TUNER_FOLLOW_RESOURCE>
+#                         (default: 30m,40m,60m,80m,160m; comma-separated, "" = use atu_bands)
 #   IDLE_TIMEOUT_MINUTES  idle.timeout_minutes (default: 30)
 #   IDLE_HOLD_SLOTS       idle.hold_slots (default: recorder,auto-op = bmrec's HF lab and 75auto; comma-separated, "" = none)
 #
@@ -83,6 +85,7 @@ TUNER_FOLLOW_SLOT="${TUNER_FOLLOW_SLOT:-tuner}"
 TUNER_FOLLOW_RESOURCE="${TUNER_FOLLOW_RESOURCE:-fan-dipole}"
 TUNER_FOLLOW_RESOURCES="${TUNER_FOLLOW_RESOURCES-vertical}"
 TUNER_FOLLOW_ATU_BANDS="${TUNER_FOLLOW_ATU_BANDS:-30m,60m,80m,160m}"
+TUNER_FOLLOW_RESOURCE_BANDS="${TUNER_FOLLOW_RESOURCE_BANDS-30m,40m,60m,80m,160m}"
 IDLE_TIMEOUT_MINUTES="${IDLE_TIMEOUT_MINUTES:-30}"
 IDLE_HOLD_SLOTS="${IDLE_HOLD_SLOTS-recorder,auto-op}"
 
@@ -205,6 +208,12 @@ trap 'rm -f "$SEED_CONFIG" "${UNIT_FILE:-}"' EXIT
   echo "resource  = \"$(toml_escape "$TUNER_FOLLOW_RESOURCE")\""
   echo "resources = $(csv_toml "$TUNER_FOLLOW_RESOURCES")"
   echo "atu_bands = $(csv_toml "$TUNER_FOLLOW_ATU_BANDS")"
+  if [[ -n "$TUNER_FOLLOW_RESOURCE_BANDS" ]]; then
+    echo "# Per-antenna replacement for atu_bands: the fan dipole needs the ATU on 40m,"
+    echo "# the vertical does not (it keeps atu_bands)."
+    echo "[tuner_follow.resource_bands]"
+    echo "\"$(toml_escape "$TUNER_FOLLOW_RESOURCE")\" = $(csv_toml "$TUNER_FOLLOW_RESOURCE_BANDS")"
+  fi
   echo ""
   echo "[idle]"
   echo "# Walk-away safety (model §10): after this many minutes with no radio activity"

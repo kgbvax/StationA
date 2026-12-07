@@ -57,7 +57,7 @@ ssh io@192.168.1.178 'journalctl -u antenna-select -f'
 The seed config bakes the Mühle wiring map and band policy (matching
 `config.example.toml`); the MQTT connection details, `location`/`host`, the
 `[band_follow]` controller map (`resource`/`slot`), and the `[tuner_follow]` binding
-(`resource`/`resources`/`slot`/`atu_bands`) are env-overridable. After the first deploy, edit
+(`resource`/`resources`/`slot`/`atu_bands`, and `resource_bands` for `resource`) are env-overridable. After the first deploy, edit
 `/etc/antenna-select/config.toml` on the device — `deploy.sh` will not overwrite it.
 
 
@@ -126,9 +126,10 @@ The seed config bakes the Mühle wiring map and band policy (matching
   expiring `station_hold` (bmrec's HF lab, slot `recorder`; 75auto, slot `auto-op`, while a session connects or runs) is presence while live
   (`/status` online, `hold_until` in the future, received < 10 min ago); the idle timeout
   runs from when it ends. Anything malformed is no hold. Never above the lock tier.
-- 30/60/80/160m on the fan dipole, and 30m on the vertical, are non-resonant; the
+- 30/40/60/80/160m on the fan dipole, and 30m on the vertical, need the ATU; the
   `[tuner_follow]` binding (`resource` + `resources`: fan-dipole, vertical) engages
-  the `hf/tuner` ATU in-line for those bands and bypasses it otherwise (integration model
+  the `hf/tuner` ATU in-line for those bands and bypasses it otherwise. The fan dipole
+  has its own band list in `[tuner_follow.resource_bands]`, the vertical uses `atu_bands` (integration model
   §7.1 soft binding `tuner.set_inline ← band_policy`), closing the former §10 residual.
 - This reconciler is a coordination single point (§10): if it dies, band-follow, tuner
   inline-follow, and antenna selection stop and the station degrades to manual —
