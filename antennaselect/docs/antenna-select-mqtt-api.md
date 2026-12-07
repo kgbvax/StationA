@@ -336,6 +336,15 @@ sequencing already withholds a port change during TX, so the ATU is not re-keyed
   comes from this reconciler re-resolving on the retained `radio/state` replay at its own
   reconnect, not from a retained `tuner/cmd`. Deduped against the last inline value pushed.
   `true` = ATU in line, `false` = bypass.
+- No emit while the radio transmits (`radio/state.tx`): the intent waits for RX, like the
+  switch port change. The TGXL may ignore a bypass under TX.
+- In-line check: after an intent, the reconciler compares it with `<tuner_follow.slot>/state.inline`.
+  While the two differ, it sends the intent again, 3 s apart, at most 3 times, within 2 min of
+  the intent, and only while the tuner is online (`device_online`), not keying or tuning (`ptt`,
+  `settling`) and the radio is in RX. Each re-send logs a Warn, and one more Warn follows when
+  the tuner still differs after the last one. After the 2 min window the reported state stands,
+  so a later operator INLINE/BYPASS press in hf_console is not reverted. A press inside the
+  window is reverted.
 
 Gated by `[tuner_follow].enabled` (default `true` in the deploy seed; `false` in the built-in
 defaults). The `set_inline` vocabulary matches tgxl-tuner-bridge's `/cmd` contract.
@@ -351,6 +360,7 @@ defaults). The `set_inline` vocabulary matches tgxl-tuner-bridge's `/cmd` contra
 | `muehle/hf/antenna-select/cmd` | operator `request` — tier 2 |
 | `muehle/hf/ant-switch/state` | `selected` — confirm (`settled`: received, gating is backlog) |
 | `muehle/hf/<mqtt.ant_mode_slot>/state` | `ant_mode`, `lock.ground` via `shared/antmode` — lock tier (§5.1); `ant-mode` at Mühle |
+| `muehle/hf/<tuner_follow.slot>/state` | `inline`, `device_online`, `ptt`, `settling`: only for the in-line check (§7); `tuner` at Mühle; subscribed only when `[tuner_follow].enabled` |
 | `muehle/hf/<band_follow.slot>/state` | `device_online`, `retracted`, `lock` — only to re-send a lost unlock re-extend (§5.1); `ant-ctrl` at Mühle; subscribed only when the lock tier and band-follow are both configured |
 | `muehle/hf/<idle.hold_slots[i]>/status` | holder liveness (its LWT) — a station hold is live only while `online` |
 | `muehle/hf/<idle.hold_slots[i]>/state` | `station_hold`, `hold_until` (`holder`, `reason`: logs only) — a live hold is presence (idle-timeout input); `recorder` (bmrec) at Mühle |

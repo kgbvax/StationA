@@ -731,3 +731,22 @@ func TestNextTunerFollowInLineFanDipoleOn40mOnly(t *testing.T) {
 		t.Errorf("30m on the vertical: expected SetInline=true, got %v", act.SetInline)
 	}
 }
+
+// The in-line intent waits for RX: the TGXL may ignore a bypass under TX, and the
+// switch port change waits for RX too (cold-switch).
+func TestNextTunerFollowWithheldDuringTX(t *testing.T) {
+	r := New(vertical30mCfg())
+	act := r.Next(Inputs{RadioOnline: true, RadioBand: "40m", StationActivity: "active",
+		RadioTX: TXTransmit, SwitchSelected: "port6"})
+	if act.SetInline != nil {
+		t.Errorf("during TX: expected no SetInline, got %v", *act.SetInline)
+	}
+	if !act.DeferredForTX {
+		t.Error("during TX: expected the port change to port3 deferred")
+	}
+	act = r.Next(Inputs{RadioOnline: true, RadioBand: "40m", StationActivity: "active",
+		RadioTX: TXReceive, SwitchSelected: "port6"})
+	if act.SetInline == nil || *act.SetInline {
+		t.Errorf("after TX: expected SetInline=false, got %v", act.SetInline)
+	}
+}
