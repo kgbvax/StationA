@@ -47,6 +47,39 @@ void main() {
       expect(mqtt.publishes.first.retain, isFalse);
     });
 
+    testWidgets('BYPASS tap while bypassed puts the tuner back in line', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setTuner(inline: false);
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const TunerPanel()));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('BYPASS'), findsNWidgets(2)); // key + pill suffix
+      await tester.tap(find.widgetWithText(ElevatedButton, 'BYPASS'));
+      await tester.pumpAndSettle();
+
+      expect(mqtt.publishes.length, 1);
+      expect(mqtt.publishes.first.payload, contains('set_inline'));
+      expect(mqtt.publishes.first.payload, contains('true'));
+    });
+
+    testWidgets('STANDBY shows in red, not as BYPASS, and the key leaves it', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setTuner(inline: false, operate: false);
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const TunerPanel()));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('STANDBY'), findsOneWidget);
+      expect(find.textContaining('BYPASS'), findsOneWidget); // the key only
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'BYPASS'));
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes.single.payload, contains('true'));
+    });
+
     testWidgets('locks tune taps while settling', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);

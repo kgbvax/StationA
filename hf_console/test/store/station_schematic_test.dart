@@ -176,6 +176,18 @@ void main() {
       expect(at(3.0), Severity.alarm);
     });
 
+    test('tuner STANDBY is an alarm, bypass is not', () {
+      final s = _store(StationScenario.running);
+      Severity at({required bool operate, required bool inline}) {
+        s.applyState('muehle/hf/tuner',
+            {'device_online': true, 'operate': operate, 'inline': inline, 'swr': 1.0, 'fault': ''});
+        return StationSchematicModel(s).severity('muehle/hf/tuner');
+      }
+
+      expect(at(operate: true, inline: false), Severity.none);
+      expect(at(operate: false, inline: false), Severity.alarm);
+    });
+
     test('PA SWR counts only while keyed', () {
       final s = _store(StationScenario.running);
       s.applyState('muehle/hf/pa', {'device_online': true, 'keyed': 'rx', 'swr': 2.5, 'fault': 'none', 'error': ''});
