@@ -104,6 +104,10 @@ slot      = "tuner"            # tuner slot that receives {action: set_inline} i
 resource  = "fan-dipole"       # engage only when one of these wiring_map resources is selected
 resources = ["vertical"]       # further resources the ATU serves (vertical on 30m)
 atu_bands = ["30m", "60m", "80m", "160m"]  # non-resonant bands needing the ATU in-line
+# Per-antenna replacement for atu_bands. The fan dipole needs the ATU on 40m, the
+# vertical does not, so the fan dipole has its own list and the vertical keeps atu_bands.
+[tuner_follow.resource_bands]
+fan-dipole = ["30m", "40m", "60m", "80m", "160m"]
 
 # --- Idle timeout (walk-away safety, §10) ------------------------------------
 # After this long with no radio activity (a VFO/frequency change or a transmit),
