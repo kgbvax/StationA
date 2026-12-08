@@ -20,6 +20,8 @@ class PaPanel extends StatefulWidget {
 }
 
 class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
+  static const double _modeSwitchWidth = 104;
+
   // Meter ballistics: instant attack, slow release on the bars, and a held
   // peak marker, so a speech/FT8 envelope reads steadily instead of
   // jumping with every /state update.
@@ -100,11 +102,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
 
     void setMode(String value) {
       if (!online) return;
-      mqtt.publish(
-        cmdTopic('hf/pa'),
-        paSetModePayload(value),
-        retain: cmdRetain['muehle/hf/pa']!,
-      );
+      mqtt.publish(cmdTopic('hf/pa'), paSetModePayload(value), retain: cmdRetain['muehle/hf/pa']!);
     }
 
     return CardContainer(
@@ -112,53 +110,77 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          CardHeader(title: 'PA', trailing: DeviceNameLabel(name)),
-          if (status != null) PanelStatusLine(status.$1, color: status.$2),
-          const SizedBox(height: 8),
-          _Meter(
-            label: 'Forward',
-            value: _fwd.bar,
-            max: 1200,
-            unit: 'W',
-            enabled: online,
-            ticks: const [(0, '0'), (500, '500'), (1000, '1000'), (1200, '1200')],
-            fillColor: AppTheme.accent,
-            hotEnd: true,
-            // Always non-null: a marker that vanished at zero would
-            // remove its reserved row and jump the layout. At zero
-            // the triangle parks at the origin instead.
-            marker: _fwd.peakFraction,
-            markerKey: const ValueKey('pa-fwd-peak'),
+          CardHeader(
+            title: 'PA',
+            trailing: status != null ? PanelStatusLine(status.$1, color: status.$2) : DeviceNameLabel(name),
           ),
-          const SizedBox(height: 10),
-          _Meter(
-            label: 'SWR',
-            value: _swr.bar,
-            // SWR cannot go below 1.0 — the scale starts there, so
-            // a perfect match reads as an empty bar.
-            min: 1.0,
-            max: 4.0,
-            unit: '',
-            enabled: online,
-            ticks: const [(1.0, '1.0'), (1.5, '1.5'), (2.0, '2.0'), (3.0, '3.0'), (4.0, '4.0')],
-            // Normal is calm: the bar turns amber only from 2.0 and red
-            // from 3.0, the thresholds of the tuner panel and schematic.
-            fillColor: _swr.bar >= 3.0
-                ? AppTheme.red
-                : _swr.bar >= 2.0
-                    ? AppTheme.amber
-                    : AppTheme.accent,
-            marker: _swr.peakFraction,
-            markerKey: const ValueKey('pa-swr-peak'),
-          ),
-          const SizedBox(height: 12),
-          TwoWaySwitch(
-            key: const ValueKey('pa-mode-switch'),
-            first: 'Operate',
-            second: 'Standby',
-            semanticsLabel: 'PA mode',
-            value: mode == null ? null : mode == 'operate',
-            onChanged: online ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
+          const SizedBox(height: 2),
+          // The mode switch stands beside the meters, Operate above Standby,
+          // and spans both meter rows (Positioned top/bottom): it never sets
+          // the card's height, and the bars keep most of the width.
+          Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: _modeSwitchWidth + 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _Meter(
+                      label: 'Forward',
+                      value: _fwd.bar,
+                      max: 1200,
+                      unit: 'W',
+                      enabled: online,
+                      ticks: const [(0, '0'), (500, '500'), (1000, '1000'), (1200, '1200')],
+                      fillColor: AppTheme.accent,
+                      hotEnd: true,
+                      // Always non-null: a marker that vanished at zero would
+                      // remove its reserved row and jump the layout. At zero
+                      // the triangle parks at the origin instead.
+                      marker: _fwd.peakFraction,
+                      markerKey: const ValueKey('pa-fwd-peak'),
+                    ),
+                    const SizedBox(height: 6),
+                    _Meter(
+                      label: 'SWR',
+                      value: _swr.bar,
+                      // SWR cannot go below 1.0 — the scale starts there, so
+                      // a perfect match reads as an empty bar.
+                      min: 1.0,
+                      max: 4.0,
+                      unit: '',
+                      enabled: online,
+                      ticks: const [(1.0, '1.0'), (1.5, '1.5'), (2.0, '2.0'), (3.0, '3.0'), (4.0, '4.0')],
+                      // Normal is calm: the bar turns amber only from 2.0 and red
+                      // from 3.0, the thresholds of the tuner panel and schematic.
+                      fillColor: _swr.bar >= 3.0
+                          ? AppTheme.red
+                          : _swr.bar >= 2.0
+                          ? AppTheme.amber
+                          : AppTheme.accent,
+                      marker: _swr.peakFraction,
+                      markerKey: const ValueKey('pa-swr-peak'),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                width: _modeSwitchWidth,
+                child: TwoWaySwitch(
+                  key: const ValueKey('pa-mode-switch'),
+                  first: 'Operate',
+                  second: 'Standby',
+                  semanticsLabel: 'PA mode',
+                  vertical: true,
+                  value: mode == null ? null : mode == 'operate',
+                  onChanged: online ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -169,7 +191,14 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
   /// show. Operate and standby are normal and get no line; neither does a
   /// key-up (the RX/TX annunciator in the top bar shows transmit).
   (String, Color)? _statusLine(
-      bool online, String name, String fault, String error, String? paRelayState, String? paPower, String keyed) {
+    bool online,
+    String name,
+    String fault,
+    String error,
+    String? paRelayState,
+    String? paPower,
+    String keyed,
+  ) {
     final hasFault = fault.isNotEmpty && fault != 'none';
     final faultText = hasFault ? 'Fault: ${sentenceCase(error.isNotEmpty ? error : fault)}.' : null;
     if (!online) {
@@ -203,10 +232,7 @@ class _Ballistics {
   double peak;
   DateTime? _peakAt;
 
-  _Ballistics({required this.min, required this.max})
-      : _live = min,
-        bar = min,
-        peak = min;
+  _Ballistics({required this.min, required this.max}) : _live = min, bar = min, peak = min;
 
   double get _span => max - min;
 
@@ -329,7 +355,13 @@ class _Meter extends StatelessWidget {
                     left: 0,
                     right: 0,
                     height: _barHeight,
-                    child: Container(decoration: BoxDecoration(color: AppTheme.pane, borderRadius: BorderRadius.circular(4), border: Border.all(color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine))),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: AppTheme.pane,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine),
+                      ),
+                    ),
                   ),
                   Positioned(
                     top: markerSpace,
@@ -338,7 +370,9 @@ class _Meter extends StatelessWidget {
                     height: _barHeight,
                     child: Container(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: hotEnd ? [fillColor, fillColor, AppTheme.orange] : [fillColor, fillColor]),
+                        gradient: LinearGradient(
+                          colors: hotEnd ? [fillColor, fillColor, AppTheme.orange] : [fillColor, fillColor],
+                        ),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),

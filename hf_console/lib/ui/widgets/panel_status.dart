@@ -39,20 +39,28 @@ class DeviceNameLabel extends StatelessWidget {
       Text(name, style: AppTheme.mono(12, color: AppTheme.txtMute, weight: FontWeight.w500));
 }
 
-/// One plain sentence under the card header for a state the controls cannot
-/// show (offline, a fault, a warning). Normal states get no line.
+/// One plain sentence in the card header, in place of the device name, for
+/// a state the controls cannot show (offline, a fault, a warning). Normal
+/// states get no sentence. It sits in the header row so a status never
+/// makes the card taller; a long one is cut with an ellipsis (the fault
+/// list holds the full text). Pass it as [CardHeader.trailing].
 class PanelStatusLine extends StatelessWidget {
   final String text;
   final Color color;
   const PanelStatusLine(this.text, {super.key, required this.color});
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text(
-          text,
-          key: const ValueKey('panel-status-line'),
-          style: AppTheme.body(14, color: color, weight: FontWeight.w600),
+  Widget build(BuildContext context) => Flexible(
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Text(
+            text,
+            key: const ValueKey('panel-status-line'),
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTheme.body(13, color: color, weight: FontWeight.w600),
+          ),
         ),
       );
 }

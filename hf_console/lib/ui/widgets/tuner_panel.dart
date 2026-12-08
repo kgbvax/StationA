@@ -54,8 +54,10 @@ class TunerPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          CardHeader(title: 'Tuner', trailing: DeviceNameLabel(name)),
-          if (status != null) PanelStatusLine(status.$1, color: status.$2),
+          CardHeader(
+            title: 'Tuner',
+            trailing: status != null ? PanelStatusLine(status.$1, color: status.$2) : DeviceNameLabel(name),
+          ),
           const SizedBox(height: 10),
           Row(
             children: [

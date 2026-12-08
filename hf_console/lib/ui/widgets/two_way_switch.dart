@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 
 /// One shape for every two-way switch on the HF page (PA operate/standby,
-/// tuner in line/bypass): two segments side by side, the live position in
+/// tuner in line/bypass): two segments side by side (or stacked, [vertical]), the live position in
 /// the one selected style the console uses for a chosen normal state (accent
 /// fill, `actionButton(active: true)`). Neither position is a warning, so
 /// neither gets amber or red.
@@ -22,6 +22,10 @@ class TwoWaySwitch extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
   final String semanticsLabel;
 
+  /// Stack the segments, [first] on top, where width is short (the PA
+  /// switch beside its meters). The look and behaviour stay the same.
+  final bool vertical;
+
   const TwoWaySwitch({
     super.key,
     required this.first,
@@ -29,6 +33,7 @@ class TwoWaySwitch extends StatelessWidget {
     required this.value,
     required this.onChanged,
     required this.semanticsLabel,
+    this.vertical = false,
   });
 
   static const double height = 44;
@@ -42,18 +47,23 @@ class TwoWaySwitch extends StatelessWidget {
       label: semanticsLabel,
       enabled: enabled,
       child: Container(
-        height: height,
+        height: vertical ? null : height,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: AppTheme.pane,
           border: Border.all(color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine, width: 1.4),
           borderRadius: BorderRadius.circular(4),
         ),
-        child: Row(
+        child: Flex(
+          direction: vertical ? Axis.vertical : Axis.horizontal,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(child: _segment(first, true, shown == true, enabled)),
-            Container(width: 1.4, color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine),
+            Container(
+              width: vertical ? null : 1.4,
+              height: vertical ? 1.4 : null,
+              color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine,
+            ),
             Expanded(child: _segment(second, false, shown == false, enabled)),
           ],
         ),
@@ -65,8 +75,8 @@ class TwoWaySwitch extends StatelessWidget {
     final Color fg = selected
         ? AppTheme.activeButtonText
         : enabled
-            ? AppTheme.txt
-            : AppTheme.txtFaint;
+        ? AppTheme.txt
+        : AppTheme.txtFaint;
     return Semantics(
       button: true,
       selected: selected,
