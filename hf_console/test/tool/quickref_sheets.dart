@@ -273,7 +273,7 @@ Seeded _hf() {
       {'id': 2, 'name': 'QRZ?', 'duration_ms': 1300},
     ],
   });
-  // In-line tuner at a healthy SWR: plain TGXL pill, no BYPASS/TUNING suffix.
+  // In-line tuner at a healthy SWR: no status line under the header.
   s.store.applyState('muehle/hf/tuner', {
     ...?s.store.slots['muehle/hf/tuner']?.state,
     'inline': true,
@@ -385,8 +385,8 @@ final quickrefSheets = <Sheet>[
           UnionAnchor([ButtonAnchor('80m', inside: TrxPanel), ButtonAnchor('10m', inside: TrxPanel)])),
       Callout('Voice keyer (DVK)', 'Tap to play. Hold to auto-repeat. Double-tap to set memory and repeat time.',
           UnionAnchor([ButtonAnchor('CQ contest', inside: DvkPanel), ButtonAnchor('STOP', inside: DvkPanel)])),
-      Callout('TUNE', 'Starts a tune cycle and keys the radio. Put the PA in standby first.',
-          ButtonAnchor('TUNE', inside: TunerPanel)),
+      Callout('Tune', 'Starts a tune cycle and keys the radio. Put the PA in standby first.',
+          ButtonAnchor('Tune', inside: TunerPanel)),
       Callout('RX ANT', 'Tap to switch the receive antenna between ANT 1 and RX A',
           ButtonAnchor('ANT 1', inside: TrxPanel)),
       Callout('MIC profiles', 'Hold to rebind', typeAnchor(MicProfileRow)),

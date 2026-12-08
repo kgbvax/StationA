@@ -9,8 +9,8 @@ import '../../mqtt/mqtt_service.dart';
 import '../../store/wiring.dart';
 import '../theme.dart';
 import 'card_container.dart';
-import 'stepped_pulse.dart';
-import 'status_pill.dart';
+import 'panel_status.dart';
+import 'two_way_switch.dart';
 
 class PaPanel extends StatefulWidget {
   const PaPanel({super.key});
@@ -20,6 +20,8 @@ class PaPanel extends StatefulWidget {
 }
 
 class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
+  static const double _modeSwitchWidth = 104;
+
   // Meter ballistics: instant attack, slow release on the bars, and a held
   // peak marker, so a speech/FT8 envelope reads steadily instead of
   // jumping with every /state update.
@@ -75,7 +77,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
 
     final slot = store.slots['muehle/hf/pa'];
     final online = (slot?.isOnline ?? false) && store.linkUp;
-    final mode = store.stateValueAs<String>('muehle/hf/pa', 'mode') ?? 'standby';
+    final mode = store.stateValueAs<String>('muehle/hf/pa', 'mode');
     final keyed = store.stateValueAs<String>('muehle/hf/pa', 'keyed') ?? 'rx';
     final fault = store.stateValueAs<String>('muehle/hf/pa', 'fault') ?? 'none';
     final error = store.stateValueAs<String>('muehle/hf/pa', 'error') ?? '';
@@ -95,16 +97,12 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     _swr.sample(swr, now);
     _syncDecayTicker();
 
-    final (suffix, suffixColor) =
-        _paState(keyed, fault, error, paRelayState, paPower) ?? ('', null);
+    final name = deviceName(store, 'muehle/hf/pa', 'ACOM 1200S');
+    final status = _statusLine(online, name, fault, error, paRelayState, paPower, keyed);
 
     void setMode(String value) {
       if (!online) return;
-      mqtt.publish(
-        cmdTopic('hf/pa'),
-        paSetModePayload(value),
-        retain: cmdRetain['muehle/hf/pa']!,
-      );
+      mqtt.publish(cmdTopic('hf/pa'), paSetModePayload(value), retain: cmdRetain['muehle/hf/pa']!);
     }
 
     return CardContainer(
@@ -114,48 +112,53 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
         children: [
           CardHeader(
             title: 'PA',
-            trailing: StatusPill(
-              slots: const ['muehle/hf/pa'],
-              label: 'ACOM 1200S',
-              suffix: suffix.isEmpty ? null : suffix,
-              suffixColor: suffixColor,
-              stickySuffix: true, // FAULT diagnoses survive a dead link
-            ),
+            trailing: status != null ? PanelStatusLine(status.$1, color: status.$2) : DeviceNameLabel(name),
           ),
-          // The mode switch spans both meter rows: it sizes to the meters
-          // (Positioned top/bottom), so it never sets the card's height.
+          const SizedBox(height: 2),
+          // The mode switch stands beside the meters, Operate above Standby,
+          // and spans both meter rows (Positioned top/bottom): it never sets
+          // the card's height, and the bars keep most of the width.
           Stack(
             children: [
               Padding(
-                padding: const EdgeInsets.only(right: _PaModeSwitch.width + 10),
+                padding: const EdgeInsets.only(right: _modeSwitchWidth + 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _Meter(
+                      label: 'Forward',
                       value: _fwd.bar,
                       max: 1200,
-                      unit: 'W FWD',
+                      unit: 'W',
+                      enabled: online,
                       ticks: const [(0, '0'), (500, '500'), (1000, '1000'), (1200, '1200')],
-                      fillColor: AppTheme.green,
-                      compact: true,
+                      fillColor: AppTheme.accent,
+                      hotEnd: true,
                       // Always non-null: a marker that vanished at zero would
                       // remove its reserved row and jump the layout. At zero
                       // the triangle parks at the origin instead.
                       marker: _fwd.peakFraction,
                       markerKey: const ValueKey('pa-fwd-peak'),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 6),
                     _Meter(
+                      label: 'SWR',
                       value: _swr.bar,
                       // SWR cannot go below 1.0 — the scale starts there, so
                       // a perfect match reads as an empty bar.
                       min: 1.0,
                       max: 4.0,
-                      unit: 'SWR',
-                      ticks: const [(1.0, '1.0'), (1.5, '1.5'), (3.0, '3.0'), (4.0, '4.0')],
-                      fillColor: AppTheme.amber,
-                      compact: true,
+                      unit: '',
+                      enabled: online,
+                      ticks: const [(1.0, '1.0'), (1.5, '1.5'), (2.0, '2.0'), (3.0, '3.0'), (4.0, '4.0')],
+                      // Normal is calm: the bar turns amber only from 2.0 and red
+                      // from 3.0, the thresholds of the tuner panel and schematic.
+                      fillColor: _swr.bar >= 3.0
+                          ? AppTheme.red
+                          : _swr.bar >= 2.0
+                          ? AppTheme.amber
+                          : AppTheme.accent,
                       marker: _swr.peakFraction,
                       markerKey: const ValueKey('pa-swr-peak'),
                     ),
@@ -166,10 +169,14 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                 top: 0,
                 bottom: 0,
                 right: 0,
-                width: _PaModeSwitch.width,
-                child: _PaModeSwitch(
+                width: _modeSwitchWidth,
+                child: TwoWaySwitch(
                   key: const ValueKey('pa-mode-switch'),
-                  operate: mode == 'operate',
+                  first: 'Operate',
+                  second: 'Standby',
+                  semanticsLabel: 'PA mode',
+                  vertical: true,
+                  value: mode == null ? null : mode == 'operate',
                   onChanged: online ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
                 ),
               ),
@@ -180,161 +187,30 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     );
   }
 
-  /// Irregular states only — the pill shows the plain green device name
-  /// while the amp is online and unremarkable (operate or standby), so
-  /// regular states return null. Offline is the pill's own concern.
-  (String, Color)? _paState(String keyed, String fault, String error, String? paRelayState, String? paPower) {
-    if (fault.isNotEmpty && fault != 'none') {
-      final label = error.isNotEmpty ? error.toUpperCase() : fault.toUpperCase();
-      return (label, AppTheme.red);
+  /// The one status sentence, for what the meters and the switch cannot
+  /// show. Operate and standby are normal and get no line; neither does a
+  /// key-up (the RX/TX annunciator in the top bar shows transmit).
+  (String, Color)? _statusLine(
+    bool online,
+    String name,
+    String fault,
+    String error,
+    String? paRelayState,
+    String? paPower,
+    String keyed,
+  ) {
+    final hasFault = fault.isNotEmpty && fault != 'none';
+    final faultText = hasFault ? 'Fault: ${sentenceCase(error.isNotEmpty ? error : fault)}.' : null;
+    if (!online) {
+      // A device-reported fault may be why the amp is unreachable: keep it.
+      return ('$name is offline.${faultText != null ? ' Last $faultText' : ''}', AppTheme.red);
     }
-    // A live transmit outranks relay/power plumbing: an amber 'relay off'
-    // suffix must never sit where red 'TX' belongs — the relay bookkeeping is
-    // the subordinate fact of the two.
-    if (keyed == 'tx') return ('TX', AppTheme.red);
-    if (paRelayState == null) return ('RELAY ?', AppTheme.amber);
-    if (paRelayState == 'off') return ('PA RELAY OFF', AppTheme.amber);
-    if (paPower == 'off') return ('PA OFF', AppTheme.amber);
-    if (keyed == 'inhibited') return ('INHIBITED', AppTheme.amber);
+    if (faultText != null) return (faultText, AppTheme.red);
+    if (paRelayState == null) return ('PA remote-on relay state is unknown.', AppTheme.amber);
+    if (paRelayState == 'off') return ('PA remote-on relay is off.', AppTheme.amber);
+    if (paPower == 'off') return ('PA is switched off.', AppTheme.amber);
+    if (keyed == 'inhibited') return ('Transmit is inhibited.', AppTheme.amber);
     return null;
-  }
-}
-
-/// The PA mode as one two-position lever switch: OPERATE up, STANDBY down.
-///
-/// One control, because the amp has one mode: two buttons showed the same
-/// fact twice and asked which one was lit. The thumb carries the live mode's
-/// colour: cyan for OPERATE, the slow amber pulse for STANDBY (the deliberate
-/// not-TX-ready state, as on the amber keys elsewhere). The track shows the other
-/// position's word faintly, so the target of a flip is always visible.
-///
-/// A tap anywhere flips it; a vertical drag sets the position it points to.
-/// The thumb follows the bus, not the gesture: it moves when the bridge
-/// reports the new mode. Disabled (offline, link down) it holds the last mode
-/// in solid colour without the pulse, as the old disabled key did.
-class _PaModeSwitch extends StatefulWidget {
-  static const double width = 96;
-
-  final bool operate;
-
-  /// Null disables the switch.
-  final ValueChanged<bool>? onChanged;
-
-  const _PaModeSwitch({super.key, required this.operate, required this.onChanged});
-
-  @override
-  State<_PaModeSwitch> createState() => _PaModeSwitchState();
-}
-
-class _PaModeSwitchState extends State<_PaModeSwitch> {
-  final SteppedPulse _pulse = SteppedPulse(halfPeriod: const Duration(milliseconds: 1440));
-  static const double _inset = 3;
-  double _dragDy = 0;
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  void _set(bool operate) {
-    if (operate != widget.operate) widget.onChanged?.call(operate);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onChanged != null;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final pulsing = !widget.operate && enabled && !reduceMotion;
-    if (pulsing) {
-      _pulse.start();
-    } else {
-      _pulse.stop();
-    }
-
-    final labelStyle = AppTheme.mono(14, weight: FontWeight.w600);
-    Widget word(String text, Color color) =>
-        Center(child: Text(text, maxLines: 1, style: labelStyle.copyWith(color: color)));
-    final idleWord = enabled ? AppTheme.txtMute : AppTheme.txtFaint;
-    final amberDim = Color.lerp(AppTheme.amber, AppTheme.pane, 0.55)!;
-
-    return Semantics(
-      container: true,
-      button: true,
-      enabled: enabled,
-      toggled: widget.operate,
-      label: 'PA operate',
-      value: widget.operate ? 'operate' : 'standby',
-      excludeSemantics: true,
-      child: Tooltip(
-        message: enabled ? '' : 'PA offline — mode unchangeable',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? () => _set(!widget.operate) : null,
-          // Direction from the distance travelled, or from the fling speed
-          // for a short flick; a drag that barely moved does nothing.
-          onVerticalDragStart: enabled ? (_) => _dragDy = 0 : null,
-          onVerticalDragUpdate: enabled ? (d) => _dragDy += d.delta.dy : null,
-          onVerticalDragEnd: enabled
-              ? (d) {
-                  final v = d.primaryVelocity ?? 0;
-                  if (_dragDy.abs() >= 12) {
-                    _set(_dragDy < 0);
-                  } else if (v.abs() > 200) {
-                    _set(v < 0);
-                  }
-                }
-              : null,
-          child: Container(
-            // The track is recessed (page colour, darker than the pane the
-            // keys sit on), so it reads as a slot the thumb travels in.
-            decoration: BoxDecoration(
-              color: AppTheme.page,
-              border: Border.all(color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine, width: 1.4),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            padding: const EdgeInsets.all(_inset),
-            child: LayoutBuilder(
-              builder: (context, c) {
-                final half = c.maxHeight / 2;
-                return Stack(
-                  children: [
-                    // The idle words sit in the track; the thumb covers its own.
-                    Positioned(top: 0, left: 0, right: 0, height: half, child: word('OPERATE', idleWord)),
-                    Positioned(bottom: 0, left: 0, right: 0, height: half, child: word('STANDBY', idleWord)),
-                    AnimatedPositioned(
-                      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 140),
-                      curve: Curves.easeOut,
-                      top: widget.operate ? 0 : half,
-                      left: 0,
-                      right: 0,
-                      height: half,
-                      child: RepaintBoundary(
-                        child: AnimatedBuilder(
-                          animation: _pulse,
-                          builder: (context, _) {
-                            final Color fill = widget.operate
-                                ? (enabled ? AppTheme.accent : Color.lerp(AppTheme.accent, AppTheme.pane, 0.45)!)
-                                : pulsing
-                                    ? Color.lerp(amberDim, AppTheme.amber, _pulse.value)!
-                                    : AppTheme.amber;
-                            return Container(
-                              key: const ValueKey('pa-mode-thumb'),
-                              decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(2)),
-                              child: word(widget.operate ? 'OPERATE' : 'STANDBY', AppTheme.activeButtonText),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -356,10 +232,7 @@ class _Ballistics {
   double peak;
   DateTime? _peakAt;
 
-  _Ballistics({required this.min, required this.max})
-      : _live = min,
-        bar = min,
-        peak = min;
+  _Ballistics({required this.min, required this.max}) : _live = min, bar = min, peak = min;
 
   double get _span => max - min;
 
@@ -390,62 +263,84 @@ class _Ballistics {
 }
 
 class _Meter extends StatelessWidget {
+  final String label;
   final double value;
   final double min;
   final double max;
   final String unit;
 
+  /// False while the PA is offline: no value, no fill, no marker, greyed
+  /// text. A stale reading from a dead amp is not shown as live.
+  final bool enabled;
+
   /// Scale labels as (value, text). Each label sits at its value's true
   /// position on the bar, so the ticks line up with the fill and markers.
   final List<(double, String)> ticks;
   final Color fillColor;
-  final bool compact;
 
-  /// Optional peak marker, as a fraction of the scale (0..1): a downward
-  /// triangle above the bar. Its row is reserved only while [marker] is
-  /// non-null, so a meter whose marker toggles to null at zero would jump
-  /// its layout — pass 0 there and the marker parks at the origin.
-  final double? marker;
+  /// Blend the fill into orange toward full scale (the power meter's hot end).
+  final bool hotEnd;
+
+  /// Peak marker, as a fraction of the scale (0..1): a downward triangle
+  /// above the bar. Its row is always reserved; at zero the marker parks
+  /// at the origin.
+  final double marker;
   final Key? markerKey;
 
   const _Meter({
+    required this.label,
     required this.value,
     this.min = 0,
     required this.max,
     required this.unit,
+    required this.enabled,
     required this.ticks,
     required this.fillColor,
-    this.compact = false,
-    this.marker,
+    this.hotEnd = false,
+    required this.marker,
     this.markerKey,
   });
 
   static const double _markerSize = 7;
   static const double _markerGap = 1;
+  static const double _barHeight = 8;
 
   @override
   Widget build(BuildContext context) {
-    final fraction = _fractionOf(value);
-    final valueStyle = AppTheme.mono(compact ? 18 : 24, weight: FontWeight.w700);
-    final unitStyle = AppTheme.mono(compact ? 11 : 13, color: AppTheme.txtFaint);
-    final labelStyle = AppTheme.mono(compact ? 9 : 11, color: AppTheme.txtFaint);
-    final barHeight = compact ? 8.0 : 12.0;
+    final fraction = enabled ? _fractionOf(value) : 0.0;
+    // txtMute holds at least 4.5:1 on the card in every scheme; txtFaint
+    // does not, so it is used only for the greyed-out offline panel.
+    final textColor = enabled ? AppTheme.txt : AppTheme.txtFaint;
+    final subColor = enabled ? AppTheme.txtMute : AppTheme.txtFaint;
+    final valueStyle = AppTheme.mono(18, weight: FontWeight.w700, color: textColor);
+    final unitStyle = AppTheme.mono(13, color: subColor);
+    final labelStyle = AppTheme.mono(13, color: subColor, weight: FontWeight.w500);
+    final tickStyle = AppTheme.mono(11, color: subColor);
 
-    final markerSpace = marker != null ? _markerSize + _markerGap : 0.0;
-    final stackHeight = barHeight + markerSpace;
+    const markerSpace = _markerSize + _markerGap;
+    const stackHeight = _barHeight + markerSpace;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(text: value.toStringAsFixed(value < 10 ? 1 : 0), style: valueStyle),
-              TextSpan(text: ' $unit', style: unitStyle),
-            ],
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(label, style: labelStyle),
+            const Spacer(),
+            Text.rich(
+              key: ValueKey('pa-meter-value-$label'),
+              TextSpan(
+                children: [
+                  TextSpan(text: enabled ? value.toStringAsFixed(value < 10 ? 1 : 0) : '–', style: valueStyle),
+                  if (enabled && unit.isNotEmpty) TextSpan(text: ' $unit', style: unitStyle),
+                ],
+              ),
+            ),
+          ],
         ),
-        SizedBox(height: compact ? 2 : 3),
+        const SizedBox(height: 2),
         SizedBox(
           key: const ValueKey('pa-meter-stack'),
           height: stackHeight,
@@ -459,33 +354,45 @@ class _Meter extends StatelessWidget {
                     top: markerSpace,
                     left: 0,
                     right: 0,
-                    height: barHeight,
-                    child: Container(decoration: BoxDecoration(color: AppTheme.pane, borderRadius: BorderRadius.circular(4), border: Border.all(color: AppTheme.cardLine))),
+                    height: _barHeight,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: AppTheme.pane,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine),
+                      ),
+                    ),
                   ),
                   Positioned(
                     top: markerSpace,
                     left: 0,
                     width: fraction * w,
-                    height: barHeight,
+                    height: _barHeight,
                     child: Container(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [fillColor, fillColor, AppTheme.orange]),
+                        gradient: LinearGradient(
+                          colors: hotEnd ? [fillColor, fillColor, AppTheme.orange] : [fillColor, fillColor],
+                        ),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
                   ),
-                  if (marker != null)
-                    Positioned(
-                      top: 0,
-                      left: _markerLeft(marker!, w),
-                      child: _TriangleMarker(key: markerKey, color: AppTheme.txt, pointDown: true, size: _markerSize),
+                  Positioned(
+                    top: 0,
+                    left: _markerLeft(enabled ? marker : 0, w),
+                    child: _TriangleMarker(
+                      key: markerKey,
+                      color: enabled ? AppTheme.txt : Colors.transparent,
+                      pointDown: true,
+                      size: _markerSize,
                     ),
+                  ),
                 ],
               );
             },
           ),
         ),
-        SizedBox(height: compact ? 2 : 3),
+        const SizedBox(height: 2),
         // Alignment(-1 + 2f) anchors the label's own f-point at f of the
         // width: the first label stays flush left, the last flush right,
         // and a middle label lands within a few px of its true position.
@@ -495,7 +402,7 @@ class _Meter extends StatelessWidget {
               Align(
                 alignment: Alignment(-1 + 2 * _fractionOf(v), 0),
                 heightFactor: 1,
-                child: Text(text, style: labelStyle),
+                child: Text(text, style: tickStyle),
               ),
           ],
         ),

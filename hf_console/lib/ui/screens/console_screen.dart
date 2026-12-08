@@ -917,8 +917,10 @@ class _NavTab extends StatelessWidget {
             label,
             style: AppTheme.body(
               isPhone ? 16 : 20,
-              color: active ? AppTheme.txt : AppTheme.txtMute,
-              weight: active ? FontWeight.w700 : FontWeight.w600,
+              // Inactive tabs in full text colour too: the accent underline
+              // and the pane fill mark the open page, not dimmed text.
+              color: AppTheme.txt,
+              weight: active ? FontWeight.w700 : FontWeight.w500,
               letterSpacing: 0.04,
             ),
           ),
@@ -928,7 +930,7 @@ class _NavTab extends StatelessWidget {
   }
 }
 
-/// Annunciator tile, pinned to the right of the top bar: dim RX while no carrier is up,
+/// Annunciator, pinned to the right of the top bar: plain RX text (no tile) while no carrier is up,
 /// lit solid red TX / TUNE while any RF path reports one (see
 /// [BusStore.rfState]). Always present, so the bar never reflows on key-up.
 class _RfAnnunciator extends StatelessWidget {
@@ -950,9 +952,11 @@ class _RfAnnunciator extends StatelessWidget {
       // sizes it to its label (floored by the min constraints).
       constraints: const BoxConstraints(minWidth: 72, minHeight: 48),
       padding: const EdgeInsets.symmetric(horizontal: 12),
+      // A status, not a key: unlit (RX) it has no fill and no border, so it
+      // does not read as a button; lit (TX, TUNE) it is the solid red tile.
       decoration: BoxDecoration(
-        color: lit ? AppTheme.red : AppTheme.pane,
-        border: Border.all(color: lit ? AppTheme.red : AppTheme.cardLine),
+        color: lit ? AppTheme.red : null,
+        border: Border.all(color: lit ? AppTheme.red : Colors.transparent),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Center(
@@ -961,7 +965,7 @@ class _RfAnnunciator extends StatelessWidget {
         child: Text(
           label,
           style: AppTheme.display(20,
-              color: lit ? AppTheme.activeButtonText : AppTheme.txtFaint,
+              color: lit ? AppTheme.activeButtonText : AppTheme.txtMute,
               weight: FontWeight.w700,
               letterSpacing: 0.1),
         ),

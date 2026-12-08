@@ -5,7 +5,8 @@ import '../../mqtt/mqtt_service.dart';
 import '../../store/wiring.dart';
 import '../theme.dart';
 import 'card_container.dart';
-import 'status_pill.dart';
+import 'panel_status.dart';
+import 'two_way_switch.dart';
 
 class TunerPanel extends StatelessWidget {
   const TunerPanel({super.key});
@@ -25,8 +26,8 @@ class TunerPanel extends StatelessWidget {
     final fault = store.stateValueAs<String>('muehle/hf/tuner', 'fault') ?? '';
     final swr = store.stateValueAs<num>('muehle/hf/tuner', 'swr')?.toDouble() ?? 1.0;
 
-    final (suffix, suffixColor) =
-        _tunerState(inline, standby, settling, fault, swr) ?? ('', null);
+    final name = deviceName(store, 'muehle/hf/tuner', 'TGXL');
+    final status = _statusLine(online, name, standby, fault, swr);
 
     void setInline(bool value) {
       if (!online) return;
@@ -55,31 +56,34 @@ class TunerPanel extends StatelessWidget {
         children: [
           CardHeader(
             title: 'Tuner',
-            trailing: StatusPill(
-              slots: const ['muehle/hf/tuner'],
-              label: 'TGXL',
-              suffix: suffix.isEmpty ? null : suffix,
-              suffixColor: suffixColor,
-              stickySuffix: true, // FAULT survives a dead link
-            ),
+            trailing: status != null ? PanelStatusLine(status.$1, color: status.$2) : DeviceNameLabel(name),
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              // Toggle: in line → bypass; bypassed or in standby → back in
-              // line (the bridge leaves standby first). antennaselect's
-              // tuner follow sends on a band or antenna change and re-sends
-              // only within 2 min of that, so a later press here stands.
-              Expanded(child: ElevatedButton(
-                onPressed: online ? () => setInline(!inline) : null,
-                style: AppTheme.actionButton(amber: true, active: !inline),
-                child: const Text('BYPASS'),
-              )),
+              // In line / bypass is the tuner's two-way switch, the same
+              // shape as the PA's operate / standby. In standby (antennas
+              // disconnected) neither position is lit; "In line" leaves
+              // standby first (bridge: operate set=1, then bypass set=0).
+              // antennaselect's tuner follow sends on a band or antenna
+              // change and re-sends only within 2 min of that, so a later
+              // press here stands.
+              Expanded(
+                flex: 2,
+                child: TwoWaySwitch(
+                  key: const ValueKey('tuner-inline-switch'),
+                  first: 'In line',
+                  second: 'Bypass',
+                  semanticsLabel: 'Tuner path',
+                  value: standby ? null : inline,
+                  onChanged: online ? setInline : null,
+                ),
+              ),
               const SizedBox(width: 8),
               Expanded(child: ElevatedButton(
                 onPressed: online && !settling ? tune : null,
                 style: AppTheme.actionButton(),
-                child: Text(settling ? 'TUNING…' : 'TUNE'),
+                child: Text(settling ? 'Tuning…' : 'Tune'),
               )),
             ],
           ),
@@ -88,14 +92,15 @@ class TunerPanel extends StatelessWidget {
     );
   }
 
-  /// Irregular states only — an in-line tuner with healthy SWR is the plain
-  /// green device name on the pill. Offline is the pill's own concern.
-  (String, Color)? _tunerState(bool inline, bool standby, bool settling, String fault, double swr) {
-    if (fault.isNotEmpty) return (fault.toUpperCase(), AppTheme.red);
-    if (standby) return ('STANDBY', AppTheme.red); // antennas disconnected
-    if (settling) return ('TUNING', AppTheme.amber);
-    if (!inline) return ('BYPASS', AppTheme.amber); // degraded TX path
-    if (swr >= 2.0) return ('SWR ${swr.toStringAsFixed(swr < 10 ? 1 : 0)}', _swrColor(swr));
+  /// The one status sentence, for what the switch and the Tune key cannot
+  /// show. In line and bypass are chosen normal states and get no line;
+  /// tuning shows on the key.
+  (String, Color)? _statusLine(bool online, String name, bool standby, String fault, double swr) {
+    final faultText = fault.isNotEmpty ? 'Fault: ${sentenceCase(fault)}.' : null;
+    if (!online) return ('$name is offline.${faultText != null ? ' Last $faultText' : ''}', AppTheme.red);
+    if (faultText != null) return (faultText, AppTheme.red);
+    if (standby) return ('Tuner in standby: all antennas are disconnected.', AppTheme.red);
+    if (swr >= 2.0) return ('High SWR: ${swr.toStringAsFixed(swr < 10 ? 1 : 0)}.', _swrColor(swr));
     return null;
   }
 
