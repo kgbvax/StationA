@@ -2,29 +2,50 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hf_console/store/bus_store.dart';
 import 'package:hf_console/ui/widgets/pa_panel.dart';
-import 'package:hf_console/ui/widgets/status_pill.dart';
+import 'package:hf_console/ui/theme.dart';
 import '../../support/fake_mqtt_service.dart';
 import '../../support/fixtures.dart';
 import '../../support/test_harness.dart';
 
 void main() {
-  // The PA's own liveness lives in the header pill.
-  Finder inPill(Finder f) => find.descendant(of: find.byType(StatusPill), matching: f);
+  final statusLine = find.byKey(const ValueKey('panel-status-line'));
+  String statusText(WidgetTester t) => t.widget<Text>(statusLine).data!;
+  Finder segment(String which) => find.byKey(ValueKey('PA mode-$which'));
+  Color segmentFill(WidgetTester t, String which) => (t.widget<Container>(segment(which)).color) ?? Colors.transparent;
 
   group('PaPanel', () {
-    testWidgets('shows OFFLINE when bridge is down', (tester) async {
+    testWidgets('offline: one plain sentence, greyed meters, no selected mode', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      expect(inPill(find.textContaining('OFFLINE')), findsOneWidget);
-      // One mode switch, not two buttons.
+      expect(statusText(tester), 'ACOM 1200S is offline.');
+      expect(tester.widget<Text>(statusLine).style!.color, AppTheme.red);
+      // No pill, no all-caps state words.
+      expect(find.textContaining('OFFLINE'), findsNothing);
+      expect(find.textContaining('·'), findsNothing);
+      // One two-way switch, neither position lit.
       expect(find.byKey(const ValueKey('pa-mode-switch')), findsOneWidget);
-      expect(find.byType(ElevatedButton), findsNothing);
+      expect(segmentFill(tester, 'first'), Colors.transparent);
+      expect(segmentFill(tester, 'second'), Colors.transparent);
+      // Meters show no value.
+      expect(find.text('0.0 W'), findsNothing);
     });
 
-    testWidgets('shows plain device name when healthy', (tester) async {
+    testWidgets('offline keeps the last stale standby unlit', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setPaHealthy();
+      store.applyState('muehle/hf/pa', {'mode': 'standby', 'device_online': false});
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
+      await tester.pumpAndSettle();
+
+      expect(statusText(tester), 'ACOM 1200S is offline.');
+      expect(segmentFill(tester, 'second'), Colors.transparent);
+    });
+
+    testWidgets('healthy: device name in the header, no status line', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy();
@@ -32,12 +53,30 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      // Regular operate/standby shows just the pill name — no suffix.
       expect(find.text('ACOM 1200S'), findsOneWidget);
-      expect(inPill(find.textContaining('OFFLINE')), findsNothing);
+      expect(statusLine, findsNothing);
+      expect(find.text('Operate'), findsOneWidget);
+      expect(find.text('Standby'), findsOneWidget);
     });
 
-    testWidgets('shows human-readable PA error in tag', (tester) async {
+    testWidgets('operate and standby share one neutral selected style', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setPaHealthy(); // operate
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
+      await tester.pumpAndSettle();
+      expect(segmentFill(tester, 'first'), AppTheme.accent);
+      expect(segmentFill(tester, 'second'), Colors.transparent);
+
+      store.applyState('muehle/hf/pa', {'mode': 'standby'});
+      await tester.pumpAndSettle();
+      // Standby is the chosen safe state, not a warning: no amber.
+      expect(segmentFill(tester, 'first'), Colors.transparent);
+      expect(segmentFill(tester, 'second'), AppTheme.accent);
+    });
+
+    testWidgets('a PA error shows as a sentence-case fault line', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaFault(error: 'HOT SWITCHING ATTEMPT');
@@ -45,10 +84,11 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('HOT SWITCHING ATTEMPT'), findsOneWidget);
+      expect(statusText(tester), 'Fault: Hot switching attempt.');
+      expect(tester.widget<Text>(statusLine).style!.color, AppTheme.red);
     });
 
-    testWidgets('a tap on the switch in standby publishes set_mode operate', (tester) async {
+    testWidgets('a tap on Operate in standby publishes set_mode operate', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy();
@@ -57,7 +97,7 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('pa-mode-switch')));
+      await tester.tap(find.text('Operate'));
       await tester.pumpAndSettle();
 
       expect(mqtt.publishes.length, 1);
@@ -67,7 +107,7 @@ void main() {
       expect(mqtt.publishes.first.retain, isFalse);
     });
 
-    testWidgets('a tap on the switch in operate publishes set_mode standby', (tester) async {
+    testWidgets('a tap on Standby in operate publishes set_mode standby; on Operate nothing', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy(); // mode operate
@@ -75,49 +115,14 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('pa-mode-switch')));
-      await tester.pumpAndSettle();
-
-      expect(mqtt.publishes.length, 1);
-      expect(mqtt.publishes.first.payload, contains('standby'));
-    });
-
-    testWidgets('a drag down sets standby, a drag toward the live mode sends nothing', (tester) async {
-      final store = BusStore();
-      final mqtt = FakeMqttService(store);
-      store.setPaHealthy(); // mode operate
-
-      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
-      await tester.pumpAndSettle();
-
-      final sw = find.byKey(const ValueKey('pa-mode-switch'));
-      await tester.fling(sw, const Offset(0, -40), 600);
+      await tester.tap(find.text('Operate'));
       await tester.pumpAndSettle();
       expect(mqtt.publishes, isEmpty);
 
-      await tester.fling(sw, const Offset(0, 40), 600);
+      await tester.tap(find.text('Standby'));
       await tester.pumpAndSettle();
       expect(mqtt.publishes.length, 1);
       expect(mqtt.publishes.first.payload, contains('standby'));
-    });
-
-    testWidgets('the thumb follows the reported mode', (tester) async {
-      final store = BusStore();
-      final mqtt = FakeMqttService(store);
-      store.setPaHealthy(); // mode operate
-
-      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
-      await tester.pumpAndSettle();
-
-      final thumb = find.byKey(const ValueKey('pa-mode-thumb'));
-      final sw = find.byKey(const ValueKey('pa-mode-switch'));
-      expect(tester.getCenter(thumb).dy, lessThan(tester.getCenter(sw).dy));
-      expect(find.descendant(of: thumb, matching: find.text('OPERATE')), findsOneWidget);
-
-      store.applyState('muehle/hf/pa', {'mode': 'standby', 'keyed': 'rx', 'fault': 'none', 'power': 'on', 'device_online': true});
-      await tester.pumpAndSettle();
-      expect(tester.getCenter(thumb).dy, greaterThan(tester.getCenter(sw).dy));
-      expect(find.descendant(of: thumb, matching: find.text('STANDBY')), findsOneWidget);
     });
 
     testWidgets('does not publish when offline', (tester) async {
@@ -127,7 +132,8 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('pa-mode-switch')), warnIfMissed: false);
+      await tester.tap(find.text('Operate'), warnIfMissed: false);
+      await tester.tap(find.text('Standby'), warnIfMissed: false);
       await tester.pumpAndSettle();
 
       expect(mqtt.publishes, isEmpty);
@@ -179,7 +185,7 @@ void main() {
       expect(find.byKey(const ValueKey('pa-fwd-p95')), findsNothing);
     });
 
-    testWidgets('shows PA RELAY OFF when the remote-on relay is open', (tester) async {
+    testWidgets('shows the relay-off line when the remote-on relay is open', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy();
@@ -190,10 +196,11 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('PA RELAY OFF'), findsOneWidget);
+      expect(statusText(tester), 'PA remote-on relay is off.');
+      expect(tester.widget<Text>(statusLine).style!.color, AppTheme.amber);
     });
 
-    testWidgets('shows RELAY ? when the hf/switch state is unknown, not a fabricated OFF', (tester) async {
+    testWidgets('says the relay state is unknown when hf/switch is silent, not a fabricated OFF', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy();
@@ -205,8 +212,7 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('RELAY ?'), findsOneWidget);
-      expect(find.textContaining('PA RELAY OFF'), findsNothing);
+      expect(statusText(tester), 'PA remote-on relay state is unknown.');
     });
 
     testWidgets('bar releases and peak marker holds, then decays slowly', (tester) async {
@@ -226,14 +232,14 @@ void main() {
       await tester.pump();
 
       // The readout (and bar) release instead of snapping to zero.
-      expect(find.text('0.0 W FWD'), findsNothing);
+      expect(find.text('0.0 W'), findsNothing);
 
       // Held at the peak for 2 s…
       await tester.pump(const Duration(milliseconds: 1500));
       expect(peakX(), atPeak);
       // …by then the bar has released to zero.
       await tester.pump(const Duration(milliseconds: 1500));
-      expect(find.text('0.0 W FWD'), findsOneWidget);
+      expect(find.text('0.0 W'), findsOneWidget);
 
       // …then drains slowly (1200 W / 10 s): partway down at 4 s.
       await tester.pump(const Duration(seconds: 1));
@@ -289,7 +295,7 @@ void main() {
       store.applyState('muehle/hf/pa', {'fwd_power_w': 800});
       await tester.pump();
 
-      expect(find.text('800 W FWD'), findsOneWidget);
+      expect(find.text('800 W'), findsOneWidget);
       expect(tester.getTopLeft(find.byKey(const ValueKey('pa-fwd-peak'))).dx, greaterThan(low));
     });
   });
