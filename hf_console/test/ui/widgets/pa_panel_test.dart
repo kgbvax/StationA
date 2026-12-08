@@ -19,8 +19,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(inPill(find.textContaining('OFFLINE')), findsOneWidget);
-      expect(find.text('OPERATE'), findsOneWidget);
-      expect(find.widgetWithText(ElevatedButton, 'OPERATE'), findsOneWidget);
+      // One mode switch, not two buttons.
+      expect(find.byKey(const ValueKey('pa-mode-switch')), findsOneWidget);
+      expect(find.byType(ElevatedButton), findsNothing);
     });
 
     testWidgets('shows plain device name when healthy', (tester) async {
@@ -47,15 +48,16 @@ void main() {
       expect(find.textContaining('HOT SWITCHING ATTEMPT'), findsOneWidget);
     });
 
-    testWidgets('publishes set_mode operate on OPERATE tap', (tester) async {
+    testWidgets('a tap on the switch in standby publishes set_mode operate', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy();
+      store.applyState('muehle/hf/pa', {'mode': 'standby', 'keyed': 'rx', 'fault': 'none', 'power': 'on', 'device_online': true});
 
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'OPERATE'));
+      await tester.tap(find.byKey(const ValueKey('pa-mode-switch')));
       await tester.pumpAndSettle();
 
       expect(mqtt.publishes.length, 1);
@@ -65,6 +67,59 @@ void main() {
       expect(mqtt.publishes.first.retain, isFalse);
     });
 
+    testWidgets('a tap on the switch in operate publishes set_mode standby', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setPaHealthy(); // mode operate
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('pa-mode-switch')));
+      await tester.pumpAndSettle();
+
+      expect(mqtt.publishes.length, 1);
+      expect(mqtt.publishes.first.payload, contains('standby'));
+    });
+
+    testWidgets('a drag down sets standby, a drag toward the live mode sends nothing', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setPaHealthy(); // mode operate
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
+      await tester.pumpAndSettle();
+
+      final sw = find.byKey(const ValueKey('pa-mode-switch'));
+      await tester.fling(sw, const Offset(0, -40), 600);
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes, isEmpty);
+
+      await tester.fling(sw, const Offset(0, 40), 600);
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes.length, 1);
+      expect(mqtt.publishes.first.payload, contains('standby'));
+    });
+
+    testWidgets('the thumb follows the reported mode', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setPaHealthy(); // mode operate
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
+      await tester.pumpAndSettle();
+
+      final thumb = find.byKey(const ValueKey('pa-mode-thumb'));
+      final sw = find.byKey(const ValueKey('pa-mode-switch'));
+      expect(tester.getCenter(thumb).dy, lessThan(tester.getCenter(sw).dy));
+      expect(find.descendant(of: thumb, matching: find.text('OPERATE')), findsOneWidget);
+
+      store.applyState('muehle/hf/pa', {'mode': 'standby', 'keyed': 'rx', 'fault': 'none', 'power': 'on', 'device_online': true});
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(thumb).dy, greaterThan(tester.getCenter(sw).dy));
+      expect(find.descendant(of: thumb, matching: find.text('STANDBY')), findsOneWidget);
+    });
+
     testWidgets('does not publish when offline', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
@@ -72,7 +127,7 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'OPERATE'));
+      await tester.tap(find.byKey(const ValueKey('pa-mode-switch')), warnIfMissed: false);
       await tester.pumpAndSettle();
 
       expect(mqtt.publishes, isEmpty);

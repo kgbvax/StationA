@@ -9,7 +9,7 @@ import '../../mqtt/mqtt_service.dart';
 import '../../store/wiring.dart';
 import '../theme.dart';
 import 'card_container.dart';
-import 'pulsing_amber_button.dart';
+import 'stepped_pulse.dart';
 import 'status_pill.dart';
 
 class PaPanel extends StatefulWidget {
@@ -122,15 +122,17 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
               stickySuffix: true, // FAULT diagnoses survive a dead link
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
+          // The mode switch spans both meter rows: it sizes to the meters
+          // (Positioned top/bottom), so it never sets the card's height.
+          Stack(
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: _Meter(
+              Padding(
+                padding: const EdgeInsets.only(right: _PaModeSwitch.width + 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _Meter(
                       value: _fwd.bar,
                       max: 1200,
                       unit: 'W FWD',
@@ -143,25 +145,8 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                       marker: _fwd.peakFraction,
                       markerKey: const ValueKey('pa-fwd-peak'),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: 96,
-                    height: 37,
-                    child: ElevatedButton(
-                      onPressed: online ? () => setMode('operate') : null,
-                      style: AppTheme.actionButton(active: mode == 'operate'),
-                      child: const Text('OPERATE'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: _Meter(
+                    const SizedBox(height: 10),
+                    _Meter(
                       value: _swr.bar,
                       // SWR cannot go below 1.0 — the scale starts there, so
                       // a perfect match reads as an empty bar.
@@ -174,22 +159,19 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                       marker: _swr.peakFraction,
                       markerKey: const ValueKey('pa-swr-peak'),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: 96,
-                    height: 37,
-                    // Standby engaged is the deliberate not-TX-ready state —
-                    // amber pulse, not the cyan used for OPERATE.
-                    child: PulsingAmberButton(
-                      onPressed: online ? () => setMode('standby') : null,
-                      engaged: mode == 'standby',
-                      // Idle keeps the dim amber tint it always had.
-                      idleStyle: AppTheme.actionButton(amber: true),
-                      child: const Text('STANDBY'),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
+              ),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                width: _PaModeSwitch.width,
+                child: _PaModeSwitch(
+                  key: const ValueKey('pa-mode-switch'),
+                  operate: mode == 'operate',
+                  onChanged: online ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
+                ),
               ),
             ],
           ),
@@ -215,6 +197,144 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     if (paPower == 'off') return ('PA OFF', AppTheme.amber);
     if (keyed == 'inhibited') return ('INHIBITED', AppTheme.amber);
     return null;
+  }
+}
+
+/// The PA mode as one two-position lever switch: OPERATE up, STANDBY down.
+///
+/// One control, because the amp has one mode: two buttons showed the same
+/// fact twice and asked which one was lit. The thumb carries the live mode's
+/// colour: cyan for OPERATE, the slow amber pulse for STANDBY (the deliberate
+/// not-TX-ready state, as on the amber keys elsewhere). The track shows the other
+/// position's word faintly, so the target of a flip is always visible.
+///
+/// A tap anywhere flips it; a vertical drag sets the position it points to.
+/// The thumb follows the bus, not the gesture: it moves when the bridge
+/// reports the new mode. Disabled (offline, link down) it holds the last mode
+/// in solid colour without the pulse, as the old disabled key did.
+class _PaModeSwitch extends StatefulWidget {
+  static const double width = 96;
+
+  final bool operate;
+
+  /// Null disables the switch.
+  final ValueChanged<bool>? onChanged;
+
+  const _PaModeSwitch({super.key, required this.operate, required this.onChanged});
+
+  @override
+  State<_PaModeSwitch> createState() => _PaModeSwitchState();
+}
+
+class _PaModeSwitchState extends State<_PaModeSwitch> {
+  final SteppedPulse _pulse = SteppedPulse(halfPeriod: const Duration(milliseconds: 1440));
+  static const double _inset = 3;
+  double _dragDy = 0;
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  void _set(bool operate) {
+    if (operate != widget.operate) widget.onChanged?.call(operate);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onChanged != null;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final pulsing = !widget.operate && enabled && !reduceMotion;
+    if (pulsing) {
+      _pulse.start();
+    } else {
+      _pulse.stop();
+    }
+
+    final labelStyle = AppTheme.mono(14, weight: FontWeight.w600);
+    Widget word(String text, Color color) =>
+        Center(child: Text(text, maxLines: 1, style: labelStyle.copyWith(color: color)));
+    final idleWord = enabled ? AppTheme.txtMute : AppTheme.txtFaint;
+    final amberDim = Color.lerp(AppTheme.amber, AppTheme.pane, 0.55)!;
+
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: enabled,
+      toggled: widget.operate,
+      label: 'PA operate',
+      value: widget.operate ? 'operate' : 'standby',
+      excludeSemantics: true,
+      child: Tooltip(
+        message: enabled ? '' : 'PA offline — mode unchangeable',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? () => _set(!widget.operate) : null,
+          // Direction from the distance travelled, or from the fling speed
+          // for a short flick; a drag that barely moved does nothing.
+          onVerticalDragStart: enabled ? (_) => _dragDy = 0 : null,
+          onVerticalDragUpdate: enabled ? (d) => _dragDy += d.delta.dy : null,
+          onVerticalDragEnd: enabled
+              ? (d) {
+                  final v = d.primaryVelocity ?? 0;
+                  if (_dragDy.abs() >= 12) {
+                    _set(_dragDy < 0);
+                  } else if (v.abs() > 200) {
+                    _set(v < 0);
+                  }
+                }
+              : null,
+          child: Container(
+            // The track is recessed (page colour, darker than the pane the
+            // keys sit on), so it reads as a slot the thumb travels in.
+            decoration: BoxDecoration(
+              color: AppTheme.page,
+              border: Border.all(color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine, width: 1.4),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            padding: const EdgeInsets.all(_inset),
+            child: LayoutBuilder(
+              builder: (context, c) {
+                final half = c.maxHeight / 2;
+                return Stack(
+                  children: [
+                    // The idle words sit in the track; the thumb covers its own.
+                    Positioned(top: 0, left: 0, right: 0, height: half, child: word('OPERATE', idleWord)),
+                    Positioned(bottom: 0, left: 0, right: 0, height: half, child: word('STANDBY', idleWord)),
+                    AnimatedPositioned(
+                      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 140),
+                      curve: Curves.easeOut,
+                      top: widget.operate ? 0 : half,
+                      left: 0,
+                      right: 0,
+                      height: half,
+                      child: RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: _pulse,
+                          builder: (context, _) {
+                            final Color fill = widget.operate
+                                ? (enabled ? AppTheme.accent : Color.lerp(AppTheme.accent, AppTheme.pane, 0.45)!)
+                                : pulsing
+                                    ? Color.lerp(amberDim, AppTheme.amber, _pulse.value)!
+                                    : AppTheme.amber;
+                            return Container(
+                              key: const ValueKey('pa-mode-thumb'),
+                              decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(2)),
+                              child: word(widget.operate ? 'OPERATE' : 'STANDBY', AppTheme.activeButtonText),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
