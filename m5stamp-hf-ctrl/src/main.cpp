@@ -189,12 +189,14 @@ static void publishSwitchCmd(const char* action, const char* value) {
 // B (middle), C (right). The screen has one column over each button:
 // A = unused (blank), B = PA power, C = TRX power.
 
+// The LCD is mounted landscape on the PLC front panel. Rotation 1 gives a
+// normal, left-to-right landscape orientation.
+constexpr uint8_t UI_ROTATION = 1;
+
 static void uiInit() {
     M5StamPLC.setBacklight(true);
     auto& d = M5StamPLC.Display;
-    // The LCD is mounted landscape on the PLC front panel. Rotation 1 gives a
-    // normal, left-to-right landscape orientation.
-    d.setRotation(1);
+    d.setRotation(UI_ROTATION);
     d.fillScreen(0x000000);
 }
 
@@ -211,10 +213,23 @@ static ui::Model uiModel() {
 
 static void uiRender() {
     static unsigned long lastUiRender = 0;
+    static unsigned long lastReassert = 0;
+    static unsigned long lastFullRepaint = 0;
     static ui::Painter painter;
     if (millis() - lastUiRender < UI_REFRESH_MS) return;
     lastUiRender = millis();
-    ui::paint(M5StamPLC.Display, uiModel(), painter);
+    auto& d = M5StamPLC.Display;
+    // setRotation always re-sends COLMOD + MADCTL to the controller (M5GFX
+    // Panel_LCD::update_madctl), so a panel that lost its orientation recovers.
+    if (millis() - lastReassert >= UI_PANEL_REASSERT_MS) {
+        lastReassert = millis();
+        d.setRotation(UI_ROTATION);
+    }
+    if (millis() - lastFullRepaint >= UI_FULL_REPAINT_MS) {
+        lastFullRepaint = millis();
+        painter.painted = false;  // next paint clears and redraws everything
+    }
+    ui::paint(d, uiModel(), painter);
 }
 
 static void handleButtons() {
