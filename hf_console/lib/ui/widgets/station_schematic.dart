@@ -1034,8 +1034,8 @@ Widget _badge(double w, double y, String t, {required bool lit, String? right, r
         child: Container(
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: on ? AppTheme.red : AppTheme.pane,
-            border: Border.all(color: on ? AppTheme.red : AppTheme.cardLine),
+            color: on ? AppTheme.orange : AppTheme.pane,
+            border: Border.all(color: on ? AppTheme.orange : AppTheme.cardLine),
             borderRadius: BorderRadius.circular(3),
           ),
           child: Text(
@@ -1322,7 +1322,7 @@ class _SchematicPainter extends CustomPainter {
           ..strokeWidth = 3
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
-          ..color = s.carrier ? AppTheme.red : AppTheme.accent,
+          ..color = s.carrier ? AppTheme.orange : AppTheme.accent,
       );
     }
     c.drawCircle(_sel, 3.5, Paint()..color = AppTheme.txtMute);
@@ -1477,7 +1477,7 @@ class _SchematicPainter extends CustomPainter {
           path,
           p
             ..color = carrier
-                ? AppTheme.red
+                ? AppTheme.orange
                 : live
                 ? AppTheme.accent
                 : AppTheme.cardLine

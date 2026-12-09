@@ -160,7 +160,7 @@ class _DvkPanelState extends State<DvkPanel> {
               ),
             ElevatedButton(
               onPressed: online ? _onStop : null,
-              style: AppTheme.actionButton(danger: true).copyWith(
+              style: AppTheme.actionButton().copyWith(
                 minimumSize: const WidgetStatePropertyAll(Size(88, DvkPanel.keyHeight)),
                 padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12, vertical: 6)),
               ),

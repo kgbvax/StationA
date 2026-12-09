@@ -203,7 +203,7 @@ class PowerPanel extends StatelessWidget {
                     const SizedBox(width: 8),
                     ElevatedButton(
                       onPressed: seqOnline ? stopStation : null,
-                      style: AppTheme.actionButton(danger: true).copyWith(
+                      style: AppTheme.actionButton().copyWith(
                         minimumSize: const WidgetStatePropertyAll(Size(76, 48)),
                         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
                       ),

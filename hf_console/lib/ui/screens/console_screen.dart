@@ -931,7 +931,7 @@ class _NavTab extends StatelessWidget {
 }
 
 /// Annunciator, pinned to the right of the top bar: plain RX text (no tile) while no carrier is up,
-/// lit solid red TX / TUNE while any RF path reports one (see
+/// lit solid orange TX / TUNE while any RF path reports one (see
 /// [BusStore.rfState]). Always present, so the bar never reflows on key-up.
 class _RfAnnunciator extends StatelessWidget {
   const _RfAnnunciator();
@@ -953,10 +953,10 @@ class _RfAnnunciator extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 72, minHeight: 48),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       // A status, not a key: unlit (RX) it has no fill and no border, so it
-      // does not read as a button; lit (TX, TUNE) it is the solid red tile.
+      // does not read as a button; lit (TX, TUNE) it is the solid orange tile.
       decoration: BoxDecoration(
-        color: lit ? AppTheme.red : null,
-        border: Border.all(color: lit ? AppTheme.red : Colors.transparent),
+        color: lit ? AppTheme.orange : null,
+        border: Border.all(color: lit ? AppTheme.orange : Colors.transparent),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Center(

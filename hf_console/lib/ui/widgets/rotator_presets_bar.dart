@@ -44,7 +44,7 @@ class RotatorPresetsBar extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final a in _presetActions(context, rotator))
-            _Preset(a.label, key: a.key, danger: a.danger, onPressed: a.onPressed),
+            _Preset(a.label, key: a.key, onPressed: a.onPressed),
         ],
       ),
     );
@@ -75,7 +75,7 @@ class RotatorPresetsRail extends StatelessWidget {
         children: [
           for (int i = 0; i < actions.length; i++) ...[
             _Preset(actions[i].label,
-                key: actions[i].key, danger: actions[i].danger, onPressed: actions[i].onPressed),
+                key: actions[i].key, onPressed: actions[i].onPressed),
             if (i < actions.length - 1) const SizedBox(height: 3),
           ],
         ],
@@ -86,10 +86,9 @@ class RotatorPresetsRail extends StatelessWidget {
 
 class _PresetAction {
   final String label;
-  final bool danger;
   final VoidCallback? onPressed;
   final Key? key;
-  const _PresetAction(this.label, {this.danger = false, this.onPressed, this.key});
+  const _PresetAction(this.label, {this.onPressed, this.key});
 }
 
 /// The stop action, gated on rotator-bridge liveness — shared by the
@@ -132,7 +131,7 @@ List<_PresetAction> _presetActions(BuildContext context, RotatorSurface rotator)
     ],
     if (rotator.parkPayload != null)
       _PresetAction('PARK', onPressed: canPark ? () => sendRotatorPark(store, mqtt, rotator) : null),
-    _PresetAction('STOP', danger: true, onPressed: anyOnline ? sendStop : null),
+    _PresetAction('STOP', onPressed: anyOnline ? sendStop : null),
   ];
 }
 
@@ -143,16 +142,15 @@ List<_PresetAction> _presetActions(BuildContext context, RotatorSurface rotator)
 /// height.
 class _Preset extends StatelessWidget {
   final String label;
-  final bool danger;
   final VoidCallback? onPressed;
 
-  const _Preset(this.label, {super.key, this.danger = false, this.onPressed});
+  const _Preset(this.label, {super.key, this.onPressed});
 
   @override
   Widget build(BuildContext context) {
     return ElevatedButton(
       onPressed: onPressed,
-      style: AppTheme.actionButton(danger: danger).copyWith(
+      style: AppTheme.actionButton().copyWith(
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         ),

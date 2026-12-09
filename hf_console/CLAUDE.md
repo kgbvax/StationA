@@ -113,7 +113,7 @@ column). One fixed 760×790 sheet, scaled to the pane: hosts on the LAN, the pow
 plugs → the 13.8 V TRX PSU bus feeding FLEX, TGXL, antenna switch, PLC #1 and IC-9700; the antenna plug feeding the
 G-450, RCU-06 and the UHF rotators), the HF RF chain into the antenna switch (wiper on the selected port) and the UHF
 chain. Read-only: a tap opens a details popover (bridge, host, liveness, every /state field); commands stay in the
-panels. Drawn in the console's own idiom — powered lines green, selected RF path cyan, carrier red.
+panels. Drawn in the console's own idiom — powered lines green, selected RF path cyan, carrier orange.
 
 Liveness comes from `StationSchematicModel` (`lib/store/station_schematic.dart`) and follows the faults bar: the same
 two-layer rule, the same standby / antenna-plug suppression (`antPoweredSlots`, shared with `faults_bar.dart`), the

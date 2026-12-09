@@ -161,7 +161,7 @@ class SatRotatorPanel extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                // The e-stop: red, unmissable, the wider of the two. Never
+                // The e-stop: neutral (not an error), the wider of the two. Never
                 // disabled while any axis is operable — it must outlive one
                 // dead serial port.
                 Expanded(
@@ -169,7 +169,7 @@ class SatRotatorPanel extends StatelessWidget {
                   child: ElevatedButton(
                     key: const ValueKey('sat-stop'),
                     onPressed: stopEnabled ? sendStop : null,
-                    style: AppTheme.actionButton(danger: true, fullWidth: true).copyWith(
+                    style: AppTheme.actionButton(fullWidth: true).copyWith(
                       padding: const WidgetStatePropertyAll(
                         EdgeInsets.symmetric(vertical: 14),
                       ),

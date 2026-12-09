@@ -50,7 +50,7 @@ class TrxPanel extends StatelessWidget {
                   slots: const ['muehle/hf/radio'],
                   label: 'FLEX-8400',
                   suffix: tx ? 'TX' : (split ? 'SPLIT' : null),
-                  suffixColor: tx ? AppTheme.red : AppTheme.amber,
+                  suffixColor: tx ? AppTheme.orange : AppTheme.amber,
                 );
               }),
             ],
