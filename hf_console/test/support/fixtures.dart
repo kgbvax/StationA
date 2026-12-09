@@ -255,7 +255,7 @@ extension BusStoreFixtures on BusStore {
   }
 
   /// Populate the tuner slot.
-  void setTuner({bool inline = true, bool operate = true, bool settling = false, String fault = '', double swr = 1.2}) {
+  void setTuner({bool inline = true, bool operate = true, bool settling = false, String fault = '', double swr = 1.2, String tuneRefused = ''}) {
     setOnline('muehle/hf/tuner');
     applyState('muehle/hf/tuner', {
       'inline': inline,
@@ -263,6 +263,7 @@ extension BusStoreFixtures on BusStore {
       'settling': settling,
       'fault': fault,
       'swr': swr,
+      if (tuneRefused.isNotEmpty) 'tune_refused': tuneRefused,
       'device_online': true,
       'ts': '2026-08-20T14:30:00.000000',
     });

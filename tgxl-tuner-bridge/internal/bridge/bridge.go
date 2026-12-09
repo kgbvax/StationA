@@ -28,6 +28,10 @@ type Config struct {
 	DeviceLink  string
 
 	Commander Commander // may be nil (read-only)
+
+	// PASlot is the PA slot whose /state gates `tune` (default "pa"). The
+	// bridge refuses to tune unless that state shows the PA is not in operate.
+	PASlot string
 }
 
 // Logger is the minimal logging surface the bridge uses.
@@ -50,6 +54,30 @@ type Bridge struct {
 	hasLast  bool // RepublishState is a no-op until a snapshot has published
 	serial   string
 	firmware string
+
+	tuneRefused  string // why the last tune was refused; shown in /state for refusedFor
+	refusedTimer *time.Timer
+	pa           paState // last PA /state seen; zero value = nothing seen yet
+}
+
+// paState is the part of the acom1200s-pa-bridge /state that gates tune.
+type paState struct {
+	seen   bool
+	mode   string // "operate" | "standby"
+	online bool   // device_online: false = amp off or silent
+}
+
+// paGate says whether a tune may start. It fails closed: no PA state seen
+// yet means refuse. A PA that is offline (switched off or silent) cannot
+// amplify, so that allows the tune.
+func (p paState) paGate() (ok bool, why string) {
+	switch {
+	case !p.seen:
+		return false, "PA state unknown"
+	case p.online && p.mode != "standby":
+		return false, "PA is enabled"
+	}
+	return true, ""
 }
 
 type metaPayload struct {
@@ -159,6 +187,7 @@ func (b *Bridge) Meta() metaPayload {
 				{Key: "ptt", Name: "PTT", Type: "boolean"},
 				{Key: "fault", Name: "Fault", Type: "string"},
 				{Key: "message", Name: "Message", Type: "string"},
+				{Key: "tune_refused", Name: "Tune Refused", Type: "string"},
 				{Key: "device_online", Name: "Device Online", Type: "boolean"},
 			},
 			Actions: []metaExposeAction{
@@ -240,6 +269,39 @@ func (b *Bridge) RepublishState() {
 	b.publishState(snap)
 }
 
+// PATopic returns the PA /state topic the bridge subscribes to for the tune gate.
+func (b *Bridge) PATopic() string {
+	slot := b.cfg.PASlot
+	if slot == "" {
+		slot = "pa"
+	}
+	return schema.SiblingTopic(b.cfg.Site, b.cfg.Station, slot, "state")
+}
+
+// HandlePAState records the PA /state (retained, so it arrives on subscribe).
+// An empty or unparsable payload clears the knowledge: the gate then refuses.
+func (b *Bridge) HandlePAState(payload []byte) {
+	var v struct {
+		Mode   string `json:"mode"`
+		Online *bool  `json:"device_online"`
+	}
+	st := paState{}
+	if err := json.Unmarshal(payload, &v); err != nil {
+		if len(payload) > 0 {
+			b.log.Warnf("pa state: parse: %v", err)
+		}
+	} else if v.Mode != "" {
+		st = paState{seen: true, mode: v.Mode, online: v.Online == nil || *v.Online}
+	}
+	b.mu.Lock()
+	b.pa = st
+	ok, _ := st.paGate()
+	b.mu.Unlock()
+	if ok {
+		b.clearTuneRefused() // the cause is gone
+	}
+}
+
 // HandleCommand parses a /cmd JSON payload and dispatches it.
 func (b *Bridge) HandleCommand(payload []byte) {
 	var c cmdPayload
@@ -295,6 +357,16 @@ func (b *Bridge) HandleCommand(payload []byte) {
 			b.log.Warnf("cmd tune: unknown mode %q", mode)
 			return
 		}
+		b.mu.RLock()
+		ok, why := b.pa.paGate()
+		b.mu.RUnlock()
+		if ok {
+			b.clearTuneRefused()
+		} else {
+			b.log.Warnf("cmd tune refused: %s", why)
+			b.refuseTune(why)
+			return
+		}
 		if err := b.cfg.Commander.Tune(); err != nil {
 			b.log.Warnf("cmd tune: %v", err)
 		}
@@ -303,13 +375,51 @@ func (b *Bridge) HandleCommand(payload []byte) {
 	}
 }
 
+// refusedFor is how long /state carries tune_refused after a refused tune.
+const refusedFor = 10 * time.Second
+
 type stateEnvelope struct {
 	TS string `json:"ts"`
 	tgxl.State
+	// TuneRefused is set for refusedFor after a tune was refused (PA enabled
+	// or unknown), so consoles can show why nothing happened. Absent otherwise.
+	TuneRefused string `json:"tune_refused,omitempty"`
+}
+
+// refuseTune raises tune_refused in /state and clears it after refusedFor.
+func (b *Bridge) refuseTune(why string) {
+	b.mu.Lock()
+	b.tuneRefused = why
+	if b.refusedTimer != nil {
+		b.refusedTimer.Stop()
+	}
+	b.refusedTimer = time.AfterFunc(refusedFor, b.clearTuneRefused)
+	snap := b.state
+	b.mu.Unlock()
+	b.publishState(snap)
+}
+
+func (b *Bridge) clearTuneRefused() {
+	b.mu.Lock()
+	if b.tuneRefused == "" {
+		b.mu.Unlock()
+		return
+	}
+	b.tuneRefused = ""
+	if b.refusedTimer != nil {
+		b.refusedTimer.Stop()
+		b.refusedTimer = nil
+	}
+	snap := b.state
+	b.mu.Unlock()
+	b.publishState(snap)
 }
 
 func (b *Bridge) publishState(st tgxl.State) {
-	data, err := json.Marshal(stateEnvelope{TS: time.Now().UTC().Format(time.RFC3339), State: st})
+	b.mu.RLock()
+	refused := b.tuneRefused
+	b.mu.RUnlock()
+	data, err := json.Marshal(stateEnvelope{TS: time.Now().UTC().Format(time.RFC3339), State: st, TuneRefused: refused})
 	if err != nil {
 		b.log.Errorf("marshal state: %v", err)
 		return

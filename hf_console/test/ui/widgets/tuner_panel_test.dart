@@ -131,6 +131,18 @@ void main() {
       expect(tester.widget<Text>(statusLine).style!.color, AppTheme.amber);
     });
 
+    testWidgets('a refused tune shows as a red line', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setTuner(tuneRefused: 'PA is enabled');
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const TunerPanel()));
+      await tester.pumpAndSettle();
+
+      expect(statusText(tester), 'Tune refused: PA is enabled.');
+      expect(tester.widget<Text>(statusLine).style!.color, AppTheme.red);
+    });
+
     testWidgets('locks tune taps while settling', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);

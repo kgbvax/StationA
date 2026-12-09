@@ -51,6 +51,7 @@ func newBridge(c Commander) (*Bridge, *MemoPublisher) {
 func TestHandleCommand(t *testing.T) {
 	f := &fakeCmd{}
 	b, _ := newBridge(f)
+	b.HandlePAState([]byte(`{"mode":"standby","device_online":true}`))
 	for _, p := range []string{
 		`{"action":"set_inline","value":true}`,
 		`{"action":"set_inline","value":false}`,
@@ -172,5 +173,66 @@ func TestSetDeviceOnlineFalseClearsSettling(t *testing.T) {
 	_ = json.Unmarshal(msgs[len(msgs)-1].Payload, &m)
 	if m["device_online"] != false || m["settling"] != false || m["error"] != "tgxl: gone" {
 		t.Fatalf("%v", m)
+	}
+}
+
+func TestTuneRefusedWhenPAEnabled(t *testing.T) {
+	tune := []byte(`{"action":"tune","value":"auto"}`)
+	for _, c := range []struct {
+		name, pa string
+		want     int
+	}{
+		{"unknown", ``, 0},
+		{"garbage", `not json`, 0},
+		{"operate", `{"mode":"operate","device_online":true}`, 0},
+		{"operate no online field", `{"mode":"operate"}`, 0},
+		{"standby", `{"mode":"standby","device_online":true}`, 1},
+		{"operate but amp offline", `{"mode":"operate","device_online":false}`, 1},
+	} {
+		f := &fakeCmd{}
+		b, _ := newBridge(f)
+		if c.pa != "" {
+			b.HandlePAState([]byte(c.pa))
+		}
+		b.HandleCommand(tune)
+		if len(f.calls) != c.want {
+			t.Errorf("%s: %d tunes, want %d", c.name, len(f.calls), c.want)
+		}
+	}
+	// PA goes operate after standby: gate closes again; empty payload clears.
+	f := &fakeCmd{}
+	b, _ := newBridge(f)
+	b.HandlePAState([]byte(`{"mode":"standby","device_online":true}`))
+	b.HandlePAState([]byte(`{"mode":"operate","device_online":true}`))
+	b.HandleCommand(tune)
+	b.HandlePAState(nil)
+	b.HandleCommand(tune)
+	if len(f.calls) != 0 {
+		t.Fatalf("tuned despite PA gate: %v", f.calls)
+	}
+	if got := b.PATopic(); got != "muehle/hf/pa/state" {
+		t.Fatalf("PA topic %s", got)
+	}
+}
+
+func TestTuneRefusalShownInState(t *testing.T) {
+	f := &fakeCmd{}
+	b, p := newBridge(f)
+	b.HandlePAState([]byte(`{"mode":"operate","device_online":true}`))
+	b.HandleCommand([]byte(`{"action":"tune","value":"auto"}`))
+	last := func() map[string]any {
+		m := p.Messages()
+		var v map[string]any
+		if err := json.Unmarshal(m[len(m)-1].Payload, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if r, _ := last()["tune_refused"].(string); !strings.Contains(r, "PA is enabled") {
+		t.Fatalf("tune_refused missing: %v", last())
+	}
+	b.HandlePAState([]byte(`{"mode":"standby","device_online":true}`))
+	if _, ok := last()["tune_refused"]; ok {
+		t.Fatalf("tune_refused not cleared when PA went standby: %v", last())
 	}
 }

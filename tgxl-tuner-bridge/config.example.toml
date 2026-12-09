@@ -38,6 +38,8 @@ client_id        = ""
 site             = "muehle"
 station          = "hf"
 slot             = "tuner"
+# Slot whose /state gates `tune`: refused unless the PA is in standby (or offline).
+pa_slot          = "pa"
 location         = "bauwagen"   # physical location label, published in /meta
 user             = "hf"
 # password is loaded from TGXL_TUNER_BRIDGE_MQTT_PASSWORD (EnvironmentFile), not here.

@@ -56,9 +56,11 @@ silence ends the run (dead link) and the loop reconnects; `/status` stays `onlin
 ## HAZARD: tune and the PA
 
 `autotune` keys the FLEX through the TGXL (LAN PTT). The station has no PGXL, so nothing
-puts the ACOM 1200S into standby during the tune. There is deliberately no bridge-side PA gate (owner
-decision, 2026-11-06): the operator must have the PA in standby before any tune. Open question:
-whether a TGXL tune also shows in flexbridge's `sub atu` `tuning` (which m5stamp gates on).
+puts the ACOM 1200S into standby during the tune. The bridge therefore **refuses `tune`** (Warn log,
+no reply) unless the retained `hf/pa` `/state` (slot from `mqtt.pa_slot`, default `pa`) shows
+`mode: standby`, or `device_online: false` (amp off). It fails closed: no PA state seen yet also
+refuses. This replaces the 2026-11-06 owner decision of "no bridge-side gate" (reversed 2026-12-09).
+Open question: whether a TGXL tune also shows in flexbridge's `sub atu` `tuning` (which m5stamp gates on).
 
 ## Config and deploy
 

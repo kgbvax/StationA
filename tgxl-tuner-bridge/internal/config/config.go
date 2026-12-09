@@ -51,6 +51,7 @@ type MQTTConfig struct {
 	Site     string `toml:"site"`     // e.g. "muehle"
 	Station  string `toml:"station"`  // e.g. "hf"
 	Slot     string `toml:"slot"`     // e.g. "tuner"
+	PASlot   string `toml:"pa_slot"`  // PA slot whose /state gates tune (default "pa")
 	Location string `toml:"location"` // physical location label, e.g. "bauwagen"
 }
 
@@ -129,6 +130,9 @@ func Load(f *Flags) (Config, error) {
 	}
 	if cfg.Log.Level == "" {
 		cfg.Log.Level = "info"
+	}
+	if cfg.MQTT.PASlot == "" {
+		cfg.MQTT.PASlot = "pa"
 	}
 	if cfg.MQTT.Slot == "" {
 		cfg.MQTT.Slot = "tuner"

@@ -84,6 +84,7 @@ func run(ctx context.Context, cfg config.Config, debug bool, log *slog.Logger) e
 		Host:        cfg.Host,
 		DeviceModel: cfg.Device.Model,
 		DeviceLink:  cfg.Device.Link,
+		PASlot:      cfg.MQTT.PASlot,
 		Commander:   dev, // the tuner is the /cmd executor
 	}, pub, adapter)
 	dev.SetInfoHandler(b.SetDeviceInfo)
@@ -170,6 +171,12 @@ func connectMQTT(ctx context.Context, cfg config.Config, b *bridge.Bridge, pub *
 			cmdHandler(m.Payload())
 		}); tok.Wait() && tok.Error() != nil {
 			log.Warn("subscribe cmd failed", "err", tok.Error())
+		}
+		// PA /state gates `tune`; retained, so the current value lands at once.
+		if tok := c.Subscribe(b.PATopic(), 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
+			b.HandlePAState(m.Payload()) // cheap, non-blocking
+		}); tok.Wait() && tok.Error() != nil {
+			log.Warn("subscribe pa state failed", "err", tok.Error())
 		}
 		// Re-publish the retained birth certificate on reconnect so a fresh
 		// broker (or a late subscriber) sees current identity/capabilities.

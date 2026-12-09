@@ -24,10 +24,12 @@ class TunerPanel extends StatelessWidget {
     final standby = store.stateValueAs<bool>('muehle/hf/tuner', 'operate') == false;
     final settling = store.stateValueAs<bool>('muehle/hf/tuner', 'settling') ?? false;
     final fault = store.stateValueAs<String>('muehle/hf/tuner', 'fault') ?? '';
+    // Set by the bridge for a few seconds after it refused a tune (PA enabled).
+    final refused = store.stateValueAs<String>('muehle/hf/tuner', 'tune_refused') ?? '';
     final swr = store.stateValueAs<num>('muehle/hf/tuner', 'swr')?.toDouble() ?? 1.0;
 
     final name = deviceName(store, 'muehle/hf/tuner', 'TGXL');
-    final status = _statusLine(online, name, standby, fault, swr);
+    final status = _statusLine(online, name, standby, fault, swr, refused);
 
     void setInline(bool value) {
       if (!online) return;
@@ -95,10 +97,11 @@ class TunerPanel extends StatelessWidget {
   /// The one status sentence, for what the switch and the Tune key cannot
   /// show. In line and bypass are chosen normal states and get no line;
   /// tuning shows on the key.
-  (String, Color)? _statusLine(bool online, String name, bool standby, String fault, double swr) {
+  (String, Color)? _statusLine(bool online, String name, bool standby, String fault, double swr, String refused) {
     final faultText = fault.isNotEmpty ? 'Fault: ${sentenceCase(fault)}.' : null;
     if (!online) return ('$name is offline.${faultText != null ? ' Last $faultText' : ''}', AppTheme.red);
     if (faultText != null) return (faultText, AppTheme.red);
+    if (refused.isNotEmpty) return ('Tune refused: $refused.', AppTheme.red);
     if (standby) return ('Tuner in standby: all antennas are disconnected.', AppTheme.red);
     if (swr >= 2.0) return ('High SWR: ${swr.toStringAsFixed(swr < 10 ? 1 : 0)}.', _swrColor(swr));
     return null;
