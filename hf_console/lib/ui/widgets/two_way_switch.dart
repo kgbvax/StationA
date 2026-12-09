@@ -48,9 +48,16 @@ class TwoWaySwitch extends StatelessWidget {
       enabled: enabled,
       child: Container(
         height: vertical ? null : height,
+        // The border is a foreground decoration, so it adds no padding: the
+        // lit segment fills to the frame edge and the clip gives it the same
+        // 4 px corners as an actionButton. A border in `decoration` would
+        // inset the fill and leave square fill corners inside a round frame.
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: AppTheme.pane,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        foregroundDecoration: BoxDecoration(
           border: Border.all(color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine, width: 1.4),
           borderRadius: BorderRadius.circular(4),
         ),
