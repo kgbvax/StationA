@@ -82,10 +82,15 @@ class TunerPanel extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Expanded(child: ElevatedButton(
-                onPressed: online && !settling ? tune : null,
-                style: AppTheme.actionButton(),
-                child: Text(settling ? 'Tuning…' : 'Tune'),
+              // Pinned to the switch height: desktop visual density would
+              // make the button 36 px high beside the 44 px switch.
+              Expanded(child: SizedBox(
+                height: TwoWaySwitch.height,
+                child: ElevatedButton(
+                  onPressed: online && !settling ? tune : null,
+                  style: AppTheme.actionButton(),
+                  child: Text(settling ? 'Tuning…' : 'Tune'),
+                ),
               )),
             ],
           ),

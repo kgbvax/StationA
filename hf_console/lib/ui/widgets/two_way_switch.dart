@@ -71,10 +71,10 @@ class TwoWaySwitch extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(child: _segment(first, true, shown == true, enabled)),
-              Container(
+              // Space for the divider; _FramePainter draws it.
+              SizedBox(
                 width: vertical ? null : _line,
                 height: vertical ? _line : null,
-                color: enabled ? AppTheme.cardLineHi : AppTheme.cardLine,
               ),
               Expanded(child: _segment(second, false, shown == false, enabled)),
             ],
@@ -111,7 +111,8 @@ class TwoWaySwitch extends StatelessWidget {
             style: AppTheme.mono(
               14,
               color: fg,
-              weight: selected ? FontWeight.w700 : FontWeight.w500,
+              // The actionButton text weight, lit or not.
+              weight: FontWeight.w600,
             ),
           ),
         ),
@@ -121,7 +122,7 @@ class TwoWaySwitch extends StatelessWidget {
 }
 
 /// The switch frame, the divider and, around the lit segment, an accent
-/// frame. Strokes are centred half a line inside the edge, as Border.all
+/// frame instead of the grey one. Strokes are centred half a line inside the edge, as Border.all
 /// draws them. The lit frame keeps the outer corners round and the corners
 /// at the divider square.
 class _FramePainter extends CustomPainter {
@@ -145,19 +146,40 @@ class _FramePainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = w;
     final outer = (Offset.zero & size).deflate(w / 2);
-    canvas.drawRRect(RRect.fromRectAndRadius(outer, r), stroke..color = line);
-    if (lit == null) return;
-    // The lit segment's frame edge at the divider runs on the divider's
-    // centre line, so the accent stroke covers the divider exactly.
+    final outerRRect = RRect.fromRectAndRadius(outer, r);
+    final mid = vertical ? size.height / 2 : size.width / 2;
+    if (lit == null) {
+      canvas.drawRRect(outerRRect, stroke..color = line);
+      final divider = vertical
+          ? (Offset(outer.left, mid), Offset(outer.right, mid))
+          : (Offset(mid, outer.top), Offset(mid, outer.bottom));
+      canvas.drawLine(divider.$1, divider.$2, stroke..color = line);
+      return;
+    }
     final first = lit!;
+    // The grey frame is drawn only beside the lit segment, clipped at the
+    // far side of the divider stroke. A grey stroke under the accent stroke
+    // would show as an anti-aliased grey edge around the lit segment.
+    final bounds = Offset.zero & size;
+    final unlitArea = vertical
+        ? (first
+              ? Rect.fromLTRB(0, mid + w / 2, size.width, size.height)
+              : Rect.fromLTRB(0, 0, size.width, mid - w / 2))
+        : (first
+              ? Rect.fromLTRB(mid + w / 2, 0, size.width, size.height)
+              : Rect.fromLTRB(0, 0, mid - w / 2, size.height));
+    canvas.save();
+    canvas.clipRect(unlitArea.intersect(bounds));
+    canvas.drawRRect(outerRRect, stroke..color = line);
+    canvas.restore();
+    // The lit segment's frame edge at the divider runs on the divider's
+    // centre line, so the accent stroke is the divider.
     final Rect seg;
     if (vertical) {
-      final mid = size.height / 2;
       seg = first
           ? Rect.fromLTRB(outer.left, outer.top, outer.right, mid)
           : Rect.fromLTRB(outer.left, mid, outer.right, outer.bottom);
     } else {
-      final mid = size.width / 2;
       seg = first
           ? Rect.fromLTRB(outer.left, outer.top, mid, outer.bottom)
           : Rect.fromLTRB(mid, outer.top, outer.right, outer.bottom);
