@@ -84,10 +84,9 @@ go test ./internal/bridge/... -run TestGate
    The probe runs on Run's own goroutine (`sendAwaitReply` shares the bufio reader — single
    reader, always).
 
-There is **no UDP meter stream**. `internal/flexradio` still holds a VITA-49 decoder
-(`vita49.go`) and a meter registry (`meters.go`) with tests, but nothing wires them: no UDP
-listener, and the handshake sends no `client udpport`/`meter list` (dead code, see
-`docs/sdr-wire-protocol.md`).
+There is **no UDP meter stream**. The handshake sends no `client udpport`/`meter list`.
+The unwired VITA-49 decoder and meter registry were removed on 2026-12-10 (see git history
+before that date if meters ever come into scope).
 
 The TCP read loop (`Client.Run`) is the only radio-event feed: it calls
 `Bridge.HandleStatus`. A process-lifetime goroutine, `Bridge.StateHeartbeat`, republishes
@@ -249,7 +248,7 @@ See `docs/radio2mqtt-schema.md` for the full on-the-wire contract.
 
 | Package | Role |
 |---|---|
-| `internal/flexradio` | Protocol: discovery, TCP client, frame parser, status parsers, band lookup; VITA-49 decoder + meter registry (unwired dead code) |
+| `internal/flexradio` | Protocol: discovery, TCP client, frame parser, status parsers, band lookup |
 | `internal/bridge` | Radio events → MQTT: state tracking, `/state` heartbeat, expose/actions surface, `/cmd` dispatch (band, mode, DVK, mic profile) via the `Commander` interface, discovery payloads |
 | `internal/ha` | Home Assistant discovery payload builders and topic helpers |
 | `internal/rigctld` | Hamlib rigctld emulation server over `bridge.RigSnapshot`/`RigSetFreq`/`RigSetMode` |

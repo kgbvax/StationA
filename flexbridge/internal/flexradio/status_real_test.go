@@ -75,63 +75,6 @@ func TestParseSlice_HFFrequency(t *testing.T) {
 	}
 }
 
-func TestParseMeterListReply_RealFirmware(t *testing.T) {
-	// Excerpt of the real reply (heavily truncated; format preserved).
-	body := "0 meter 1.src=COD-#1.num=1#1.nam=MICPEAK#1.low=-150.0#1.unit=dBFS#1.fps=40#" +
-		"2.src=COD-#2.num=2#2.nam=MIC#2.unit=dBFS#" +
-		"3.src=TX-#3.num=5#3.nam=HWALC#3.unit=dBFS#" +
-		"4.src=RAD#4.num=334#4.nam=+13.8A#4.unit=Volts#" +
-		"5.src=RAD#5.num=300#5.nam=PACURRENT#5.unit=Amps#" +
-		"8.src=TX-#8.num=1#8.nam=FWDPWR#8.unit=dBm#" +
-		"12.src=SLC#12.num=0#12.nam=24kHz#12.unit=dBm#" +
-		"16.src=SLC#16.num=0#16.nam=LEVEL#16.unit=dBm#"
-	entries := ParseMeterListReply(body)
-	if len(entries) != 8 {
-		t.Fatalf("got %d entries, want 8: %+v", len(entries), entries)
-	}
-	want := map[uint16]struct{ src, nam string }{
-		1:  {"COD-", "MICPEAK"},
-		2:  {"COD-", "MIC"},
-		3:  {"TX-", "HWALC"},
-		4:  {"RAD", "+13.8A"},
-		5:  {"RAD", "PACURRENT"},
-		8:  {"TX-", "FWDPWR"},
-		12: {"SLC", "24kHz"},
-		16: {"SLC", "LEVEL"},
-	}
-	got := make(map[uint16]MeterListEntry)
-	for _, e := range entries {
-		got[e.Index] = e
-	}
-	for idx, w := range want {
-		e, ok := got[idx]
-		if !ok {
-			t.Errorf("missing index %d", idx)
-			continue
-		}
-		if e.Source != w.src || e.Name != w.nam {
-			t.Errorf("index %d = %s/%s, want %s/%s", idx, e.Source, e.Name, w.src, w.nam)
-		}
-	}
-	// Spot-check sourceNum: SLC entries share num=0 (slice index 0).
-	if got[16].SourceNum != 0 {
-		t.Errorf("LEVEL sourceNum = %d, want 0", got[16].SourceNum)
-	}
-	// FWDPWR has num=1.
-	if got[8].SourceNum != 1 {
-		t.Errorf("FWDPWR sourceNum = %d, want 1", got[8].SourceNum)
-	}
-}
-
-func TestParseMeterListReply_EmptyOrMalformed(t *testing.T) {
-	if entries := ParseMeterListReply(""); len(entries) != 0 {
-		t.Errorf("empty body -> %d entries, want 0", len(entries))
-	}
-	if entries := ParseMeterListReply("not a meter list"); len(entries) != 0 {
-		t.Errorf("garbage -> %d entries, want 0", len(entries))
-	}
-}
-
 func TestParseSlice_IndexLetter(t *testing.T) {
 	// SmartSDR letters its slices (index_letter=A/B/…); CAT maps VFO A/B to
 	// them, so the bridge's split detection keys on the letter, not the index.

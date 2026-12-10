@@ -188,7 +188,9 @@ The radio returns a malformed reply; profile creation uses a file-transfer mecha
 
 The reference README documents a long-gone per-field topic scheme (`flexbridge/<serial>/state/...`), meter topics, `[rates]` and `radio_udp_port` config, per-slice entities, and "frequency in MHz" — stale. The code keeps and tests UDP/VITA-49 meter machinery (`meters.go`, `vita49.go`, meter-list parser) that is **dead code**: no UDP listener is wired, and the handshake sends no `client udpport`/`meter list`. Where the PRD and the README disagree, the code-derived behavior wins. Verdict: **still open** — `meters.go`/`vita49.go` still present; handshake sends no meter commands (verified in `internal/flexradio/client.go`).
 
-Update 2026-10-23: `flexbridge/README.md` now describes the current contract (no per-field or meter topics, no `[rates]`/`radio_udp_port`). The dead meter code is still present (still open).
+Update 2026-10-23: `flexbridge/README.md` now describes the current contract (no per-field or meter topics, no `[rates]`/`radio_udp_port`).
+
+Update 2026-12-10: **fixed**. The dead meter code (`meters.go`, `vita49.go`, the meter-list parser and their tests) is removed. Git history before 2026-12-10 keeps it.
 
 ## [defect] `flexbridge/docs/radio2mqtt-schema.md` band table has drifted from the code
 
@@ -216,7 +218,9 @@ Keep advisory-only (reference) or reject non-voice modes with an error? The radi
 
 The README describes UDP VITA-49 meter streaming (SWR and power). SWR is the standing-wave ratio, a measure of how well the antenna matches the radio. That streaming is dead code. No station consumer needs radio meters today (the PA bridge measures power at the amplifier). Decide whether meters are scope; if yes, treat the README's meter table as the aspirational spec, not current behavior.
 
-Update 2026-10-23: the meter table is gone from the README (see git history before 2026-10-23 for it). The scope decision is still open.
+Update 2026-10-23: the meter table is gone from the README (see git history before 2026-10-23 for it).
+
+Update 2026-12-10: meters are out of scope for now. The unwired decoder is removed. If meters come into scope, restore the decoder from git history before 2026-12-10.
 
 ## [decision] Mic-profile "active" tracking
 

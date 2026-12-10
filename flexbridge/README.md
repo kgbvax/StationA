@@ -21,8 +21,7 @@ just listen:
    and `profile mic info`.
 3. **Observe** — one long-lived TCP listener: the radio pushes status (frequency, mode,
    PTT, ATU, drive, DVK, mic-profile list) as it changes. A `version` probe after 10 s of
-   silence detects a dead link. There is no UDP meter stream (the VITA-49/meter code in
-   `internal/flexradio` is not wired).
+   silence detects a dead link. There is no UDP meter stream.
 
 On disconnect (radio reboot, network blip) it reconnects with backoff and
 re-publishes retained state.
@@ -109,18 +108,15 @@ cmd/flexbridge/main.go        # wiring, signals, reconnect loop
 config.example.toml           # example config (on-device: /etc/flexbridge/config.toml)
 deploy.sh                     # build + ship + install systemd service (unit generated inline)
 internal/config/              # TOML config + flags + env
-internal/flexradio/           # protocol: discovery, TCP API, status parsers (VITA-49/meters unwired)
+internal/flexradio/           # protocol: discovery, TCP API, status parsers
 internal/bridge/              # radio events -> MQTT (change-gated /state + 5 s heartbeat), /cmd dispatch
 internal/ha/                  # Home Assistant discovery payloads (legacy embedded path, off by default)
 ```
 
 ## References
 
-- [SmartSDR API wiki — Metering Protocol](https://github.com/flexradio/smartsdr-api-docs/wiki/Metering-Protocol)
 - [SmartSDR API wiki — Discovery Protocol](https://github.com/flexradio/smartsdr-api-docs/wiki/Discovery-protocol)
 - [SmartSDR TCP/IP API](https://github.com/flexradio/smartsdr-api-docs/wiki/SmartSDR-TCPIP-API)
-- Meter conversion math and meter list cross-checked against FlexLib via
-  [AetherSDR](https://github.com/aethersdr/AetherSDR) `MeterModel.h`.
 
 ## License
 
