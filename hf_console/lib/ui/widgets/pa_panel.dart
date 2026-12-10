@@ -21,6 +21,8 @@ class PaPanel extends StatefulWidget {
 
 class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
   static const double _modeSwitchWidth = 104;
+  // Two segments of the standard button height plus the 1.4 px divider.
+  static const double _modeSwitchHeight = 2 * TwoWaySwitch.height + 1.4;
 
   // Meter ballistics: instant attack, slow release on the bars, and a held
   // peak marker, so a speech/FT8 envelope reads steadily instead of
@@ -116,7 +118,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
           ),
           const SizedBox(height: 2),
           // The mode switch stands beside the meters, Operate above Standby,
-          // and spans both meter rows (Positioned top/bottom): it never sets
+          // centred on both meter rows (Positioned top/bottom): it never sets
           // the card's height, and the bars keep most of the width.
           Stack(
             children: [
@@ -170,14 +172,21 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                 bottom: 0,
                 right: 0,
                 width: _modeSwitchWidth,
-                child: TwoWaySwitch(
-                  key: const ValueKey('pa-mode-switch'),
-                  first: 'Operate',
-                  second: 'Standby',
-                  semanticsLabel: 'PA mode',
-                  vertical: true,
-                  value: mode == null ? null : mode == 'operate',
-                  onChanged: online ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
+                // Each segment is as tall as every other button (44 px),
+                // centred on the meter rows, not stretched to their height.
+                child: Center(
+                  child: SizedBox(
+                    height: _modeSwitchHeight,
+                    child: TwoWaySwitch(
+                      key: const ValueKey('pa-mode-switch'),
+                      first: 'Operate',
+                      second: 'Standby',
+                      semanticsLabel: 'PA mode',
+                      vertical: true,
+                      value: mode == null ? null : mode == 'operate',
+                      onChanged: online ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
+                    ),
+                  ),
                 ),
               ),
             ],
