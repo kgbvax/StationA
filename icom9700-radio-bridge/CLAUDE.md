@@ -14,8 +14,8 @@ needed again it will be via serial CI-V, not LAN. What remains:
   TTL-bounded (`audio.demand_ttl`, 60 s, refreshed by that consumer's audio_on
   heartbeats) so a dead consumer never pins the radio session (KTD-2) and one
   consumer's `audio_off` never drops another's hold (2026-10).
-  The LAN CI-V data stream is NOT opened (`NoCIVData`) — the session carries
-  control-keepalives + audio only.
+  The client never opens the LAN CI-V data stream (the code for it was removed
+  on 2026-12-11) — the session carries control-keepalives + audio only.
 - **Serial CI-V telemetry** (`internal/civserial`): freq/mode arrive as
   unsolicited transceive broadcasts, meters are polled read-only
   (`serial.meter_interval`), everything broadcasts on MQTT on change. Gated by
@@ -99,7 +99,7 @@ main.go adapts civserial onto.
 
 | Package | Role |
 |---|---|
-| `internal/civ` | RS-BA1 UDP transport + CI-V codec + the scripted fake radio (NoCIVData skips the CI-V data stream) |
+| `internal/civ` | RS-BA1 UDP transport + CI-V codec (serial monitor reads) + the scripted fake radio and fake audio stream; no CI-V data stream |
 | `internal/civserial` | read-only serial CI-V telemetry monitor (Port interface + go.bug.st/serial adapter) |
 | `internal/radio` | on-demand capture-session manager (idle/connecting/live/error; the audio demand is the only hold) |
 | `internal/bridge` | bus surface (meta/state/cmd/status) |

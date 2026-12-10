@@ -88,4 +88,4 @@ radio free for manual wfview use. Connect attempts are spaced (3 × 30 s)
 and never storm (a login-busy refusal is a single attempt); a failed
 series rejects the demand into `/state.error` and decays to idle. Every
 reconnect is a full re-login. The audio session carries NO CI-V commands:
-the CI-V data stream is not opened (NoCIVData); telemetry is serial-only.
+the client never opens the CI-V data stream; telemetry is serial-only.

@@ -144,7 +144,6 @@ type Session struct {
 	snap         Snapshot
 	holders      map[string]time.Time // live audio-demand holder -> TTL expiry; written only by Run
 	client       *civ.Client
-	routeCh      chan struct{} // closed when the frame drainer is torn down
 	audioRouteCh chan struct{} // same, for the audio PCM router
 	notifyCh     chan struct{}
 }
@@ -689,7 +688,6 @@ func (s *Session) connectWithRetries(ctx context.Context) error {
 			HandshakeBudget: s.opts.HandshakeBudget,
 			LossWatchdog:    s.opts.LossWatchdog,
 			PingInterval:    s.opts.PingInterval,
-			NoCIVData:       true, // receive-only: no LAN CI-V at all (2026-09 pivot)
 			Logger:          s.log,
 		})
 		if err != nil {
@@ -708,12 +706,9 @@ func (s *Session) connectWithRetries(ctx context.Context) error {
 		}
 		s.mu.Lock()
 		s.client = c
-		s.routeCh = make(chan struct{})
-		routeCh := s.routeCh
 		s.mu.Unlock()
 		s.setState(StateLive, "")
 		s.setRadioName(c.RadioName())
-		go s.drainFrames(c, routeCh)
 		return nil
 	}
 	s.setState(StateError, lastErr.Error())
@@ -734,37 +729,15 @@ func (s *Session) runDemand(d demand) {
 	d.errCh <- d.fn(c)
 }
 
-// drainFrames reads the live client's frame channel until the session
-// ends. With LAN CI-V gone there is nothing to route — but the transport
-// keeps streaming radio-side frames (transceive broadcasts, ping
-// leftovers) and its buffers must stay drained or the client stalls.
-func (s *Session) drainFrames(c *civ.Client, done chan struct{}) {
-	for {
-		select {
-		case <-done:
-			return
-		case _, ok := <-c.Frames():
-			if !ok {
-				return
-			}
-		}
-	}
-}
-
-// closeClient tears the live client down (idempotent) and stops its frame
-// drainer. Run is the only reader of client.Lost.
+// closeClient tears the live client down (idempotent) and stops its audio
+// router. Run is the only reader of client.Lost.
 func (s *Session) closeClient() {
 	s.mu.Lock()
 	c := s.client
 	s.client = nil
-	routeCh := s.routeCh
-	s.routeCh = nil
 	audioRouteCh := s.audioRouteCh
 	s.audioRouteCh = nil
 	s.mu.Unlock()
-	if routeCh != nil {
-		close(routeCh)
-	}
 	if audioRouteCh != nil {
 		close(audioRouteCh)
 	}

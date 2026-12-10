@@ -16,7 +16,6 @@ func fastOptions(f *FakeRadio) Options {
 	return Options{
 		Host:            "127.0.0.1",
 		ControlPort:     f.Addr().Port,
-		CIVPort:         f.CIVPort(),
 		Username:        "bridge",
 		Password:        "hunter2",
 		PingInterval:    50 * time.Millisecond,
@@ -25,7 +24,6 @@ func fastOptions(f *FakeRadio) Options {
 		ReauthTimeout:   300 * time.Millisecond,
 		HandshakeTO:     400 * time.Millisecond,
 		AreYouThere:     25 * time.Millisecond,
-		CIVSilence:      150 * time.Millisecond,
 		TxRetention:     2 * time.Second,
 		RxBuffer:        30 * time.Millisecond,
 		HandshakeBudget: 2 * time.Second,
@@ -44,24 +42,8 @@ func dialFake(t *testing.T, f *FakeRadio, o Options) *Client {
 	return cli
 }
 
-// waitFrames reads n frames from the client or fails after d.
-func waitFrames(t *testing.T, cli *Client, n int, d time.Duration) [][]byte {
-	t.Helper()
-	var out [][]byte
-	deadline := time.After(d)
-	for len(out) < n {
-		select {
-		case f := <-cli.Frames():
-			out = append(out, f)
-		case <-deadline:
-			t.Fatalf("timed out waiting for %d frames, got %d", n, len(out))
-		}
-	}
-	return out
-}
-
 // TestHandshakeHappyPath pins the exact packet sequence from connect to
-// CI-V-stream-open (the plan's U2 verification: a wfview log can be diffed
+// the granted stream request (the plan's U2 verification: a wfview log can be diffed
 // against this).
 func TestHandshakeHappyPath(t *testing.T) {
 	f := NewFakeRadio(t)
@@ -113,22 +95,6 @@ func TestHandshakeHappyPath(t *testing.T) {
 	if requested == 0 {
 		t.Errorf("stream request never sent")
 	}
-
-	// And the CI-V stream was opened with the open packet. (The datagram is
-	// in flight the moment Dial returns — poll for the fake to log it.)
-	deadline := time.Now().Add(time.Second)
-	for {
-		f.mu.Lock()
-		opens := f.civOpened
-		f.mu.Unlock()
-		if opens >= 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("civ open packets = %d, want 1", opens)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
 }
 
 // TestHandshakeRadioSilent: the radio never answers are-you-there — Dial
@@ -151,7 +117,7 @@ func TestHandshakeRadioSilent(t *testing.T) {
 	if !errors.Is(err, ErrHandshakeTimeout) {
 		t.Fatalf("err = %v, want ErrHandshakeTimeout", err)
 	}
-	logins, _, _, _, _ := f.counts()
+	logins, _ := f.Counts()
 	if logins != 0 {
 		t.Errorf("login attempts = %d, want 0 (no login without are-you-there)", logins)
 	}
@@ -173,7 +139,7 @@ func TestLoginRejected(t *testing.T) {
 	if !errors.Is(err, ErrLoginRejected) {
 		t.Fatalf("err = %v, want ErrLoginRejected", err)
 	}
-	logins, _, _, _, _ := f.counts()
+	logins, _ := f.Counts()
 	if logins != 1 {
 		t.Errorf("login attempts = %d, want exactly 1", logins)
 	}
@@ -225,170 +191,47 @@ func TestLoginBusy(t *testing.T) {
 	t.Fatal("abort sent no control disconnect (0x05) — the radio keeps the session busy")
 }
 
-// TestCIVRoundTrip: SendCIV reaches the fake with intact framing; inbound
-// frames arrive ordered, payload-stripped.
-func TestCIVRoundTrip(t *testing.T) {
-	f := NewFakeRadio(t)
-	cli := dialFake(t, f, fastOptions(f))
-
-	// Outbound: 5 frames, strictly increasing inner sequence.
-	for i := 0; i < 5; i++ {
-		if err := cli.SendCIV([]byte{0xfe, 0xfe, 0xa2, 0xe0, 0x03, byte(i), 0xfd}); err != nil {
-			t.Fatalf("SendCIV %d: %v", i, err)
-		}
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		log := f.civLog()
-		got := 0
-		inner := -1
-		increasing := true
-		for _, p := range log {
-			if isData(p) {
-				got++
-				seq := int(binary.BigEndian.Uint16(p[19:21]))
-				if seq <= inner {
-					increasing = false
-				}
-				inner = seq
-			}
-		}
-		if got == 5 {
-			if !increasing {
-				t.Error("inner data sequence not strictly increasing under concurrent sends")
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("got %d/5 data packets", got)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	// Inbound: the payload arrives stripped of header + sub-header. The
-	// fake acks our cmd-03 probes first, so read past those.
-	f.SendCIVFrame([]byte{0xfe, 0xfe, 0xa2, 0xe0, 0x15, 0x02, 0xfd}, false)
-	want := []byte{0xfe, 0xfe, 0xa2, 0xe0, 0x15, 0x02, 0xfd}
-	dl := time.After(3 * time.Second)
-	for {
-		select {
-		case got := <-cli.Frames():
-			// Skip every radio->controller reply (the fake's answers to
-			// our cmd-03 probes); the injected controller-addressed frame
-			// is the first one left.
-			if len(got) >= 4 && got[0] == 0xfe && got[1] == 0xfe && got[2] == 0xe0 {
-				continue
-			}
-			if string(got) != string(want) {
-				t.Fatalf("frame = % x, want % x", got, want)
-			}
-			return
-		case <-dl:
-			t.Fatal("timed out waiting for the inbound frame")
-		}
-	}
-}
-
-// TestRxGapHealed: the fake withholds a frame; the client must detect the
-// gap and request retransmission, after which frames arrive in order (the
-// plan's packet-loss scenario, rx side).
-func TestRxGapHealed(t *testing.T) {
-	f := NewFakeRadio(t)
-	cli := dialFake(t, f, fastOptions(f))
-
-	f.SendCIVFrame([]byte{0x01}, false)
-	f.SendCIVFrame([]byte{0x02}, true) // withheld — creates the gap
-	f.SendCIVFrame([]byte{0x03}, false)
-
-	// The fake serves the retransmit request from its tx log; the client
-	// must deliver all three in order.
-	var frames [][]byte
-	func() {
-		defer func() {
-			if t.Failed() {
-				var fams []string
-				for _, p := range f.civLog() {
-					switch {
-					case prefixEqual(p, sigRetransmitSingle):
-						fams = append(fams, "retx-req")
-					case isData(p):
-						fams = append(fams, "data")
-					case isIdle(p):
-						fams = append(fams, "idle")
-					default:
-						fams = append(fams, "other")
-					}
-				}
-				t.Logf("civ log: %v", fams)
-			}
-		}()
-		frames = waitFrames(t, cli, 3, 3*time.Second)
-	}()
-	for i, want := range [][]byte{{0x01}, {0x02}, {0x03}} {
-		if string(frames[i]) != string(want) {
-			t.Errorf("frame %d = % x, want % x (retransmit did not heal the gap in order)", i, frames[i], want)
-		}
-	}
-}
-
 // TestTxRetransmitServed: the radio loses a client packet and asks for it
 // again; the client must resend the identical tracked datagram (twice, like
-// the reference client).
+// the reference client). The login is the first tracked control packet.
 func TestTxRetransmitServed(t *testing.T) {
 	f := NewFakeRadio(t)
-	cli := dialFake(t, f, fastOptions(f))
+	dialFake(t, f, fastOptions(f))
 
-	payload := []byte{0xfe, 0xfe, 0xa2, 0xe0, 0x05, 0x00, 0x00, 0x50, 0x41, 0x01, 0xfd}
-	if err := cli.SendCIV(payload); err != nil {
-		t.Fatalf("SendCIV: %v", err)
-	}
-
-	// Learn the client's outer sequence for the packet from the fake's
-	// receive log.
-	deadline := time.Now().Add(2 * time.Second)
+	isLogin := func(p []byte) bool { return len(p) == 128 && p[0] == 0x80 }
 	var seq uint16
 	found := false
-	for time.Now().Before(deadline) {
-		for _, p := range f.civLog() {
-			if isData(p) {
-				seq = dataSeq(p)
-				found = true
-			}
-		}
-		if found {
+	for _, p := range f.ctrlLog() {
+		if isLogin(p) {
+			seq = dataSeq(p)
+			found = true
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 	if !found {
-		t.Fatal("the client's data packet never reached the fake")
+		t.Fatal("the client's login never reached the fake")
 	}
 	f.mu.Lock()
-	to := f.cliCiv
+	to := f.cliCtrl
 	f.mu.Unlock()
 
 	req := header(sigRetransmitSingle, 0, 0)
 	binary.LittleEndian.PutUint16(req[6:8], seq)
-	_, _ = f.civ.WriteToUDP(req, to)
-	_, _ = f.civ.WriteToUDP(req, to)
+	_, _ = f.ctrl.WriteToUDP(req, to)
 
-	deadline = time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(2 * time.Second)
 	count := 0
-	for count < 3 {
-		log := f.civLog()
+	for count < 3 && time.Now().Before(deadline) {
 		count = 0
-		for _, p := range log {
-			if isData(p) && dataSeq(p) == seq {
+		for _, p := range f.ctrlLog() {
+			if isLogin(p) && dataSeq(p) == seq {
 				count++
 			}
-		}
-		if time.Now().After(deadline) {
-			break
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	if count < 3 {
-		t.Errorf("data packet seen %d times after retransmit request, want >= 3 (1 + two resent copies)", count)
+		t.Errorf("login seen %d times after retransmit request, want >= 3 (1 + two resent copies)", count)
 	}
 }
 
@@ -412,7 +255,7 @@ func TestLateRenewalAnswerIsNotALoss(t *testing.T) {
 		t.Fatalf("session lost although every renewal was answered: %v", err)
 	case <-time.After(1500 * time.Millisecond):
 	}
-	if _, _, _, _, renewals := f.counts(); renewals < 5 {
+	if _, renewals := f.Counts(); renewals < 5 {
 		t.Errorf("renewals = %d in 1.5s at a 100ms cadence, want >= 5", renewals)
 	}
 }
@@ -446,7 +289,7 @@ func TestTokenRenewal(t *testing.T) {
 	cli := dialFake(t, f, o)
 
 	time.Sleep(400 * time.Millisecond)
-	_, _, _, _, renewals := f.counts()
+	_, renewals := f.Counts()
 	if renewals < 2 {
 		t.Errorf("renewals = %d in 400ms at an 80ms cadence, want >= 2", renewals)
 	}
@@ -454,22 +297,6 @@ func TestTokenRenewal(t *testing.T) {
 	case err := <-cli.Lost:
 		t.Fatalf("session lost during renewals: %v", err)
 	default:
-	}
-}
-
-// TestCIVSilenceWatchdog: with no frames flowing the client re-opens the
-// data stream at the configured cadence (the brief's 2 s watchdog, shrunk).
-func TestCIVSilenceWatchdog(t *testing.T) {
-	f := NewFakeRadio(t)
-	o := fastOptions(f)
-	o.CIVSilence = 100 * time.Millisecond
-	cli := dialFake(t, f, o)
-	_ = cli
-
-	time.Sleep(450 * time.Millisecond)
-	_, _, opens, _, _ := f.counts()
-	if opens < 2 {
-		t.Errorf("civ opens = %d after 450ms with a 100ms silence watchdog, want >= 2", opens)
 	}
 }
 
@@ -490,76 +317,8 @@ func TestSessionLossOnSilence(t *testing.T) {
 	}
 }
 
-// TestFloodBounded: a datagram flood must not wedge delivery or grow the
-// queues unboundedly — after the flood the client still delivers fresh
-// frames and stays live.
-func TestFloodBounded(t *testing.T) {
-	f := NewFakeRadio(t)
-	cli := dialFake(t, f, fastOptions(f))
-
-	for i := 0; i < 3000; i++ {
-		f.SendCIVFrame([]byte{byte(i), 0x42}, false)
-	}
-	// The stream still works: a fresh frame arrives despite the flood.
-	f.SendCIVFrame([]byte{0xfe, 0xfe, 0xa2, 0xe0, 0x19, 0xfd}, false)
-	waitFrames(t, cli, 1, 3*time.Second)
-
-	select {
-	case err := <-cli.Lost:
-		t.Fatalf("session lost under flood: %v", err)
-	default:
-	}
-}
-
-// TestConcurrentSendsSerialize: concurrent SendCIV callers must not tear
-// the wire — every frame arrives, inner sequences strictly increasing.
-func TestConcurrentSendsSerialize(t *testing.T) {
-	f := NewFakeRadio(t)
-	cli := dialFake(t, f, fastOptions(f))
-
-	const n = 20
-	errs := make(chan error, n)
-	for i := 0; i < n; i++ {
-		go func(i int) {
-			errs <- cli.SendCIV([]byte{0xfe, 0xfe, 0xa2, 0xe0, 0x1c, 0x00, byte(i), 0xfd})
-		}(i)
-	}
-	for i := 0; i < n; i++ {
-		if err := <-errs; err != nil {
-			t.Fatalf("SendCIV: %v", err)
-		}
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		log := f.civLog()
-		seen := 0
-		inner := -1
-		ok := true
-		for _, p := range log {
-			if isData(p) {
-				seen++
-				s := int(binary.BigEndian.Uint16(p[19:21]))
-				if s <= inner {
-					ok = false
-				}
-				inner = s
-			}
-		}
-		if seen == n {
-			if !ok {
-				t.Error("inner sequence not strictly increasing under concurrency")
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("got %d/%d data packets", seen, n)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-// TestCloseClean: Close sends the close + disconnect packets and does not
-// deliver a loss.
+// TestCloseClean: Close sends the deauth and the control disconnect and
+// does not deliver a loss.
 func TestCloseClean(t *testing.T) {
 	f := NewFakeRadio(t)
 	cli := dialFake(t, f, fastOptions(f))
@@ -567,17 +326,24 @@ func TestCloseClean(t *testing.T) {
 	cli.Close()
 	cli.Close() // idempotent
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		_, _, _, closes, _ := f.counts()
-		if closes >= 1 {
-			break
+	// The fake logs datagrams as its reader gets them: poll briefly.
+	var deauth, disconnect bool
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline) && !(deauth && disconnect); {
+		for _, p := range f.ctrlLog() {
+			if len(p) == 64 && p[0] == 0x40 && p[21] == 0x01 {
+				deauth = true
+			}
+			if prefixEqual(p, sigDisconnect) {
+				disconnect = true
+			}
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	_, _, _, closes, _ := f.counts()
-	if closes == 0 {
-		t.Error("close packet never sent")
+	if !deauth {
+		t.Error("deauth (0x01) never sent")
+	}
+	if !disconnect {
+		t.Error("control disconnect never sent")
 	}
 	select {
 	case err := <-cli.Lost:

@@ -3,70 +3,16 @@
 package civ
 
 import (
-	"encoding/binary"
-	"net"
 	"testing"
 	"time"
 )
 
-// audioStub answers the audio stream's start handshake and streams PCM
-// datagrams to whoever talked to it (the client's audio socket).
-type audioStub struct {
-	conn *net.UDPConn
-}
-
-func startAudioStub(t *testing.T) *audioStub {
-	t.Helper()
-	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	go func() {
-		buf := make([]byte, 1500)
-		for {
-			n, from, err := conn.ReadFromUDP(buf)
-			if err != nil {
-				return
-			}
-			pkt := make([]byte, n)
-			copy(pkt, buf[:n])
-			var reply []byte
-			switch {
-			case prefixEqual(pkt, sigAreYouThere):
-				reply = header(sigIAmHere, 0x1234, binary.BigEndian.Uint32(pkt[8:12]))
-			case prefixEqual(pkt, sigReady):
-				reply = header(sigReady, 0x1234, binary.BigEndian.Uint32(pkt[8:12]))
-			case isPing(pkt) && pkt[16] == pingRequest:
-				seq, id := parsePingRequest(pkt)
-				reply = buildPing(0x1234, binary.BigEndian.Uint32(pkt[12:16]), seq, id)
-			default:
-				continue
-			}
-			_, _ = conn.WriteToUDP(reply, from)
-		}
-	}()
-	return &audioStub{conn: conn}
-}
-
-// sendAudio streams one audio datagram (sig + seq + PCM) to dst.
-func (s *audioStub) sendAudio(dst *net.UDPAddr, seq uint16, pcm []byte) {
-	p := make([]byte, audioHeaderLen+len(pcm))
-	copy(p, sigAudioMain)
-	binary.LittleEndian.PutUint16(p[6:8], seq)
-	p[16] = 0x80
-	binary.BigEndian.PutUint16(p[18:20], seq-1)
-	binary.BigEndian.PutUint16(p[22:24], uint16(len(pcm)))
-	copy(p[audioHeaderLen:], pcm)
-	_, _ = s.conn.WriteToUDP(p, dst)
-}
-
 func TestOpenAudioReceivesPCM(t *testing.T) {
 	f := NewFakeRadio(t)
-	stub := startAudioStub(t)
+	audio := NewFakeAudio(t)
 
 	o := fastOptions(f)
-	o.AudioPort = stub.conn.LocalAddr().(*net.UDPAddr).Port
+	o.AudioPort = audio.Port()
 	cli := dialFake(t, f, o)
 
 	if err := cli.OpenAudio(); err != nil {
@@ -77,14 +23,13 @@ func TestOpenAudioReceivesPCM(t *testing.T) {
 		t.Fatalf("second OpenAudio: %v", err)
 	}
 
-	dst := cli.audio.conn.LocalAddr().(*net.UDPAddr)
 	pcm1 := make([]byte, 556)
 	for i := range pcm1 {
 		pcm1[i] = byte(i)
 	}
 	pcm2 := make([]byte, 1364)
-	stub.sendAudio(dst, 1, pcm1)
-	stub.sendAudio(dst, 2, pcm2)
+	audio.Send(1, pcm1)
+	audio.Send(2, pcm2)
 
 	for i, want := range [][]byte{pcm1, pcm2} {
 		select {
@@ -99,7 +44,7 @@ func TestOpenAudioReceivesPCM(t *testing.T) {
 
 	// A gap (seq 3 dropped, 4 arrives) must trigger a retransmit request and
 	// still deliver after the buffer's lock timeout.
-	stub.sendAudio(dst, 4, pcm1)
+	audio.Send(4, pcm1)
 	select {
 	case got := <-cli.AudioFrames():
 		if string(got) != string(pcm1) {
@@ -128,7 +73,7 @@ func TestOpenAudioReceivesPCM(t *testing.T) {
 
 func TestOpenAudioFailureLeavesSessionAlive(t *testing.T) {
 	// AudioPort pointing at a closed socket: OpenAudio fails (handshake
-	// timeout), and the control/CI-V session keeps working.
+	// timeout), and the control session keeps working.
 	f := NewFakeRadio(t)
 	o := fastOptions(f)
 	o.AudioPort = 1 // nothing listens on port 1
@@ -138,16 +83,103 @@ func TestOpenAudioFailureLeavesSessionAlive(t *testing.T) {
 		t.Fatal("OpenAudio succeeded against a dead port")
 	}
 
-	// The CI-V session still answers: SendCIV a frame and expect it echoed
-	// back through the fake's civ stream (the fake transmits frames back on
-	// demand — use the recorded traffic instead: a lost session would have
-	// closed Frames).
+	// The control session survives the audio failure.
 	select {
 	case err := <-cli.Lost:
 		t.Fatalf("session lost after audio failure: %v", err)
 	case <-time.After(300 * time.Millisecond):
 	}
-	if err := cli.SendCIV([]byte{0x14, 0x0a}); err != nil {
-		t.Errorf("SendCIV after audio failure: %v", err)
+}
+
+// openFakeAudio dials the fake radio and opens the audio stream against a
+// fake audio port.
+func openFakeAudio(t *testing.T) (*Client, *FakeAudio) {
+	t.Helper()
+	f := NewFakeRadio(t)
+	audio := NewFakeAudio(t)
+	o := fastOptions(f)
+	o.AudioPort = audio.Port()
+	cli := dialFake(t, f, o)
+	if err := cli.OpenAudio(); err != nil {
+		t.Fatalf("OpenAudio: %v", err)
+	}
+	return cli, audio
+}
+
+// waitPCM reads n PCM chunks from the client or fails after d.
+func waitPCM(t *testing.T, cli *Client, n int, d time.Duration) [][]byte {
+	t.Helper()
+	var out [][]byte
+	deadline := time.After(d)
+	for len(out) < n {
+		select {
+		case pcm, ok := <-cli.AudioFrames():
+			if !ok {
+				t.Fatal("AudioFrames closed")
+			}
+			out = append(out, pcm)
+		case <-deadline:
+			t.Fatalf("timed out waiting for %d chunks, got %d", n, len(out))
+		}
+	}
+	return out
+}
+
+// TestAudioGapHealed: the fake withholds a datagram; the client must detect
+// the gap and request retransmission, after which the chunks arrive in
+// order (the plan's packet-loss scenario, rx side).
+func TestAudioGapHealed(t *testing.T) {
+	cli, audio := openFakeAudio(t)
+
+	chunk := func(b byte) []byte {
+		p := make([]byte, 556)
+		for i := range p {
+			p[i] = b
+		}
+		return p
+	}
+	audio.Send(1, chunk(1))
+	audio.Withhold(2, chunk(2)) // logged but not sent: the gap
+	audio.Send(3, chunk(3))
+
+	got := waitPCM(t, cli, 3, 3*time.Second)
+	for i, want := range []byte{1, 2, 3} {
+		if got[i][0] != want {
+			t.Errorf("chunk %d = %d, want %d (retransmit did not heal the gap in order)", i, got[i][0], want)
+		}
+	}
+	if audio.RetransmitRequests() == 0 {
+		t.Error("the client sent no retransmit request for the gap")
+	}
+}
+
+// TestAudioFloodBounded: a datagram flood must not wedge delivery, grow the
+// queues unboundedly or end the session — after the flood the client still
+// delivers fresh audio.
+func TestAudioFloodBounded(t *testing.T) {
+	cli, audio := openFakeAudio(t)
+
+	pcm := make([]byte, 556)
+	for i := 1; i <= 3000; i++ {
+		audio.Send(uint16(i), pcm)
+	}
+	fresh := make([]byte, 556)
+	fresh[0] = 0x42
+	audio.Send(3001, fresh)
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case got := <-cli.AudioFrames():
+			if got[0] == 0x42 {
+				select {
+				case err := <-cli.Lost:
+					t.Fatalf("session lost under flood: %v", err)
+				default:
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("fresh chunk never arrived after the flood")
+		}
 	}
 }

@@ -45,7 +45,6 @@ func fastSessionOpts(f *civ.FakeRadio) SessionOptions {
 	return SessionOptions{
 		Host:            "127.0.0.1",
 		ControlPort:     f.Addr().Port,
-		CIVPort:         f.CIVPort(),
 		Username:        "bridge",
 		Password:        "hunter2",
 		IdleTimeout:     150 * time.Millisecond,
@@ -106,8 +105,7 @@ func TestAudioOffReleasesSession(t *testing.T) {
 		t.Fatalf("SetAudioDemand(false): %v", err)
 	}
 	// Idle timeout disconnects: back to idle (the polite teardown is the
-	// transport's business, covered by the civ tests; with NoCIVData there
-	// is no data-stream close packet to observe).
+	// transport's business, covered by the civ tests).
 	waitState(t, h.s, StateIdle, 2*time.Second)
 }
 
@@ -160,7 +158,7 @@ func TestWFViewContention(t *testing.T) {
 	if snap := h.s.Snapshot(); !strings.Contains(snap.Err, "login refused") {
 		t.Errorf("error state text = %q, want the observed fact", snap.Err)
 	}
-	logins, _, _, _, _ := h.f.Counts()
+	logins, _ := h.f.Counts()
 	if logins != 3 {
 		t.Fatalf("login attempts = %d, want 3 spaced attempts", logins)
 	}
@@ -169,7 +167,7 @@ func TestWFViewContention(t *testing.T) {
 	if err == nil {
 		t.Fatal("second demand must fail too")
 	}
-	logins2, _, _, _, _ := h.f.Counts()
+	logins2, _ := h.f.Counts()
 	if logins2 != 6 {
 		t.Errorf("login attempts after second demand = %d, want 6 (3 spaced per demand)", logins2)
 	}
@@ -221,11 +219,11 @@ func TestSessionLossRecoversAudioDemand(t *testing.T) {
 	// reconnects with a full re-login.
 	h.f.SetSilent(false)
 	h.f.SetRadioSID(0xcafebabe)
-	loginsBefore, _, _, _, _ := h.f.Counts()
+	loginsBefore, _ := h.f.Counts()
 	if err := h.s.SetAudioDemand(h.ctx, DefaultAudioHolder, true); err != nil {
 		t.Fatalf("refreshing demand after reboot: %v", err)
 	}
-	loginsAfter, _, _, _, _ := h.f.Counts()
+	loginsAfter, _ := h.f.Counts()
 	if loginsAfter <= loginsBefore {
 		t.Error("no fresh login after reboot (resume is not allowed — R3)")
 	}

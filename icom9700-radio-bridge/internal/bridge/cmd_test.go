@@ -179,7 +179,6 @@ func newBHWithMonitor(t *testing.T, withMonitor bool) *bharness {
 		AttemptSpacing:  30 * time.Millisecond,
 		HandshakeTO:     time.Second,
 		ControlPort:     f.Addr().Port,
-		CIVPort:         f.CIVPort(),
 		AreYouThere:     25 * time.Millisecond,
 		HandshakeBudget: 1500 * time.Millisecond,
 		LossWatchdog:    10 * time.Second,
@@ -385,7 +384,8 @@ func TestStaleCmdDropped(t *testing.T) {
 }
 
 // An unknown action is rejected (warn + drop semantics), not dispatched —
-// and control actions are unknown now: the whole LAN command path is gone.
+// and control actions are unknown now: the whole LAN command path is gone
+// (the client cannot send CI-V at all: it never opens the CI-V data stream).
 func TestControlActionsRejected(t *testing.T) {
 	h := newBH(t)
 	for _, action := range []string{"ptt", "arm", "disarm", "set_freq", "set_mode", "sat_mode", "set_power"} {
@@ -402,9 +402,6 @@ func TestControlActionsRejected(t *testing.T) {
 		if !ok {
 			t.Fatalf("/state.error = %q, want the unknown-action rejection for %q", h.cli.stateErr(t), action)
 		}
-	}
-	if h.f.PTT() {
-		t.Error("a PTT frame reached the radio through some path")
 	}
 }
 

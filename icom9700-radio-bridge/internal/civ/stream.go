@@ -12,8 +12,8 @@ import (
 
 // udpStream is one protocol stream: a UDP socket bound locally, its reader
 // goroutine, and the tracked-send machinery shared by every stream. The
-// control stream carries the handshake and auth; the CI-V data stream
-// carries the framed CI-V bytes. (kappanhang streamCommon/pkt0, with the
+// control stream carries the handshake and auth; the audio stream carries
+// the receive audio. (kappanhang streamCommon/pkt0, with the
 // globals made per-client state.)
 type udpStream struct {
 	cli   *Client
@@ -30,9 +30,8 @@ type udpStream struct {
 	remoteSID uint32
 	gotRemote bool
 
-	// outbound sequence (outer [6..7]) and data inner sequence ([19..20]).
-	sendSeq  uint16
-	innerSeq uint16
+	// outbound sequence (outer [6..7]).
+	sendSeq uint16
 
 	rx *rxSeqBuf // nil on the control stream
 	tx *txSeqBuf
@@ -117,7 +116,7 @@ func (s *udpStream) startReader() {
 					continue
 				}
 			}
-			// Everything else (civ data + idles, control handshake/stray
+			// Everything else (audio data, control handshake/stray
 			// answers) goes to the stream consumer; a full queue drops the
 			// NEWEST packet, which the rx reorder buffer heals by
 			// requesting retransmission of the resulting gap.
@@ -191,14 +190,6 @@ func (s *udpStream) sendTracked(p []byte) error {
 	}
 	s.sendSeq++
 	return nil
-}
-
-// sendTrackedData stamps the inner data sequence and sends a CI-V payload
-// as a tracked data packet.
-func (s *udpStream) sendTrackedData(payload []byte) error {
-	p := buildData(s.localSID, s.remoteSID, s.innerSeq, payload)
-	s.innerSeq++
-	return s.sendTracked(p)
 }
 
 // --- handshake one-shots (kappanhang streamCommon) ------------------------------

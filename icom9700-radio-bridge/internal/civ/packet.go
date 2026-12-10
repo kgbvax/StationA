@@ -70,18 +70,6 @@ var (
 	sigReady       = []byte{0x10, 0x00, 0x00, 0x00, 0x06, 0x00, 0x01, 0x00}
 )
 
-// Data-stream framing: a CI-V payload rides behind a 5-byte sub-header at
-// offset 16 — reply flag 0xc1, payload length, 0x00, and the sender's inner
-// sequence number big-endian — putting the raw CI-V bytes at offset 21
-// (0x15). The length byte of a data packet is 0x15+len(payload), and the
-// radio's datalen field is authoritative for parsing: CI-V payloads can
-// embed the 0xFD end marker, so frames are NEVER found by scanning (KTD-10).
-const (
-	dataReplyFlag    = 0xc1
-	dataSubHeaderLen = 5
-	dataHeaderLen    = headerLen + dataSubHeaderLen // 21
-)
-
 // Ping (pkt7): 21 bytes — [4] family 0x07, [6..7] seq LE, [16] reply flag
 // (0x00 request / 0x01 reply), [17..20] 4-byte ping ID echoed on reply. The
 // length byte is 0x15 from the client; the radio's requests sometimes carry
@@ -188,52 +176,12 @@ func isPing(r []byte) bool {
 		r[1] == 0x00 && r[2] == 0x00 && r[3] == 0x00
 }
 
-// isData reports whether r is a tracked CI-V data packet: the length byte is
-// 0x15+datalen and the sub-header reply flag is set. Real IC-9700 frames
-// occasionally claim one byte more datalen than the datagram carries (bench
-// 2026-09-20: datalen 8, payload 7 on the wire) — wfview clamps the payload
-// to the datagram, and so do we, rather than dropping the frame (a strict
-// length equality silently discarded EVERY radio frame in the first live
-// bench). Idle packets on the data stream are NOT data (they still enter
-// the receive reorder buffer to keep sequence continuity, like kappanhang).
-func isData(r []byte) bool {
-	return len(r) > dataHeaderLen && r[16] == dataReplyFlag
-}
-
 // dataSeq returns the packet's stream sequence number ([6..7] LE).
 func dataSeq(r []byte) uint16 {
 	if len(r) < 8 {
 		return 0
 	}
 	return binary.LittleEndian.Uint16(r[6:8])
-}
-
-// dataPayload strips the header + sub-header, returning the raw CI-V bytes.
-// The datalen field is authoritative but clamped to the datagram (real
-// firmware over-reports by one now and then — see isData).
-// Caller guarantees isData.
-func dataPayload(r []byte) []byte {
-	n := int(r[17])
-	if n > len(r)-dataHeaderLen {
-		n = len(r) - dataHeaderLen
-	}
-	return r[dataHeaderLen : dataHeaderLen+n]
-}
-
-// buildData assembles a tracked CI-V data packet around payload with the
-// stream's inner send sequence number.
-func buildData(localSID, remoteSID uint32, innerSeq uint16, payload []byte) []byte {
-	l := len(payload)
-	p := make([]byte, dataHeaderLen+l)
-	p[0] = byte(dataHeaderLen + l)
-	binary.BigEndian.PutUint32(p[8:12], localSID)
-	binary.BigEndian.PutUint32(p[12:16], remoteSID)
-	p[16] = dataReplyFlag
-	p[17] = byte(l)
-	// [18] stays 0x00; inner sequence big-endian at [19..20].
-	binary.BigEndian.PutUint16(p[19:21], innerSeq)
-	copy(p[dataHeaderLen:], payload)
-	return p
 }
 
 // buildPing assembles a ping. replyID==nil builds a request with a fresh

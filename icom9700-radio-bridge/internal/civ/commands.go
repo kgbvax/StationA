@@ -4,8 +4,9 @@ import (
 	"fmt"
 )
 
-// Command builders + reply parsers for the KTD-10 command table. Every
-// builder returns the raw CI-V frame for SendCIV; the companion Parse
+// Command builders + reply parsers for the read-only serial monitor
+// (internal/civserial). Every builder returns the raw CI-V frame; the
+// companion Parse
 // functions decode the radio's answer. Parsers are strict and typed —
 // garbage is an error, never a guessed value (R4.4's bus-side sibling).
 

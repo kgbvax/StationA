@@ -21,7 +21,6 @@ const (
 	defaultReauthWait   = 3 * time.Second // kappanhang reauthTimeout
 	defaultHandshakeTO  = time.Second     // per-step expect (kappanhang expectTimeoutDuration)
 	defaultAreYouThere  = 500 * time.Millisecond
-	defaultCIVSilence   = 2 * time.Second // brief: re-open the data stream after 2 s of CI-V silence
 	defaultTxRetention  = 3 * time.Second // 10× the 300 ms buffer announced to the radio
 	defaultRxBuffer     = 100 * time.Millisecond
 	announcedTxBufferMs = 300
@@ -48,23 +47,16 @@ type Options struct {
 	// radio's answer carries the authoritative self-description.
 	RigName string
 
-	// Radio-side ports; defaults ControlPort/CIVDataPort.
+	// Radio-side ports; defaults ControlPort/CIVDataPort/AudioPort. The
+	// client never opens the CI-V data stream (receive-only, 2026-09
+	// pivot), but the stream request still announces CIVPort to the radio.
 	ControlPort int
 	CIVPort     int
 	AudioPort   int
 
 	// Local bind ports; 0 (default) binds an ephemeral port.
 	BindControl int
-	BindCIV     int
 	BindAudio   int
-
-	// NoCIVData skips the CI-V data stream (:50002) entirely: the session
-	// carries the control stream and (on demand) the audio stream only, no
-	// CI-V frames flow over LAN, and SendCIV fails. The receive-only bridge
-	// sets this (2026-09 pivot — no LAN CI-V other than audio); the wire
-	// spec confirms the audio stream does not depend on the CI-V data
-	// stream (docs/civ-wire-spec.md §5/§16).
-	NoCIVData bool
 
 	PingInterval    time.Duration
 	LossWatchdog    time.Duration // control-stream silence that ends the session
@@ -72,7 +64,6 @@ type Options struct {
 	ReauthTimeout   time.Duration
 	HandshakeTO     time.Duration
 	AreYouThere     time.Duration
-	CIVSilence      time.Duration
 	TxRetention     time.Duration
 	RxBuffer        time.Duration
 	HandshakeBudget time.Duration // overall bound on Dial
@@ -117,9 +108,6 @@ func (o *Options) fillDefaults() error {
 	if o.AreYouThere == 0 {
 		o.AreYouThere = defaultAreYouThere
 	}
-	if o.CIVSilence == 0 {
-		o.CIVSilence = defaultCIVSilence
-	}
 	if o.TxRetention == 0 {
 		o.TxRetention = defaultTxRetention
 	}
@@ -136,7 +124,10 @@ func (o *Options) fillDefaults() error {
 }
 
 // Client is a live protocol session against one radio: control stream,
-// CI-V data stream, keepalives, token renewal and session-loss detection.
+// keepalives, token renewal, session-loss detection and the on-demand audio
+// stream. It never opens the CI-V data stream: the session carries no LAN
+// CI-V (receive-only, 2026-09 pivot; the audio stream does not depend on
+// the CI-V data stream, docs/civ-wire-spec.md §5/§16).
 // Create with Dial; a Client that has reported loss must be discarded —
 // reconnect is always a fresh Dial (R3: no resume, full re-login).
 type Client struct {
@@ -144,7 +135,6 @@ type Client struct {
 	log  *slog.Logger
 
 	control *udpStream
-	civ     *udpStream
 	audio   *udpStream // audio receive stream; nil unless OpenAudio ran
 	auth    authState
 
@@ -154,8 +144,6 @@ type Client struct {
 	loseOnce sync.Once
 	loseErr  error      // guarded by mu: written by lose (any goroutine), read by hsErr
 	Lost     chan error // exactly one delivery
-
-	frames chan []byte // ordered inbound CI-V frames
 
 	audioFrames chan []byte // inbound audio PCM chunks (nil unless audio open)
 
@@ -168,7 +156,6 @@ type Client struct {
 	lastControlRx time.Time
 
 	smu        sync.Mutex // timers + reauthDead
-	civSilent  *time.Timer
 	reauthDead *time.Timer
 
 	closeOnce sync.Once
@@ -178,7 +165,7 @@ type Client struct {
 }
 
 // Dial performs the full handshake (are-you-there → ready → login → token →
-// auth → stream request → CI-V stream open) and returns a live client. It
+// auth → stream request) and returns a live client. It
 // never steals a session held by another client: a radio-side refusal
 // surfaces as ErrConnectionRefused, a wrong password as ErrLoginRejected
 // (R2).
@@ -191,7 +178,6 @@ func Dial(ctx context.Context, opts Options) (c *Client, err error) {
 		log:     opts.Logger.With("component", "civ"),
 		done:    make(chan struct{}),
 		Lost:    make(chan error, 1),
-		frames:  make(chan []byte, 128),
 		authAck: make(chan struct{}, 1),
 		a8Got:   make(chan struct{}, 1),
 		auth:    *newAuthState(),
@@ -302,27 +288,6 @@ func Dial(ctx context.Context, opts Options) (c *Client, err error) {
 	}
 	c.log.Info("ci-v stream granted", "radio", c.rigName)
 
-	// 6. Open the CI-V data socket, run its pkt3/4/6 start, and send the
-	// open packet. The stream carries its own session IDs (derived from its
-	// own socket, exchanged with its own handshake). Skipped under
-	// NoCIVData (receive-only: no LAN CI-V at all).
-	if !opts.NoCIVData {
-		if c.civ, err = c.dialStream("civ", opts.CIVPort, opts.BindCIV); err != nil {
-			return nil, err
-		}
-		c.civ.startReader()
-		if err = c.civ.start(ctx); err != nil {
-			return nil, c.hsErr(err)
-		}
-		c.startKeepalives(c.civ)
-		if err = c.sendBuilt(c.civ, func() []byte { return c.buildOpenClose(false) }); err != nil {
-			return nil, c.hsErr(err)
-		}
-
-		// Ordered CI-V delivery + the session/stream watchdogs.
-		c.civ.rx = newRxSeqBuf(opts.RxBuffer, readQueueLen, c.civ.requestRetransmit)
-		go c.civPump()
-	}
 	c.startWatchdogs()
 	return c, nil
 }
@@ -380,25 +345,6 @@ func (c *Client) expectAny(s *udpStream, ctx context.Context, wait time.Duration
 			return nil, false
 		}
 	}
-}
-
-// buildOpenClose assembles the data-stream open/close packet (wfview
-// icomUdpCivData::sendOpenClose): sub-header flag 0xc0, one data byte —
-// 0x04 opens, 0x00 closes. (kappanhang's 0x05 open was accepted-and-ignored
-// by the real IC-9700: it ACKed the packet but never started CI-V flow —
-// commands came back as echoes with no replies, bench 2026-09-20.)
-// Caller holds wmu.
-func (c *Client) buildOpenClose(close bool) []byte {
-	magic := byte(0x04)
-	if close {
-		magic = 0x00
-	}
-	p := header([]byte{0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
-		c.civ.localSID, c.civ.remoteSID)
-	p = append(p, 0xc0, 0x01, 0x00,
-		byte(c.civ.innerSeq>>8), byte(c.civ.innerSeq), magic)
-	c.civ.innerSeq++
-	return p
 }
 
 // startKeepalives launches the stream's idle-packet sender (the reference
@@ -526,73 +472,6 @@ func (c *Client) handleControlPacket(r []byte) bool {
 	return false
 }
 
-// civPump feeds data-stream datagrams into the reorder buffer and delivers
-// ordered CI-V frames to Frames.
-func (c *Client) civPump() {
-	for {
-		e, retryIn, err := c.civ.rx.next()
-		switch {
-		case err == nil && retryIn == 0:
-			// Idles occupy sequence space but carry no CI-V payload —
-			// consume them without delivering (and without feeding the
-			// silence watchdog, which tracks CI-V frames only).
-			if isData(e.data) {
-				c.resetCIVSilence()
-				frame := dataPayload(e.data)
-				select {
-				case c.frames <- frame:
-				default:
-					// Newest-wins: a full queue drops the OLDEST frame so
-					// state assembly always sees the freshest radio truth.
-					select {
-					case <-c.frames:
-					default:
-					}
-					select {
-					case c.frames <- frame:
-					default:
-					}
-				}
-			}
-			continue
-		case errors.Is(err, errRxOutOfOrder):
-			continue
-		}
-		// Buffer empty or locked waiting for a retransmit: wait for new
-		// data, the lock retry, or shutdown.
-		var lock *time.Timer
-		if retryIn > 0 {
-			lock = time.NewTimer(retryIn)
-		}
-		if lock != nil {
-			select {
-			case pkt := <-c.civ.readCh:
-				lock.Stop()
-				c.feedRx(pkt)
-			case <-lock.C:
-			case <-c.done:
-				return
-			}
-			continue
-		}
-		select {
-		case pkt := <-c.civ.readCh:
-			c.feedRx(pkt)
-		case <-c.done:
-			return
-		}
-	}
-}
-
-// feedRx adds one data-stream datagram to the reorder buffer. Idles occupy
-// sequence space too, so both families enter (kappanhang handleRead);
-// anything else the radio put on this socket is dropped.
-func (c *Client) feedRx(pkt []byte) {
-	if isIdle(pkt) || isData(pkt) {
-		c.civ.rx.add(dataSeq(pkt), pkt)
-	}
-}
-
 // startWatchdogs arms the session-loss and stream-health timers.
 func (c *Client) startWatchdogs() {
 	c.mu.Lock()
@@ -625,11 +504,6 @@ func (c *Client) startWatchdogs() {
 	c.reauthDead = nil
 	c.smu.Unlock()
 	time.AfterFunc(c.opts.ReauthInterval, c.renewToken)
-
-	// CI-V silence: re-send the open packet after CIVSilence without a
-	// frame (the research brief's 2 s watchdog) — NOT session loss. No CI-V
-	// data stream (NoCIVData) → nothing to keep alive here.
-	c.resetCIVSilence()
 }
 
 // renewToken sends the 0x05 auth renewal and arms the renewal deadline;
@@ -660,40 +534,6 @@ func (c *Client) renewToken() {
 	if !c.isDone() {
 		time.AfterFunc(c.opts.ReauthInterval, c.renewToken)
 	}
-}
-
-// resetCIVSilence re-arms the CI-V silence watchdog: 2 s without a frame
-// re-sends the open packet (the research brief's watchdog) — NOT session
-// loss.
-func (c *Client) resetCIVSilence() {
-	c.smu.Lock()
-	defer c.smu.Unlock()
-	if c.isDone() {
-		return
-	}
-	if c.civ == nil {
-		return // NoCIVData session: no data stream to keep alive
-	}
-	if c.civSilent == nil {
-		c.civSilent = time.AfterFunc(c.opts.CIVSilence, func() {
-			c.wmu.Lock()
-			err := c.sendTrackedLocked(c.civ, c.buildOpenClose(false))
-			c.wmu.Unlock()
-			if err == nil {
-				c.log.Info("ci-v silence watchdog re-opened the data stream")
-			}
-			// Re-arm: with no frames flowing the watchdog keeps re-opening
-			// the stream at the configured cadence until delivery resumes.
-			c.smu.Lock()
-			c.civSilent = nil
-			c.smu.Unlock()
-			if !c.isDone() {
-				c.resetCIVSilence()
-			}
-		})
-		return
-	}
-	c.civSilent.Reset(c.opts.CIVSilence)
 }
 
 // rxSeen stamps control-stream liveness (called from reader goroutines).
@@ -745,30 +585,13 @@ func (c *Client) sendTrackedLocked(s *udpStream, p []byte) error {
 	return s.sendTracked(p)
 }
 
-// SendCIV writes one raw CI-V frame (`FE FE ... FD`) to the data stream as
-// a tracked packet. Callers must hold a live session. A NoCIVData session
-// has no data stream — the send fails (no LAN CI-V exists, receive-only
-// posture).
-func (c *Client) SendCIV(payload []byte) error {
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	if c.civ == nil {
-		return errors.New("civ: no CI-V data stream (NoCIVData session)")
-	}
-	return c.civ.sendTrackedData(payload)
-}
-
-// Frames returns the ordered inbound CI-V frames from the radio (replies
-// and transceive broadcasts).
-func (c *Client) Frames() <-chan []byte { return c.frames }
-
 // RadioName returns the radio's self-description from the stream-request
 // answer (e.g. "IC-9700").
 func (c *Client) RadioName() string { return c.rigName }
 
-// Close tears the session down cleanly: close the data stream, deauth,
-// brief grace for the radio's retransmit requests, then disconnect both
-// streams (kappanhang deinit order). Idempotent. done closes FIRST so the
+// Close tears the session down cleanly: deauth, brief grace for the
+// radio's retransmit requests, then disconnect the control stream
+// (kappanhang deinit order). Idempotent. done closes FIRST so the
 // reader goroutines exit quietly while the teardown packets are still
 // being sent.
 func (c *Client) Close() {
@@ -776,12 +599,6 @@ func (c *Client) Close() {
 		c.clean.Store(true)
 		c.stopTimers()
 		c.markDone()
-		// Data stream first: close packet, then its disconnect one-shot.
-		if c.civ != nil && c.civ.conn != nil {
-			_ = c.sendBuilt(c.civ, func() []byte { return c.buildOpenClose(true) })
-			c.civ.disconnect()
-			_ = c.civ.conn.Close()
-		}
 		// Deauth (0x01), then give the radio ~500 ms to ask for
 		// retransmits before the control socket disappears.
 		if c.control != nil && c.control.conn != nil {
@@ -806,9 +623,6 @@ func (c *Client) abort() {
 	c.closeOnce.Do(func() {
 		c.clean.Store(true)
 		c.stopTimers()
-		if c.civ != nil && c.civ.conn != nil {
-			_ = c.civ.conn.Close()
-		}
 		if c.control != nil && c.control.conn != nil {
 			c.control.disconnect()
 			_ = c.control.conn.Close()
@@ -819,10 +633,6 @@ func (c *Client) abort() {
 
 func (c *Client) stopTimers() {
 	c.smu.Lock()
-	if c.civSilent != nil {
-		c.civSilent.Stop()
-		c.civSilent = nil
-	}
 	if c.reauthDead != nil {
 		c.reauthDead.Stop()
 		c.reauthDead = nil
@@ -851,9 +661,6 @@ func (c *Client) shutdown() {
 		defer c.wmu.Unlock()
 		c.closeAudioLocked()
 	}()
-	if c.civ != nil && c.civ.conn != nil {
-		_ = c.civ.conn.Close()
-	}
 	if c.control != nil && c.control.conn != nil {
 		_ = c.control.conn.Close()
 	}
