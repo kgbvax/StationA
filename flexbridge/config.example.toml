@@ -30,7 +30,7 @@ location = "bauwagen"      # physical location label, included in /meta
 level = "info"             # debug | info | warn | error
 
 # RF power ceiling (set_rf_power_limit on /cmd, sent by the tx-guard logic slot
-# while the HF PA is live and armed). How the bridge enforces it:
+# while the HF PA is live). How the bridge enforces it:
 #   clamp  — lower rfpower/tunepower whenever the radio reports them above the
 #            ceiling (default; the operator's slider snaps back)
 #   native — drive the radio's own max_power_level (the radio enforces it and

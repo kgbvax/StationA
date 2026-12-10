@@ -91,7 +91,7 @@ muehle/hf/ant-ctrl/cmd       retained  one-shot command — cleared after execut
 ```
 
 State fields: `ts`, `freq_hz` (Hz), `band`, `direction` (`forward`/`reverse`/`bidirectional`),
-`moving` (bool), `retracted` (bool — latched by a successful retract ACK, cleared by the next accepted frequency/direction change; bridge-side, **persisted** in `<state_dir>/retract.json` so it survives a restart; also re-established by the ensure-retract while an antenna-mode lock with `retract` is active; the PA arm on PLC #1 blocks on it), `device_online` (bool, `true` while the RCU-06 is reachable, `false` when
+`moving` (bool), `retracted` (bool — latched by a successful retract ACK, cleared by the next accepted frequency/direction change; bridge-side, **persisted** in `<state_dir>/retract.json` so it survives a restart; also re-established by the ensure-retract while an antenna-mode lock with `retract` is active), `device_online` (bool, `true` while the RCU-06 is reachable, `false` when
 not — always present), `error` (string, omitempty), `lock` (`storm`/`maintenance` while the
 antenna-mode lock is active, omitted otherwise; included in the change dedup; exposed
 read-only in `/meta`), `retract_seq` (the lock seq whose ensure-retract finished —

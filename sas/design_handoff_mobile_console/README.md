@@ -59,7 +59,7 @@ UHF, which instead surfaces its own radio/rotator/polarization fields.
 - Row 2: full-width **SegmentedControl** — `HF station` / `UHF station`.
 - Row 3: wrapping list of per-slot health dots (8px dot + 10.5px label at
   `rgba(255,255,255,.6)`): host, Radio, PA, Antenna switch, Antenna controller,
-  Rotator, Tuner, Antenna-select, PA-arm.
+  Rotator, Tuner, Antenna-select.
 - Overall health: `Nominal` (green `--highlight-success`), `Active` (blue
   `--bug-process`), `Fault` (amber `--highlight-warning`), `Degraded` (red
   `--highlight-error`), computed from the worst slot status.
@@ -152,7 +152,6 @@ Live state mirrors the MQTT bus; each slot's `/state` is the read model and each
 control publishes a `/cmd`. Minimum state for this screen:
 - `power.master.power`, `power.psu.power` — `on|off` (+ `device_online`).
 - `hf.sw.trx`, `hf.sw.pa` — `on|off` (the `hf/switch` remote-on relays).
-- `hf.paarm.enabled` / derived `armed`.
 - `seq.phase` (`idle|starting|running|stopping`) + `seq.step`.
 - `radio` (freq/band/mode/tx/drive), `pa` (mode/keyed/fwd/refl/temp/error),
   `tuner` (inline/swr/fwd/settling/fault), `antctrl` (freq/direction/moving/error),
@@ -192,6 +191,6 @@ icon set in production (the prototype substitutes Lucide where icons appear).
   lives in the `<script>` class at the bottom.
 - `mqtt-schemas/` — the authoritative on-the-wire contracts:
   `powerseq` (sequencer), `shelly-power-bridge` (mains/PSU), `m5stamp-hf-ctrl`
-  (TRX/PA relays + PA-arm), `acom1200s-pa`, `atr1k-tuner`, `ultrabridge`,
+  (TRX/PA relays), `acom1200s-pa`, `atr1k-tuner`, `ultrabridge`,
   `wrc-rotator`, `antennaselect`, `flexbridge` (radio), plus
   `station-integration-model.md` (overarching addressing/`/meta`/`/state`/`/cmd` model).

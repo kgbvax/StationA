@@ -82,11 +82,11 @@ Retained. Published on every (re)connect.
   "capabilities": {
     "controls": [
       "muehle/power/master", "muehle/power/psu-13v8",
-      "muehle/hf/switch", "muehle/hf/pa-arm"
+      "muehle/hf/switch"
     ],
     "watches": [
       "muehle/power/master", "muehle/power/psu-13v8",
-      "muehle/hf/switch", "muehle/hf/pa-arm",
+      "muehle/hf/switch",
       "muehle/hf/ant-switch", "muehle/hf/radio", "muehle/hf/pa"
     ]
   },
@@ -208,17 +208,16 @@ steps are local and continue.
 | `master-on` | `cmd` | `power/master` `set_power` `on` |
 | `network-delay` | `delay` | ~30 s (`duration = "network"`) |
 | `psu-on` | `cmd` | `power/psu-13v8` `set_power` `on` |
-| `wait-controllers-online` | `wait_status` | `hf/switch` + `hf/pa-arm` + `hf/ant-switch` `/status` = `online` |
+| `wait-controllers-online` | `wait_status` | `hf/switch` + `hf/ant-switch` `/status` = `online` |
 | `trx-on` | `cmd` | `hf/switch` `set_trx` `on` |
 | `wait-radio-online` | `wait_status` | `hf/radio` `/status` = `online` |
 | `pa-on` | `cmd` | `hf/switch` `set_pa` `on` |
-| `wait-pa-power-on` | `wait_state` | `hf/pa` `/state` `.power` = `on` (+ `/status` online) |
-| `pa-arm-enable` | `cmd` | `hf/pa-arm` `set_enabled` `true` → `phase=running` |
+| `wait-pa-power-on` | `wait_state` | `hf/pa` `/state` `.power` = `on` (+ `/status` online) → `phase=running` |
 
 ### Default shutdown (`stop`)
 
 Reverse, with short staggers (`duration = "stagger"`) for inrush → `phase=idle`:
-`pa-arm-disable` → stagger → `pa-off` → stagger → `trx-off` → stagger → `psu-off`
+`pa-off` → stagger → `trx-off` → stagger → `psu-off`
 → stagger → `master-off`.
 
 All emitted `/cmd` use the stationa value-key convention
@@ -241,7 +240,6 @@ sequencer's own `/cmd`. For the default §7.1 sequence this yields:
 | `muehle/power/master/status` | observability (controlled slot, model §7.1) |
 | `muehle/power/psu-13v8/status` | observability (controlled slot) |
 | `muehle/hf/switch/status` | `wait-controllers-online` liveness gate |
-| `muehle/hf/pa-arm/status` | `wait-controllers-online` liveness gate |
 | `muehle/hf/ant-switch/status` | `wait-controllers-online` liveness gate |
 | `muehle/hf/radio/status` | `wait-radio-online` gate (radio online) |
 | `muehle/hf/pa/status` | `wait-pa-power-on` liveness precondition |

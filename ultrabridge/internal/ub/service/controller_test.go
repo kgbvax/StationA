@@ -113,7 +113,7 @@ func TestSetModeBypassesDeadband(t *testing.T) {
 	}
 }
 
-// TestRetractedLatch verifies the bridge-side retract latch the PA arm gates on: set by a
+// TestRetractedLatch verifies the bridge-side retract latch: set by a
 // successful retract, kept across status refreshes (the RCU-06 reply has no retract flag),
 // and cleared once a change-frequency command reaches the controller — including a
 // retune within the deadband, which is not suppressed while retracted (an unlock must be

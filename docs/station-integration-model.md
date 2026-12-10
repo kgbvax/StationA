@@ -1456,7 +1456,7 @@ All seven v0.1 items are resolved and folded in:
   §7.2 and the band/mode reference
 - UHF polarization and preamps operator-only
 - devices identified
-- PA-arm hardware an embedded M5 Stamp PLC (the `pa-arm` slot was removed on 2026-12-07)
+- remote-on hardware an embedded M5 Stamp PLC
 - band policy set
 - tune routing through the automation
 
@@ -1475,9 +1475,6 @@ Residuals surfaced by those answers:
    PSTRotator/SPID attribution of shack-pc was stale: the SPID/GS-500 sat-ops
    rotators are fronted by `spid-ercm-rotator-bridge` on shari, as
    `uhf/az-rotator` / `uhf/el-rotator`.)
-3. ~~**`pa-arm` build.**~~ Withdrawn 2026-12-07: the `pa-arm` slot is removed. Its
-   relay (relay 1 of M5 Stamp PLC #1, `m5stamp-hf-ctrl`) was never wired to anything.
-   PLC #1 publishes only `hf/switch` (remote-on relays 3 & 4).
 
 ---
 

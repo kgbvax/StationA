@@ -38,8 +38,8 @@ Records can be split later without a rewrite.
    publishing to a topic. The station decides what to do with it. opsotter does
    not reach into station internals, and bridges still never import another
    component's `internal/`.
-4. **Deploy cadence differs.** StationA components are safety-relevant (PA arm,
-   power-down) and change deliberately. opsotter components (LLM analysis, UI,
+4. **Deploy cadence differs.** StationA components are safety-relevant (antenna
+   grounding, power-down) and change deliberately. opsotter components (LLM analysis, UI,
    Clublog sync) may change often and fail without hurting hardware.
 
 ## Pattern for opsotter to influence the station: `stationhold`

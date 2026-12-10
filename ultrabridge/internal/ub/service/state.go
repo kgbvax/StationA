@@ -17,7 +17,7 @@ type State struct {
 	// status reply carries no retract flag, so this is bridge-side knowledge. It is
 	// persisted (Controller.PersistTo) so it survives a bridge restart, and
 	// EnsureRetract re-establishes it while an antenna-mode lock with retract is
-	// active. The PA arm (PLC #1) blocks on it.
+	// active.
 	Retracted bool `json:"retracted"`
 	// Lock is the antenna-mode lock label: "" when unlocked, else the mode
 	// name (storm|maintenance). Filled by Controller.State from the hf/ant-mode

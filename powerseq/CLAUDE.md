@@ -321,9 +321,7 @@ on stop (the five `pc-*` steps appended to `[[shutdown]]`, same MAC copy;
 deploy winpc-power-bridge with the `shutdown` action first); 4. PC first on
 start (`[[startup]]` reordered to `pc-mains-on`, `pc-mains-settle` 10 s,
 `pc-boot`, `psu-on`; `psu-settle` dropped; skipped when the live list has
-no `psu-on` < `psu-settle` < `pc-boot`); 5. pa-arm removed (2026-12-07: every
-step with `slot = "hf/pa-arm"` and its comment lines go, and `hf/pa-arm` leaves
-every `slots` list; a stagger that followed a removed step stays).
+no `psu-on` < `psu-settle` < `pc-boot`).
 Add future migrations to that script as their own idempotent block.
 
 The unit is hardened like tgxl-tuner-bridge (network-only):

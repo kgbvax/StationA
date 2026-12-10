@@ -2,7 +2,7 @@
 
 Version 0.7 (draft). This defines the *shape* the configuration takes and, from 0.4, its
 transport binding. Resolved in 0.2: hierarchy and tune-routing confirmed; band policy
-completed; rotators, the polarization controller, and PA-arm hardware pinned down;
+completed; rotators and the polarization controller pinned down;
 compute hosts added as a first-class node kind. In 0.3: the `station` node reduced to a
 structural grouping with a single operator-set `activity` flag. In 0.4: MQTT fixed as the
 transport binding, and the design invariants (one-way dependency, optional consumers,
@@ -22,7 +22,7 @@ the HA-discovery deviation in current bridges recorded against §9. In 0.8: a
 power-distribution layer added — canonical roles `power`, `switch`, `sequencer` (§4); a
 site-level `power` path analogous to `host` (§2, §7.3); the compound-device pattern made
 explicit (§3); PA remote-on moved off the PA slot (`set_power`/RTS removed) onto the power
-layer; `pa-arm` realized by an M5 Stamp PLC (closing §11.3); and a `power-seq` sequencer
+layer; and a `power-seq` sequencer
 owning the ordered, delay-and-confirmation startup/shutdown.
 
 The guiding idea: the live configuration is the documentation. A component, once
@@ -187,9 +187,7 @@ role and address with its own three planes. The slots are tied as one physical d
 carrying the **same `device { model, serial }`** in their `/meta` — that shared attribute
 *is* the compound-device relationship; no extra mechanism is needed. The function slots
 carry control + semantics; a generic-surface slot (e.g. a read-only `digital-input`
-mirror) may additionally expose the raw hardware truth for monitoring (§6). Example: a
-single M5 Stamp PLC publishes `pa-arm` (safety arm relay) and `switch` (remote-on relays)
-as two slots with identical M5Stamp-PLC identity.
+mirror) may additionally expose the raw hardware truth for monitoring (§6).
 
 ---
 
@@ -251,8 +249,7 @@ entirely).
   `power` (a supply switch — smart plug / contactor cutting mains or DC to a bank; one
   on/off, declares `feeds`), `switch` (a generic multi-channel relay switch of
   non-exclusive booleans; each channel declares its `kind` — `remote_on`, `enable`, or
-  `spare`; distinct from `ant-switch`, the exclusive 1-of-N selector), `pa-arm` (the
-  PA-enable arm relay; safety, heartbeat-driven, fail-safe-open), and `sequencer` (a
+  `spare`; distinct from `ant-switch`, the exclusive 1-of-N selector), and `sequencer` (a
   logic slot that runs an ordered, delay- and confirmation-based startup/shutdown over
   other slots' `/cmd`). Passive: `ant/*`, `mast/*`, `preamp/*` (masthead LNA).
 - **Capability keys** seen so far: `bands`, `modes`, `receivers`, `diversity`,
@@ -335,20 +332,13 @@ path enforces safe state during transitions and fails safe.
 - **Fail-safe defaults.** A relay's default and loss-of-signal state is the safe one
   (PA isolated / TX inhibited). Loss of software, network, or power degrades to
   inaction, not hazard.
-- **Software arm, not software gate.** Where there is no hardware trigger for a hazard
-  window (e.g. tuning), express the software contribution as a slowly-changing *arm*
-  permit combined by hardware AND with the fast hardware key line. Normal transmit
-  timing rides the hardware edge; software only arms/disarms. The arm permit is
-  heartbeat-driven — loss of heartbeat drops the arm.
 - **Ordering contracts.** Some intents carry a required order:
-  - *Tune:* disarm the PA and confirm before the tune carrier. Because there is no
-    hardware tune line, route the TUNE action through the automation so disarm leads.
   - *Port change:* a cold-switch-only switch (`hot_switch: false`) must have RF
     inhibited and RX confirmed before the port moves, auto or manual.
   - *Station power-up/-down:* the supplies and remote-on triggers must come up in an
     order with delays and liveness confirmations — mains before the network settles
     (~30 s), the 13.8 V supply before the controllers that boot from it can actuate
-    anything, the radio before the PA, the PA powered before the arm permit. This
+    anything, the radio before the PA. This
     ordering lives in a `sequencer` logic slot (§7.1), not in the device bridges; the
     bridges only report state. The sequencer is one writer of the power slots but does
     not lock them — a channel stays directly toggleable for troubleshooting.
@@ -391,7 +381,7 @@ intent:       set_power {on|off}             # /cmd retained (idempotent steady-
 ```
 role: power;  device: { model: "Shelly Plug …", serial };  link: wifi;  host: shari
 capabilities: fail_safe {off}; feeds [hf/radio, uhf/radio, hf/tuner, hf/ant-ctrl,
-              hf/ant-switch, hf/rotator, hf/switch, hf/pa-arm]   # what this supply powers
+              hf/ant-switch, hf/rotator, hf/switch]   # what this supply powers
 state:        power {on|off}
 intent:       set_power {on|off}             # /cmd retained
 ```
@@ -465,8 +455,7 @@ and frequency; reports element/tuning state.
 **`muehle/hf/rx-loop-ctrl`** — K9AY controller. Reports loop direction; the loop preamp
 is a sub-state of this slot and is dropped by the hardware TX-low line.
 
-**`muehle/hf/switch`** — M5 Stamp PLC #1, remote-on relays (compound with `pa-arm`;
-same M5Stamp-PLC `device`). wifi, embedded.
+**`muehle/hf/switch`** — M5 Stamp PLC #1, remote-on relays. wifi, embedded.
 ```
 capabilities: channels [pa, trx]; exclusive false; kind {pa: remote_on, trx: remote_on};
               relay_map {pa: 3, trx: 4}
@@ -477,39 +466,23 @@ The PA and TRX have pronounced "remote power-on" *control lines* (soft triggers,
 mains cuts); this slot operates them via relays 3 (PA) and 4 (TRX). Closing a relay
 asserts the device's remote-on; opening it releases the trigger and the device
 soft-shuts. Powering the PA is a power-layer concern, not the PA slot's (see `pa`
-above); `pa.power` telemetry reflects the result. Relay 1 of the same PLC is the arm
-relay (`pa-arm`); relay 2 is spare.
-
-**`muehle/hf/pa-arm`** — M5 Stamp PLC #1, the PA-enable arm relay (relay 1; compound with
-`hf/switch`). Embedded safety node — device, adapter, and host in one (the formerly
-planned M5Stack, §11.3, now realized as the M5 Stamp PLC).
-```
-capabilities: fail_safe open; heartbeat true; relay 1
-state:        enabled bool; armed bool
-              # enabled = software arm-permit (last /cmd); armed = enabled ∧ radio_online
-              #   ∧ ¬radio.tuning ∧ band_safe ∧ heartbeat — the actual relay, fail-safe-open
-intent:       set_enabled {true|false}         # /cmd retained (steady-state permit)
-```
-Arm decision is the embedded firmware's: it subscribes `hf/radio/state` for `tuning`/`band`
-and computes `armed`; `armed` is never commanded directly (§6 software-arm-permit AND
-hardware key). Heartbeat is own liveness plus radio reachability — radio offline ⇒
-`armed` false; loss of 13.8 V ⇒ relay drops open (fail-safe). An operator/sequencer only
-sets the `enabled` permit.
+above); `pa.power` telemetry reflects the result. Relays 1 and 2 of the PLC are
+unused.
 
 **`muehle/hf/power-seq`** — the station startup/shutdown sequencer (logic slot, `powerseq`
 on `shari`).
 ```
 role: sequencer  # logic slot, no device
-subscribes: /status of power/master, power/psu-13v8, hf/switch, hf/pa-arm, hf/ant-switch,
+subscribes: /status of power/master, power/psu-13v8, hf/switch, hf/ant-switch,
             hf/radio, hf/pa; and hf/pa/state.power
 state:      phase {idle|starting|running|stopping}; step <string>; fault (omitempty)
 intent:     start | stop                       # operator one-button; /cmd NOT retained
 ```
 Startup (confirmations + delays): `power/master` on → ~30 s (network) → `power/psu-13v8`
-on → wait `hf/switch`, `hf/pa-arm`, `hf/ant-switch` `/status` online (they boot on 13.8 V)
+on → wait `hf/switch`, `hf/ant-switch` `/status` online (they boot on 13.8 V)
 → `hf/switch` trx on → wait `hf/radio` `/status` online → `hf/switch` pa on → wait
 `hf/pa` `power` on (the slot's `/status` must also be online, so a dead PA cannot pass
-on a stale retained `/state`) → `hf/pa-arm` set_enabled true (arms when safe). Shutdown
+on a stale retained `/state`). Shutdown
 is the reverse, with short staggers for inrush. The sequencer is **one writer** of these
 slots but does not lock them — any channel stays directly toggleable for troubleshooting
 while the sequencer is idle.
@@ -543,7 +516,7 @@ host:       shari
 `ant/dummy-load` (port 1), `ant/k9ay-loop` (RX, via rx-loop-ctrl), `mast/ta16-hf`.
 
 **Adapters:** the `pa`, `tuner`, HF `rotator`, and `ant-ctrl` bridges run on host
-`shari`; `pa-arm` + `switch` are a self-hosted M5 Stamp PLC; the Shelly power bridge and
+`shari`; `switch` is a self-hosted M5 Stamp PLC; the Shelly power bridge and
 the `power-seq` sequencer run on `shari`. See §7.3. The PA bridge talks to the ACOM
 1200S over USB-serial (Prolific, 9600 8N1) for telemetry and manual `/cmd set_band`
 band-walk commands. There is no CAT band-data cable in this adapter; the amp auto-bands
@@ -558,20 +531,17 @@ override / pre-position path, not the primary follow mechanism.
 - `ant-ctrl.{band,freq}` ← `radio.{band,freq}` (via the controller map)
 - `ant-switch.select` ← arbiter(band_policy, wiring_map, ladder)
 - `ant-switch.select` → `off` when `station.activity = inactive` (ladder tier 1)
-- `pa-arm.armed` ← `enabled ∧ ¬radio.tuning ∧ band_safe` (realized in the M5 Stamp
-  firmware, not the reconciler; fail-safe open, heartbeat-driven)
 - `power-seq.{start,stop}` ← operator one-button; the sequencer then issues the ordered
-  chain `power/master → power/psu-13v8 → hf/switch.trx → hf/switch.pa → hf/pa-arm` on
+  chain `power/master → power/psu-13v8 → hf/switch.trx → hf/switch.pa` on
   start (reverse on stop), gated on liveness confirmations and delays (§6, §7.1)
 
 **Hardware interlock chain (enforces; software mirrors only):**
 ```
 13.8 V PSU → M5 Stamp PLCs + ant-switch (boot on supply) → radio (remote-on) → pa (remote-on)
-radio (TX low) → rx-loop-ctrl (preamp off) → ant-ctrl (inhibit if moving) → pa-arm → pa
+radio (TX low) → rx-loop-ctrl (preamp off) → ant-ctrl (inhibit if moving) → pa
 ```
 The first line is the power-on dependency: the supply must be up before the controllers
-can actuate or the radios can be triggered. The second is the RF safety chain; `pa-arm`
-sits in it (the arm relay ANDs with the hardware key line), fail-safe-open.
+can actuate or the radios can be triggered. The second is the RF safety chain.
 
 ### 7.2 Station `uhf`
 
@@ -624,7 +594,7 @@ muehle/host/shack-pc    # shack PC
 | HF antenna-select reconciler | `hf/antenna-select` | `shari` |
 | Logging | subscriber, no slot | `shari` |
 | Shelly power bridge (`shelly-power-bridge`) | `power/master`, `power/psu-13v8` | `shari` |
-| M5 Stamp #1 firmware (`m5stamp-hf-ctrl`) | `hf/pa-arm`, `hf/switch` | embedded (M5 Stamp PLC) |
+| M5 Stamp #1 firmware (`m5stamp-hf-ctrl`) | `hf/switch` | embedded (M5 Stamp PLC) |
 | M5 Stamp #2 firmware | `uhf/pol-ctrl` | embedded (M5 Stamp PLC) |
 | Power sequencer (`powerseq`) | `hf/power-seq` | `shari` |
 | HA discovery bridge (optional, `hadiscovery`) | consumer of `meta`/`state`/`status` | `shari` |
@@ -761,8 +731,8 @@ Stated plainly rather than left implied.
 
 - **The reconciler is a coordination single point.** If it dies, soft bindings stop
   updating; the station degrades to manual and retained state goes stale. This is
-  acceptable *only because* safety is hardware and fail-safe — but it means band-follow,
-  arm logic, and antenna selection all stop together. Consider supervision/restart and
+  acceptable *only because* safety is hardware and fail-safe — but it means band-follow
+  and antenna selection all stop together. Consider supervision/restart and
   an explicit "reconciler offline" indication so the operator knows they are on manual.
 - **Retained state can be acted on while stale.** Mitigated by `online`/last-will and
   heartbeats, but any consumer that acts on retained state must check liveness first.
@@ -796,9 +766,9 @@ Stated plainly rather than left implied.
 
 ## 11. Open items to confirm
 
-All seven v0.1 items are resolved and folded in (hierarchy confirmed as stations; 23 cm
-out of scope; UHF polarization and preamps operator-only; devices identified; `pa-arm`
-an embedded M5 Stamp PLC; band policy set; tune routing through the automation). Residuals
+All v0.1 items are resolved and folded in (hierarchy confirmed as stations; 23 cm
+out of scope; UHF polarization and preamps operator-only; devices identified;
+band policy set; tune routing through the automation). Residuals
 surfaced by those answers:
 
 1. ~~**160 m antenna.**~~ Resolved: no dedicated 160 m antenna. Unmatched bands (incl.
@@ -806,10 +776,6 @@ surfaced by those answers:
    `antenna-select`). Revisit if a resonant 160 m antenna is added.
 2. ~~**`shack-pc` roles.**~~ Resolved: shari hosts flexbridge (FLEX bridge), the reconciler,
    and logging. shack-pc hosts PSTRotator only.
-3. ~~**`pa-arm` build.**~~ Resolved: realized as **M5 Stamp PLC #1** (`m5stamp-hf-ctrl`),
-   a compound embedded node publishing both `hf/pa-arm` (arm relay 1) and `hf/switch`
-   (remote-on relays 3 & 4). Formerly planned as a discrete M5Stack; the M5 Stamp PLC
-   supersedes it.
 
 ---
 
@@ -902,9 +868,8 @@ Encoding decisions worth copying:
   not JSON, so it maps to Home Assistant availability with no template.
 - `/state` is a full snapshot on every publish (last-write-wins); there are no partial
   updates, so any subscriber always holds a complete, consistent view.
-- `tune` is absent from operator `cmd` traffic. It reaches `/cmd` only from the sequencer
-  after `pa-arm` is disarmed and confirmed (§6); operators publish a tune request to the
-  sequencer, never directly here. Everything else (`set_freq_hz`, `set_mode`, `set_drive`,
+- `tune` is absent from operator `cmd` traffic. It reaches `/cmd` only from the sequencer;
+  operators publish a tune request to the sequencer, never directly here. Everything else (`set_freq_hz`, `set_mode`, `set_drive`,
   `select_rx`) is a direct intent.
 
 ---

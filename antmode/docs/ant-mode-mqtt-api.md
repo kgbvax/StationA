@@ -136,7 +136,6 @@ muehle/hf/ant-mode/cmd      retained? one-shot — applied, then cleared
 | antennaselect | Lock tier above the manual stand-down: target `off`, source `lock`; band-follow and tuner follow stop (PA band-follow continues). On unlock, follow state is reset so the same frequency is re-sent (re-extends the elements); until `hf/ant-ctrl/state` shows the elements out, an RCU-06 `device_online` false→true edge re-sends it again (ultrabridge drops a frequency it cannot deliver), and so does — once per unlock — `hf/ant-ctrl/state` reporting `device_online`, `retracted` and no `lock` for 15 s (the frequency was refused under a stale lock: mirror replay order). The lock is not activity. |
 | beamsteer | `Goto`/`aim` ignored with a reason, pending direction flips dropped, logger STOP not forwarded (it would cancel the park). `/state.lock` = mode name (omitted when unlocked). |
 | powerseq | While `power_hold`: watch changes re-baseline, no idle transition (standby, wake, idle shutdown); operator `start`/`stop` still work. When the hold ends: a fresh settle window, and the idle-shutdown clock restarts from the hold end. |
-| m5stamp-hf-ctrl (PA arm) | No change: the grounded switch and the retracted Ultrabeam already open the arm. |
 
 ## Behaviour (normative for antmode)
 

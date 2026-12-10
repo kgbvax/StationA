@@ -1,16 +1,16 @@
 // Wire-contract tests for the /cmd payload builder (run: node --test
 // internal/web/static/). Pins review finding T3: a JSON-boolean value under
 // the value key is misparsed by the m5stamp firmware (ArduinoJson cannot
-// coerce bool→string → set_enabled true reads as "" → the arm drops), while
+// coerce bool→string → a JSON true reads as "" → off), while
 // tuner set_inline contractually REQUIRES a real JSON boolean.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPayload, cmdValue } from './cmd_payload.mjs';
 
-test('set_enabled ships the value as a string, never a JSON boolean (T3)', () => {
-  const cmd = { action: 'set_enabled', value_key: 'value', value_type: 'boolean' };
-  assert.deepEqual(buildPayload(cmd, 'true'), { action: 'set_enabled', value: 'true' });
-  assert.deepEqual(buildPayload(cmd, 'false'), { action: 'set_enabled', value: 'false' });
+test('a boolean-typed command ships the value as a string, never a JSON boolean (T3)', () => {
+  const cmd = { action: 'set_flag', value_key: 'value', value_type: 'boolean' };
+  assert.deepEqual(buildPayload(cmd, 'true'), { action: 'set_flag', value: 'true' });
+  assert.deepEqual(buildPayload(cmd, 'false'), { action: 'set_flag', value: 'false' });
   assert.equal(cmdValue(cmd, 'true'), 'true');
 });
 

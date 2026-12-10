@@ -9,8 +9,6 @@ one station integration-model slot:
 | `muehle/hf/switch` | `switch` | 3 (PA remote-on), 4 (TRX remote-on) | PA / TRX remote-on control lines; read-write |
 
 Relays 1 and 2 are unused and stay de-energized. The PLC has no TX interlock.
-Until 2026-12-07 it also published `muehle/hf/pa-arm`, an "arm relay" on
-relay 1. That relay was never wired, so the slot was removed.
 
 See `CLAUDE.md` for architecture and `docs/m5stamp-hf-ctrl-mqtt-api.md` for the
 on-the-wire contract. Shared conventions live in `../docs/`.

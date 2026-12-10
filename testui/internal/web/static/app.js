@@ -702,7 +702,7 @@ function buildSetpointRow(addr, f, meta) {
     let val = input.value;
     // The boolean wire decision lives in cmd_payload.cmdValue, keyed on the
     // descriptor's value_type: m5stamp-style "boolean" must ship the STRING
-    // ("true"), a raw JSON boolean disarms the arm slot (T3).
+    // ("true"), a raw JSON boolean reads as "off" there (T3).
     if (f.type === 'boolean') val = cmdValue(cmd, val);
     else val = coerce(val, cmd.value_type || (f.type === 'number' ? 'float' : 'string'));
     const payload = buildPayload(cmd, val);

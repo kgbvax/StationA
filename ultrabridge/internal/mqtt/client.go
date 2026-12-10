@@ -112,8 +112,7 @@ type statePayload struct {
 	Moving    bool   `json:"moving"`
 	// Retracted is true after a successful retract until the next accepted
 	// frequency/direction change (bridge-side latch, persisted across restarts;
-	// re-established while an antenna-mode lock with retract is active). The PA arm
-	// on PLC #1 treats a retracted Ultrabeam as not tuned.
+	// re-established while an antenna-mode lock with retract is active).
 	Retracted bool `json:"retracted"`
 	// DeviceOnline is the canonical device-reachability field (model §3): true while the
 	// RCU-06 is reachable over serial, false when it is not (and the bridge itself is

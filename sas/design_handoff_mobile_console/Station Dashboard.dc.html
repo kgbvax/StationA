@@ -623,10 +623,6 @@
                   <div style="font-size:13px;font-weight:700;margin-bottom:6px;">{{ bySlot.rotator.name }}</div>
                   <x-import component-from-global-scope="ExactDesignSystem_3363f4.StatusPill" status="{{ bySlot.rotator.pill.status }}" hint-size="auto,20px">{{ bySlot.rotator.pill.label }}</x-import>
                 </div>
-                <div onClick="{{ bySlot.paarm.onSelect }}" style="cursor:pointer;background:var(--surface-card);border:1px solid var(--border-light);border-radius:10px;padding:10px 16px;min-width:150px;text-align:center;">
-                  <div style="font-size:13px;font-weight:700;margin-bottom:6px;">{{ bySlot.paarm.name }}</div>
-                  <x-import component-from-global-scope="ExactDesignSystem_3363f4.StatusPill" status="{{ bySlot.paarm.pill.status }}" hint-size="auto,20px">{{ bySlot.paarm.pill.label }}</x-import>
-                </div>
               </div>
             </div>
           </sc-if>
@@ -784,7 +780,6 @@ class Component extends DCLogic {
       antctrl: { freq_hz: 14175000, direction: 'forward', moving: false, device_online: true, error: null },
       rotator: { az_deg: 180, target_deg: 180, moving: false },
       reconciler: { mode: 'auto', target: 'p2', source: 'auto' },
-      paarm: { armed: true },
     },
     uhf: {
       radio: { freq_hz: 435500000, mode: 'fm', tx: 'rx', bias_t: true },
@@ -1026,7 +1021,7 @@ class Component extends DCLogic {
     this.setState(s => {
       const draft = {
         power: { master: { ...s.power.master }, psu: { ...s.power.psu } },
-        hf: { ...s.hf, sw: { ...s.hf.sw }, paarm: { ...s.hf.paarm } },
+        hf: { ...s.hf, sw: { ...s.hf.sw } },
       };
       fn(draft);
       return draft;
@@ -1040,15 +1035,14 @@ class Component extends DCLogic {
       const v = on ? 'on' : 'off';
       if (which === 'master') {
         d.power.master.power = v;
-        if (!on) { d.power.psu.power = 'off'; d.hf.sw.trx = 'off'; d.hf.sw.pa = 'off'; d.hf.paarm.armed = false; }
+        if (!on) { d.power.psu.power = 'off'; d.hf.sw.trx = 'off'; d.hf.sw.pa = 'off'; }
       } else if (which === 'psu') {
         d.power.psu.power = v;
-        if (!on) { d.hf.sw.trx = 'off'; d.hf.sw.pa = 'off'; d.hf.paarm.armed = false; }
+        if (!on) { d.hf.sw.trx = 'off'; d.hf.sw.pa = 'off'; }
       } else if (which === 'trx') {
         d.hf.sw.trx = v;
       } else if (which === 'pa') {
         d.hf.sw.pa = v;
-        if (!on) d.hf.paarm.armed = false;
       }
     });
   };
@@ -1063,10 +1057,8 @@ class Component extends DCLogic {
       { step: 'psu-on', apply: d => { d.power.psu.power = 'on'; } },
       { step: 'trx-on', apply: d => { d.hf.sw.trx = 'on'; } },
       { step: 'pa-on', apply: d => { d.hf.sw.pa = 'on'; } },
-      { step: 'pa-arm-enable', apply: d => { d.hf.paarm.armed = true; } },
     ];
     const shutdown = [
-      { step: 'pa-arm-disable', apply: d => { d.hf.paarm.armed = false; } },
       { step: 'pa-off', apply: d => { d.hf.sw.pa = 'off'; } },
       { step: 'trx-off', apply: d => { d.hf.sw.trx = 'off'; } },
       { step: 'psu-off', apply: d => { d.power.psu.power = 'off'; } },
@@ -1222,13 +1214,6 @@ class Component extends DCLogic {
           { label: 'Target', value: PORT_LABELS[hf.reconciler.target] || hf.reconciler.target },
           { label: 'Source', value: cap(hf.reconciler.source) },
         ],
-        controlsLabel: null, controls: [],
-      };
-
-      bySlot.paarm = {
-        key: 'paarm', name: 'PA-arm', role: 'M5Stack PLC · enable relay', device: 'M5Stack', link: 'embedded', hostLabel: 'embedded',
-        pill: this.mkPill(hf.paarm.armed ? 'online' : 'busy'), stale: false,
-        fields: [{ label: 'Armed', value: hf.paarm.armed ? 'Yes' : 'No' }],
         controlsLabel: null, controls: [],
       };
     } else {
@@ -1447,8 +1432,8 @@ class Component extends DCLogic {
     const seqBusy = seq.phase === 'starting' || seq.phase === 'stopping';
     const PHASE = { idle: 'Idle', starting: 'Starting', running: 'Running', stopping: 'Stopping' };
     const STEP_LABELS = {
-      'master-on': 'Mains on', 'psu-on': 'PSU 13.8 V on', 'trx-on': 'Transceiver on', 'pa-on': 'PA on', 'pa-arm-enable': 'Arming PA',
-      'pa-arm-disable': 'Disarming PA', 'pa-off': 'PA off', 'trx-off': 'Transceiver off', 'psu-off': 'PSU 13.8 V off', 'master-off': 'Mains off',
+      'master-on': 'Mains on', 'psu-on': 'PSU 13.8 V on', 'trx-on': 'Transceiver on', 'pa-on': 'PA on',
+      'pa-off': 'PA off', 'trx-off': 'Transceiver off', 'psu-off': 'PSU 13.8 V off', 'master-off': 'Mains off',
     };
     const phaseColor = seq.phase === 'running' ? 'var(--highlight-success)' : (seqBusy ? 'var(--bug-process)' : 'var(--brand-color-grey-4)');
     const seqBig = {

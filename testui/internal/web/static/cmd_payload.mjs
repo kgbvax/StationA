@@ -4,8 +4,8 @@
 // The value's wire type rides ONLY on the command descriptor's value_type —
 // never on the field's render type. Station convention: /cmd args are strings
 // under the value key; a raw JSON boolean is misparsed by the m5stamp firmware
-// (ArduinoJson cannot coerce bool→string, so `set_enabled true` arrives as ""
-// and the arm drops — the 2026-09 review finding T3). `bool` (atr1k
+// (ArduinoJson cannot coerce bool→string, so a JSON `true` arrives as "" and
+// reads as off — the 2026-09 review finding T3). `bool` (atr1k
 // set_inline) is the one receiver that contractually requires a real JSON
 // boolean. int/float stay numbers (the Go receivers unmarshal numbers).
 // See docs/cmd-convention-audit.md.

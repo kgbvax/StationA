@@ -84,7 +84,7 @@ Retained. Published on every (re)connect.
   "host": "shari",
   "capabilities": {
     "fail_safe": "off",
-    "feeds": ["hf/radio", "uhf/radio", "hf/tuner", "hf/ant-ctrl", "hf/ant-switch", "hf/rotator", "hf/switch", "hf/pa-arm"]
+    "feeds": ["hf/radio", "uhf/radio", "hf/tuner", "hf/ant-ctrl", "hf/ant-switch", "hf/rotator", "hf/switch"]
   },
   "expose": {
     "device": { "name": "Shelly Plus 1PM", "model": "Shelly Plus 1PM", "manufacturer": "Shelly" },

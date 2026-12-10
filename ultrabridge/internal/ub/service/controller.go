@@ -34,8 +34,8 @@ type Controller struct {
 	// onChange, when set, is called after every command the RCU-06 accepted
 	// (retract, change-frequency) with the refreshed state — whichever caller
 	// issued it (MQTT /cmd, web UI). It lets the bridge publish /state at once
-	// instead of at the next 2 s poll: the PA arm (PLC #1) must see a move or a
-	// retract before the operator can key into it.
+	// instead of at the next 2 s poll, so consumers see a move or a retract at
+	// once.
 	onChange func(State)
 
 	// Antenna-mode lock (lock.go). lmu guards lk only and is never held across

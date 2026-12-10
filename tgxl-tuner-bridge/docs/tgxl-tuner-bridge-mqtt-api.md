@@ -47,7 +47,7 @@ user `hf`, client ID `muehle-hf-tuner`.
 | `swr` | ratio, from the API's return-loss dB (`Γ=10^(-RL/20)`, `(1+Γ)/(1-Γ)`, clamped 1..99) |
 | `fwd` | forward watts, from dBm (`10^((dBm-30)/10)`, < 1 W reads 0) |
 | `ptt` | PTT asserted on the tuner |
-| `settling` | an autotune is in progress (raised before the carrier; PLC #1 gates the PA arm on it) |
+| `settling` | an autotune is in progress (raised before the carrier) |
 | `fault` | `tune timeout` (tuning > 20 s) or `<cmd>: code N` (non-zero TGXL reply); cleared by the next successful command / tune |
 | `message` | TGXL warning/info text (`M|` line); omitted when cleared |
 | `relay_c1/l/c2` | matching-network relay positions 0–255 (diagnostic) |

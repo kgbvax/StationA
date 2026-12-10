@@ -84,7 +84,6 @@ const SLOTMETA = {
   'hf/ant-ctrl':          {name:'RCU-06',             device:'Ultrabeam RCU-06',       host:'scmino', bridge:'ultrabridge'},
   'hf/rotator':           {name:'G-450',              device:'Yaesu G-450DC via WRC',  host:'scmino', bridge:'wrc-rotator-bridge'},
   'hf/switch':            {name:'PLC #1',             device:'M5 Stamp PLC #1',        host:'esp',    bridge:'m5stamp-hf-ctrl'},
-  'hf/pa-arm':            {name:'PLC #1 arm',         device:'M5 Stamp PLC #1',        host:'esp',    bridge:'m5stamp-hf-ctrl'},
   'hf/antenna-select':    {name:'Antenna select',     device:'logic slot',             host:'scmino', bridge:'antennaselect'},
   'hf/beam-steer':        {name:'Beam steer',         device:'logic slot',             host:'scmino', bridge:'beamsteer'},
   'hf/power-seq':         {name:'Sequencer',          device:'logic slot',             host:'scmino', bridge:'powerseq'},
@@ -116,7 +115,6 @@ const BASE = () => ({
     'power/shack-pc-mains': {status:'online', device_online:true, power:'on', apower:118, voltage:231.0, current:0.69},
     'power/shack-pc':       {status:'online'},
     'hf/switch':            {status:'online', device_online:true, trx:'on', pa:'on'},
-    'hf/pa-arm':            {status:'online', device_online:true, enabled:true, armed:true},
     'hf/radio':             {status:'online', device_online:true, freq_hz:14074000, band:'20m', mode:'data', tx:'rx', tuning:false, drive:38},
     'hf/pa':                {status:'online', device_online:true, power:'on', mode:'operate', keyed:'rx', fwd_power_w:0, rfl_power_w:0, swr:null, temp_c:36, fault:'none'},
     'hf/tuner':             {status:'online', device_online:true, inline:true, swr:1.12, fwd:0, settling:false, l_uh:0.82, c_pf:47},
@@ -712,18 +710,16 @@ function drawSheet(S, V, C) {
     {k:'title', y:14, t:'RCU-06'}, {k:'pair', y:28, l:'Band', r:rv0(qU, ub.band.replace('m', ' m'))},
   ]}));
 
-  // PLC #1 relays: remote-on lines up into FLEX and ACOM, arm into ACOM.
-  const swq = quality(S, 'hf/switch'), arm = sl('hf/pa-arm'), sws = sl('hf/switch');
+  // PLC #1 relays: remote-on lines up into FLEX and ACOM.
+  const swq = quality(S, 'hf/switch'), sws = sl('hf/switch');
   o.push(V.wire(P([[100, 482], [100, 436]]), {m:'ctl', live:sws.trx === 'on'}));
   o.push(V.wire(P([[222, 482], [222, 436]]), {m:'ctl', live:sws.pa === 'on'}));
-  o.push(V.wire(P([[284, 482], [284, 436]]), {m:'ctl', live:arm.armed}));
   let plc = block({x:40, y:482, w:268, h:62, q:swq, level:levelOf(S, 'hf/switch'), rows:[{k:'title', y:17, t:'PLC #1'}]});
   const cy = 516;
   plc += V.contact(100, cy, {closed:sws.trx === 'on', q:swq});
   plc += V.contact(222, cy, {closed:sws.pa === 'on', q:swq});
-  plc += V.contact(284, cy, {closed:arm.armed, q:swq});
   const lab = (x, s) => T(x, 537, s, {fill:V.ink.label, fs:11, ff:V.key === 'console' ? MONO : V.key === 'mimic' ? COND : SANS, fw:V.key === 'mimic' ? 600 : 400, anchor:'middle'});
-  plc += lab(100, `TRX ${sws.trx}`) + lab(222, `PA ${sws.pa}`) + lab(284, arm.armed ? 'Armed' : 'Safe');
+  plc += lab(100, `TRX ${sws.trx}`) + lab(222, `PA ${sws.pa}`);
   hit('hf/switch', 'PLC #1', plc);
 
   // Logic near what it acts on.

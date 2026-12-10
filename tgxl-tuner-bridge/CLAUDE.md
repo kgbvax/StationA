@@ -43,8 +43,8 @@ silence ends the run (dead link) and the loop reconnects; `/status` stays `onlin
 
 ## Contract notes (consumers depend on these)
 
-- `/state` always carries `settling` and `device_online` (m5stamp-hf-ctrl treats a missing
-  `settling` as true and holds the PA arm open). `settling` is raised *before* the autotune carrier.
+- `/state` always carries `settling` and `device_online`. `settling` is raised *before* the
+  autotune carrier.
 - `inline` = operate && !bypass. "Bypass" never uses STANDBY (standby disconnects all antennas).
 - `set_inline` takes a real JSON bool (antennaselect `[tuner_follow]`, hf_console).
 - `tune` accepts `"auto"`; the old ATR `"mem"`/`"full"` are accepted as aliases (hf_console

@@ -10,8 +10,8 @@ import (
 // Retract-latch persistence. The RCU-06 status reply carries no retract flag,
 // so `retracted` is bridge-side knowledge. Without a record a bridge restart
 // after an antenna-mode unlock (or while the RCU-06 is unpowered under the
-// lock) would publish retracted:false with the elements still in — the PA arm
-// would open — and the SetFrequency deadband would swallow the band-follow
+// lock) would publish retracted:false with the elements still in, and the
+// SetFrequency deadband would swallow the band-follow
 // re-tune that brings them out. The record holds the published latch and the
 // deadband bypass (extendDue); it is rewritten on every change.
 

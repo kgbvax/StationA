@@ -136,7 +136,7 @@ func main() {
 		mqttClient.PublishDiscoveryIfEnabled()
 		mqttClient.BindCommands(ctx)
 		// Publish /state right after any accepted command (MQTT or web UI), not at
-		// the next 2 s poll — the PA arm on PLC #1 gates on retracted/freq changes.
+		// the next 2 s poll, so consumers see retracted/freq changes at once.
 		ctrl.SetOnChange(mqttClient.PublishState)
 	}
 

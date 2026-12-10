@@ -1,38 +1,19 @@
 # Salvage: m5stamp-relay-controller.md
 > Extracted from PRD/03-components/m5stamp-relay-controller.md (2026-09-03) before PRD deletion. Prose is verbatim PRD text unless marked.
 
-## [decision] The pa-arm slot is removed (2026-12-07)
-
-The firmware no longer publishes `muehle/hf/pa-arm`. Relay 1 was never wired
-to the PA or to a TX-inhibit line, so the "arm relay" did nothing. The arm, the
-arm permit (`set_enabled`) and the interlock gates (`src/arm.h`) came from a
-design rule in the first integration-model draft (2026-07-06). Nobody checked
-that rule against the hardware. The firmware now publishes only
-`muehle/hf/switch`. Relays 1 and 2 stay de-energized. The PLC subscribes
-nothing but its own `hf/switch/cmd`. Front-panel button A has no function.
-The arm-only defects (D1, D2, D3, D4, D7, D10, D11), the connect-edge race and
-the arm-gate decision were deleted with the code. Their history is in git.
-
-## [defect] D5 / R6.1 / O4 — JSON-boolean `value` silently applied as "off" (FIXED 2026-10-06, src/main.cpp parseBoolish; the pa-arm part is gone with the slot, the fix still guards `set_pa` / `set_trx`)
+## [defect] D5 / R6.1 / O4 — JSON-boolean `value` silently applied as "off" (FIXED 2026-10-06, src/main.cpp parseBoolish, guards `set_pa` / `set_trx`)
 
 The `value` field is carried as a **JSON string**; booleans ride as the strings
 `"true"`/`"false"`. The implementation extracts `value` with a string-typed
 default (`doc["value"] | ""`). A sender that publishes a JSON boolean
-(`"value": true`) gets an empty string. For pa-arm `set_enabled` that
-**silently sets `enabled=false` and disarms the PA**. The `/meta` `expose`
-block even declares `value_type:"boolean"`, which invites exactly this bug.
+(`"value": true`) gets an empty string, which **silently reads as "off"**.
 
-A re-implementation MUST NOT reproduce the silent disarm. It MUST either
+A re-implementation MUST NOT reproduce the silent "off". It MUST either
 (a) accept JSON booleans and the strings `"true"`/`"false"` interchangeably, or
 (b) reject any non-string `value` **loudly** (publish an error or log; never
-silently apply the safe-side-but-wrong interpretation of a mistyped
-authorization grant). Whichever option is chosen, a command
-`{"action":"set_enabled","value":true}` (JSON boolean) MUST never set the
-authorization to `false` without any indication.
-
-Code-check 2026-09-03: still open — `parseCmd()` at
-`m5stamp-hf-ctrl/src/main.cpp:92` (`value = doc["value"] | ""`), applied at
-`main.cpp:144` (`enabled = (value == "true")`).
+silently apply the wrong interpretation). Whichever option is chosen, a
+command with a JSON-boolean `true` MUST never switch a relay off without any
+indication.
 
 ## [defect] D6 / O11 — No MQTT reconnect backoff (FIXED IN CODE 2026-09-18, FLASHED 2026-10-03)
 
@@ -81,9 +62,7 @@ The physical wiring exists only in the shack, not in the repo or docs. That
 wiring includes the remote-on line polarity and the contact ratings of relays
 3 and 4. A re-implementation must get the wiring from the site.
 
-Update 2026-12-07: relay 1 (the former "arm relay") is not connected to the PA
-or to any TX-inhibit line. The pa-arm slot was removed for that reason (see the
-first entry).
+Relay 1 is not connected to the PA or to any TX-inhibit line.
 
 ## [decision] O8 — Deployed PLC's broker is unverified; field unit is pre-OTA (RESOLVED 2026-10-03)
 
@@ -194,8 +173,7 @@ behavioral contract is conformant; this records the reasoning):
   link exists for development and exception decoding only — no runtime serial
   protocol.
 - `PubSubClient ^2.8`: its **one-will-per-client limitation** is the reason for
-  the one-connection-per-slot pattern (two connections while the PLC also
-  published pa-arm, one since 2026-12-07); its
+  the one-connection-per-slot pattern (one slot, one connection); its
   256-byte default buffer is the reason for the 1024-byte buffer (the retained
   `/meta` with its `expose` block exceeds smaller defaults). Now 4096 bytes
   (`src/config.h`). PubSubClient silently drops larger inbound messages.

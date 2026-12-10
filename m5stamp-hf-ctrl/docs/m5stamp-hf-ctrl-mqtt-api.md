@@ -5,10 +5,7 @@ M5 Stamp PLC #1 firmware. It implements one station integration-model slot,
 `muehle/hf/switch`. It is the authoritative on-the-wire contract, derived from
 `src/main.cpp`, `src/mqtt_slot.h` and `src/config.h`.
 
-Until 2026-12-07 the PLC also published `muehle/hf/pa-arm`, an "arm relay" on
-relay 1 with an arm permit and interlock gates. Relay 1 was never wired to the
-PA or to a TX-inhibit line, so that slot was removed. Relays 1 and 2 are unused
-and stay de-energized.
+Relays 1 and 2 are unused and stay de-energized.
 
 ---
 

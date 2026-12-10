@@ -9,11 +9,8 @@ one station integration-model slot:
 | `muehle/hf/switch` | `switch` | 3 (PA remote-on), 4 (TRX remote-on) | asserts the PA / TRX "remote-on" control lines; read-write |
 
 Relays 1 and 2 are unused and stay de-energized. The PLC has no TX interlock and
-subscribes nothing but its own `hf/switch/cmd`. Until 2026-12-07 it also
-published `muehle/hf/pa-arm`, an "arm relay" on relay 1 with an arm permit and
-interlock gates (`src/arm.h`). Relay 1 was never wired to the PA or to a
-TX-inhibit line, so the slot was removed (`docs/known-issues.md`, first entry).
-Do not bring it back without a confirmed wiring.
+subscribes nothing but its own `hf/switch/cmd`. Relay 1 is not wired to the PA
+or to a TX-inhibit line.
 
 This is embedded firmware (Arduino C++ / PlatformIO), not a Go service on a
 station Pi. It therefore uses its **own gitignored secrets file** (`src/secrets.h`,

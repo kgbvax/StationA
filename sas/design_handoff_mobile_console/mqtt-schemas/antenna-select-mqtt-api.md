@@ -191,7 +191,7 @@ interlock the antenna cold-switch relies on, model §6). Gated by `[pa_follow].e
   reconciler re-resolving on the retained `radio/state` replay at its own reconnect, not
   from a retained `pa/cmd`. Deduped against the last band pushed.
 
-`pa-arm` remains out of scope here (no MQTT keying path — the ACOM is keyed in hardware,
+PA keying remains out of scope here (no MQTT keying path — the ACOM is keyed in hardware,
 `key_input: hardware`). The `set_band` vocabulary matches acombridge's existing `/cmd`
 contract; the PA bridge needs no change for this feature — it already dispatches `set_band`
 and dedups `current == target`.
