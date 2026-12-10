@@ -12,7 +12,7 @@ flexbridge implements the `radio` slot of the station integration model
 | `/meta` | yes | bridge → bus | birth certificate: identity + capabilities |
 | `/state` | yes | bridge → bus | live radio state (JSON snapshot) |
 | `/status` | yes | broker LWT | liveness: `online` / `offline` |
-| `/cmd` | no | bus → bridge | intent: band changes (`set_band`) + slice mode (`set_mode`) + receive antenna (`select_rx`) + frequency (`set_freq`) + DVK playback + mic-profile load (`set_mic_profile`) + RF power ceiling (`set_rf_power_limit`) (one-shot, not retained) |
+| `/cmd` | no | bus → bridge | intent: band changes (`set_band`) + slice mode (`set_mode`) + receive antenna (`select_rx`) + frequency (`set_freq`) + DVK playback + mic-profile load (`set_mic_profile`) + RF power setpoint (`set_rf_power`) + RF power ceiling (`set_rf_power_limit`) (one-shot, not retained) |
 
 ---
 
@@ -160,7 +160,8 @@ source of truth). The `tx` boolean carries `on`/`off` because `/state` holds the
 
 `rf_power_w` and `rf_power_limit_w` are deliberately **read-only** in `expose`: the ceiling
 has exactly one writer (the `tx-guard` logic slot), and a writable number would be rendered
-by hadiscovery as a retained HA write.
+by hadiscovery as a retained HA write. For the same reason the `set_rf_power` setpoint is
+`/cmd`-only and is not in `expose`.
 
 The HA-specific rendering (component choice, `value_template`, unit→`device_class` map,
 availability, device block) lives in `hadiscovery`, not in this bridge.
@@ -328,6 +329,7 @@ Accepted actions:
 | `dvk_stop` | `"N"` | Stop memory N and unkey |
 | `dvk_stop` | omitted | Stop the currently-active memory, resolved by the bridge from `/state.dvk_id` |
 | `set_rf_power_limit` | `"1"`…`"100"` (W) \| `"off"` | **RF power ceiling** (sent by the `tx-guard` logic slot while the HF PA is live). Accepted while the radio is offline and held until changed (radio reconnects keep it; a bridge restart drops it until tx-guard re-sends). Enforced bridge-locally on every `transmit` status frame — see *RF power ceiling* below. `"off"` lifts the ceiling; the previous power is **not** restored. Other values (incl. `"0"`) are rejected. A **retained** `set_rf_power_limit` is ignored with a warning |
+| `set_rf_power` | `"0"`…`"100"` (integer W) | **RF power setpoint.** Sends `transmit set rfpower=<n>`. On the FLEX-8400 this is the SmartSDR 0 to 100 power scale (`capabilities.max_power_w` 100). An active ceiling wins: a value above `rf_power_limit_w` is lowered to the ceiling before it is sent, see *RF power ceiling* below. With the radio offline the command is a logged no-op and is not held. A value outside 0 to 100 or not an integer is rejected with a log line. A **retained** `set_rf_power` is ignored with a warning. Confirm on `/state.rf_power_w`. Sender: logotter (Station panel), only while the radio state is live and the radio does not transmit |
 | `set_mic_profile` | `"<name>"` | **Native mic-profile load.** Sends `profile mic load "<name>"` (SmartSDR's own mic profiles). The name is double-quoted on the wire, so it must not contain `"`/`\`/control characters (rejected as invalid). If `/state.mic_profiles` is populated and `name` is not in it, the command is dropped as a likely typo; an empty list does not block (the list is empty only before the first `profile mic info` response). The bridge then tracks the loaded name on `/state.mic_profile` client-side (SmartSDR reports no active mic profile) |
 
 Examples:
@@ -343,21 +345,29 @@ Examples:
 {"action":"set_mic_profile","value":"Default ProSet HC6"}
 {"action":"set_rf_power_limit","value":"40"}
 {"action":"set_rf_power_limit","value":"off"}
+{"action":"set_rf_power","value":"50"}
 ```
 
 **No command-ack is published.** Consumers observe the result on `/state` —
 `freq_hz`/`band`/`mode` for `set_band`, `mode` for `set_mode`, `rx_input` for `select_rx`, `dvk_status`/`dvk_id` for DVK,
-`mic_profile` for mic-profile load, `rf_power_limit_w` (and `rf_power_w`) for the
-power ceiling — the stationa
+`mic_profile` for mic-profile load, `rf_power_w` for the power setpoint,
+`rf_power_limit_w` (and `rf_power_w`) for the power ceiling — the stationa
 fire-and-observe plane discipline: send intent, watch state.
 
 ### RF power ceiling
 
-The one power command is a **ceiling, not a setpoint**: the bridge only ever lowers
-output, never raises it. It is still not a general power control: there is no
-`set_rf_power`/`set_drive`. The `tx-guard` logic slot (`muehle/hf/tx-guard`) is
+`set_rf_power_limit` is a **ceiling, not a setpoint**: the enforcer only lowers
+output, it never raises it. The `tx-guard` logic slot (`muehle/hf/tx-guard`) is
 the single writer. It caps the FLEX while the HF PA is live, so the
 ACOM is not overdriven. Manual writes are reverted by its next re-assert.
+
+The setpoint is a separate command, `set_rf_power`. The ceiling always wins over it.
+The bridge clamps a setpoint above an active ceiling to the ceiling before it sends
+`transmit set rfpower`. The radio thus never holds a value above the ceiling, not even
+for the one status round trip that the enforcer needs to lower it. The enforcer stays
+in force unchanged as the backstop: it also lowers a setpoint that raced a new, lower
+ceiling. If no ceiling is known (after a bridge start, before tx-guard re-sends it) or
+the ceiling is `"off"`, the setpoint goes to the radio as given. There is no `set_drive`.
 
 The enforcer runs on its own goroutine. It wakes on every `transmit` status frame,
 on a new ceiling, on a radio reconnect, and every 5 s. Identical commands are
@@ -549,6 +559,7 @@ collapse off.
 | Every 5 s while `device_online` is true | `/state` (unchanged snapshot; `StateHeartbeat`) |
 | Radio link lost | `/state` once with `device_online: false`; the heartbeat pauses until the next handshake |
 | Radio `transmit` rfpower/tunepower/max_power_level changes | `/state` (`rf_power_w`, `tune_power_w`, `max_power_level_w`); the enforcer re-checks the ceiling |
+| `/cmd` `set_rf_power` received | radio `transmit set rfpower=` sent (clamped to an active ceiling) → confirm on `/state.rf_power_w` |
 | `/cmd` `set_rf_power_limit` received (changed or not) | `/state` (`rf_power_limit_w`); the enforcer clamps the radio if needed |
 | Disconnect / crash | `/status` → `offline` (broker LWT) |
 

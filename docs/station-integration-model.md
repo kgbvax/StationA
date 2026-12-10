@@ -576,7 +576,8 @@ state:        freq_hz (Hz int); band(derived); mode (canonical); tx {rx|tx};
               — always the active/TX receiver
 intent:       set_band {label}; set_mode {cw|usb|lsb}; select_rx {ant1|ant2|rx_a};
               dvk_play_<N> / dvk_play {1..12}; dvk_stop {id|active};
-              set_mic_profile {name}   # /cmd NOT retained (one-shot)
+              set_mic_profile {name}; set_rf_power {0..100 W};
+              set_rf_power_limit {1..100 W|off}   # /cmd NOT retained (one-shot)
 ```
 The role's other intents (`set_freq_hz`, `set_drive`, `tune {start|stop}`)
 are not implemented by flexbridge, which rejects them as unknown actions; ATU tuning is
@@ -600,10 +601,13 @@ to TX on playback. flexbridge is otherwise read-only. Its only `/cmd` surfaces a
   `rx_inputs`.
 - DVK, exposed as one-shot actions (`dvk_play_N` buttons + `dvk_stop`).
 - Mic profiles: `set_mic_profile`, exposed as a writable `mic_profile` setpoint.
+- RF power setpoint: `set_rf_power` (0 to 100 W, `transmit set rfpower=`; added 2026-12-11,
+  sender logotter). It is `/cmd`-only. An active `set_rf_power_limit` ceiling (writer:
+  tx-guard) always wins: the bridge clamps a higher setpoint to the ceiling before it sends.
 
 All are observed on `/state`: `freq_hz`/`band`/`mode` for `set_band`, `mode` for
 `set_mode`, `rx_input` for `select_rx`, `dvk_status`/`dvk_id` for DVK, `mic_profile`/
-`mic_profiles` for mic profiles. Voice modes only; the radio refuses DVK in cw/data.
+`mic_profiles` for mic profiles, `rf_power_w` for `set_rf_power`. Voice modes only; the radio refuses DVK in cw/data.
 Mic profiles use SmartSDR's **native** `profile mic load "<name>"`; the radio is the
 single source of truth and the bridge keeps no preset layer. `set_mic_profile` loads a profile.
 There is **no save** (`profile mic save` is obsolete on SmartSDR v4+, returning malformed;

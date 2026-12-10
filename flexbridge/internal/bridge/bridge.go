@@ -1130,6 +1130,9 @@ func (b *Bridge) handleRadio(f flexradio.Frame) {
 //	{"action":"set_rf_power_limit","value":"40"|"off"} power CEILING in watts,
 //	                                   enforced bridge-locally (powerlimit.go);
 //	                                   accepted while the radio is offline
+//	{"action":"set_rf_power","value":"0".."100"} RF power SETPOINT in watts
+//	                                   (transmit set rfpower=<n>), clamped to an
+//	                                   active ceiling; no-op while the radio is offline
 func (b *Bridge) HandleCommand(payload []byte) {
 	var c cmdPayload
 	if err := json.Unmarshal(payload, &c); err != nil {
@@ -1140,6 +1143,10 @@ func (b *Bridge) HandleCommand(payload []byte) {
 		// Before the commander check: the ceiling must be held while the radio
 		// is down so it is in force the moment the radio reconnects.
 		b.setPowerLimit(c.Value)
+		return
+	}
+	if c.Action == "set_rf_power" {
+		b.setRFPower(c.Value)
 		return
 	}
 	b.mu.RLock()

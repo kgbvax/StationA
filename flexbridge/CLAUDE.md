@@ -4,7 +4,7 @@ flexbridge is a **read-only** bridge for radio tuning state: it observes a FlexR
 SmartSDR radio (the station's FLEX-8400; the SmartSDR TCP/IP API is common to the 6000 and
 8000 series) over the SmartSDR TCP/IP API, and publishes state to MQTT. The exceptions are
 **band changes**, **slice mode**, the **receive antenna**, the **Digital Voice Keyer (DVK)**,
-**mic profiles**, and the **RF power ceiling**:
+**mic profiles**, the **RF power setpoint**, and the **RF power ceiling**:
 
 - **Band changes** (`set_band`): the bridge drives SmartSDR's native band-stacking from
   the `/cmd` plane — `display pan s <pan_handle> band=<wavelength>` changes the band on a
@@ -27,6 +27,10 @@ SmartSDR radio (the station's FLEX-8400; the SmartSDR TCP/IP API is common to th
   reports no active mic profile). This is deliberately the radio's own profile mechanism, not
   a custom preset layer. There is **no save** — `profile mic save` is obsolete on SmartSDR
   v4+ (malformed reply); profile creation uses a file-transfer mechanism out of scope here.
+- **RF power setpoint** (`set_rf_power`, `"0"`..`"100"` W): `transmit set rfpower=<n>`,
+  sent by logotter's Station panel. A value above an active ceiling is clamped to the
+  ceiling before it is sent (`setRFPower` in `internal/bridge/powerlimit.go`), so the
+  ceiling always wins. One-shot: with the radio offline it is a logged no-op, not held.
 - **RF power ceiling** (`set_rf_power_limit`): the `tx-guard` logic slot sets a ceiling
   in watts while the HF PA is live. The bridge holds it (it survives radio
   reconnects, not a bridge restart) and enforces it **bridge-locally** in
@@ -39,7 +43,7 @@ A second command path exists besides MQTT `/cmd`: the optional **Hamlib rigctld 
 (`internal/rigctld`, config `[rigctld] listen`, station port `4535`; see below). It sets only
 VFO A's frequency and mode.
 
-Apart from band changes (including the split collapse on a band change, see Split), slice mode, receive antenna, DVK, mic profiles and the power ceiling it never sends commands to the radio.
+Apart from band changes (including the split collapse on a band change, see Split), slice mode, receive antenna, DVK, mic profiles, the power setpoint and the power ceiling it never sends commands to the radio.
 
 ---
 
@@ -189,7 +193,7 @@ slice A's pan. A band change of the TX slice keeps the split (warn only). Config
 `[split] allow_cross_band = true` turns the collapse off. The accepted `tx=1` and `slice remove`
 replies update the slice model (`applyAcceptedSliceCmd`). Confirmed live on the FLEX-8400 2026-11-16.
 
-**flexbridge is read-only except for band changes, slice mode, receive antenna, DVK, mic profiles, and the power ceiling.** `/cmd` carries
+**flexbridge is read-only except for band changes, slice mode, receive antenna, DVK, mic profiles, the power setpoint, and the power ceiling.** `/cmd` carries
 one-shot intent only (not retained — a stale command must not re-fire on restart):
 
 - `set_band` + `value` (band label, e.g. `"20m"`) — native band-stacking; the radio restores
@@ -213,6 +217,10 @@ one-shot intent only (not retained — a stale command must not re-fire on resta
 - `set_rf_power_limit` + `value` (`"1"`..`"100"` W or `"off"`). The ceiling is accepted
   while the radio is offline. Confirm on `/state.rf_power_limit_w`. A **retained**
   copy is ignored, as for every `/cmd` (the subscription drops it). tx-guard is the only writer.
+- `set_rf_power` + `value` (integer `"0"`..`"100"` W) — `transmit set rfpower=<n>`, clamped
+  to an active ceiling before it is sent. Rejected out of range or not an integer. With the
+  radio offline a logged no-op (not held). A retained copy is ignored. Confirm on
+  `/state.rf_power_w`. Sender: logotter (opsotter), which never sends `set_rf_power_limit`.
 
 The mic-profile **list** (`mic_profiles`) is a `/state`-only dynamic field — it is not in
 `expose.fields` (the expose schema has no array type). It is populated from the radio's
@@ -228,7 +236,7 @@ the first `profile mic info` response — does not block).
 It is not a general radio-control channel (no `set_drive`; `set_mode` takes
 only `cw`/`usb`/`lsb`, and `mode` is not writable in `expose`; `select_rx` changes only the
 receive antenna, never `txant`; `set_rf_power_limit` is a ceiling that can only lower output,
-not a power setpoint).
+and `set_rf_power` is the one setpoint, always under that ceiling).
 Panadapters are tracked via `sub pan all`; `set_band` targets the active slice's panadapter,
 falling back to the single/lowest tracked pan. If no panadapter is open, `set_band` is a
 logged no-op.

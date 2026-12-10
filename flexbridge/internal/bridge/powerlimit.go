@@ -170,6 +170,41 @@ func (b *Bridge) setPowerLimit(value string) {
 	b.kickLimit()
 }
 
+// setRFPower applies a set_rf_power setpoint: "0".."100" (watts on the
+// FLEX-8400, the SmartSDR 0..100 scale) becomes `transmit set rfpower=<n>`.
+// Unlike the ceiling it is a one-shot intent: with the radio offline it is a
+// logged no-op, nothing is held. An active ceiling wins: a setpoint above it
+// is clamped to the ceiling BEFORE it is sent, so the radio never holds a
+// value over the ceiling, not even for the one status round trip the
+// enforcer would need to lower it. The enforcer stays the backstop for every
+// other path (operator slider, band change, TX profile).
+func (b *Bridge) setRFPower(value string) {
+	v := strings.TrimSpace(value)
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 100 {
+		b.log.Warnf("cmd set_rf_power: bad value %q (want an integer 0..100 W)", value)
+		return
+	}
+	b.mu.RLock()
+	cmd := b.commander
+	known, limit := b.limitKnown, b.state.rfPowerLimit
+	b.mu.RUnlock()
+	if cmd == nil {
+		b.log.Warnf("cmd set_rf_power: radio offline (no commander), %d W dropped", n)
+		return
+	}
+	level := n
+	if known && limit.ok && level > limit.v {
+		level = limit.v
+		b.log.Infof("cmd set_rf_power: %d W above the rf power limit %d W, sending %d W", n, limit.v, level)
+	} else {
+		b.log.Infof("cmd set_rf_power: %d W", level)
+	}
+	if err := cmd.SetRFPower(level); err != nil {
+		b.log.Warnf("cmd set_rf_power: transmit set rfpower=%d: %v", level, err)
+	}
+}
+
 func fmtLimit(known bool, l optInt) string {
 	switch {
 	case !known:

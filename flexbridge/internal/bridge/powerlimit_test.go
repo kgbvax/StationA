@@ -249,3 +249,98 @@ func TestRunPowerLimit_KickedByReconnect(t *testing.T) {
 		t.Errorf("after reconnect sent %v, want [rfpower=40]", got)
 	}
 }
+
+func TestSetRFPower_GoodValues(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  int
+	}{{"50", 50}, {" 7 ", 7}, {"0", 0}, {"100", 100}} {
+		t.Run(tc.value, func(t *testing.T) {
+			b, _, fc := newLimitBridge(t, MechanismClamp)
+			b.HandleCommand(cmdJSON("set_rf_power", tc.value))
+			if got := fc.txCmds(); !reflect.DeepEqual(got, []txCmd{{knobRF, tc.want}}) {
+				t.Errorf("sent %v, want [rfpower=%d]", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSetRFPower_BadValuesRejected(t *testing.T) {
+	for _, v := range []string{"-1", "101", "1000", "50.5", "abc", "", "off", "40W"} {
+		t.Run(v, func(t *testing.T) {
+			b, _, fc := newLimitBridge(t, MechanismClamp)
+			b.HandleCommand(cmdJSON("set_rf_power", v))
+			if got := fc.txCmds(); len(got) != 0 {
+				t.Errorf("bad value %q sent %v", v, got)
+			}
+		})
+	}
+}
+
+func TestSetRFPower_RadioOfflineNoOp(t *testing.T) {
+	b, pub := newTestBridge(t) // no commander installed
+	pub.Reset()
+	b.HandleCommand(cmdJSON("set_rf_power", "50")) // must not panic
+	if n := len(pub.Messages()); n != 0 {
+		t.Errorf("offline set_rf_power published %d messages", n)
+	}
+	// Not held: a later reconnect sends nothing for it.
+	fc := &fakeCommander{}
+	b.SetCommander(fc)
+	b.enforceLimit(time.Now())
+	if got := fc.txCmds(); len(got) != 0 {
+		t.Errorf("offline setpoint was held and sent on reconnect: %v", got)
+	}
+}
+
+func TestSetRFPower_ClampedToCeiling(t *testing.T) {
+	for _, mech := range []string{MechanismClamp, MechanismBoth} {
+		t.Run(mech, func(t *testing.T) {
+			b, _, fc := newLimitBridge(t, mech)
+			feedTransmit(t, b, "S0|transmit rfpower=30 tunepower=10 max_power_level=40")
+			b.HandleCommand(cmdJSON("set_rf_power_limit", "40"))
+			b.HandleCommand(cmdJSON("set_rf_power", "80"))
+			if got := fc.txCmds(); !reflect.DeepEqual(got, []txCmd{{knobRF, 40}}) {
+				t.Fatalf("sent %v, want [rfpower=40] (clamped to the ceiling)", got)
+			}
+			// The radio confirms 40: the enforcer has nothing to correct.
+			feedTransmit(t, b, "S0|transmit rfpower=40")
+			b.enforceLimit(time.Now())
+			if got := fc.txCmds(); len(got) != 1 {
+				t.Errorf("enforcer sent more after the clamped setpoint: %v", got)
+			}
+			b.mu.RLock()
+			rf := b.state.rfPower
+			b.mu.RUnlock()
+			if rf != some(40) {
+				t.Errorf("rf_power_w = %v, want 40", rf)
+			}
+		})
+	}
+}
+
+func TestSetRFPower_BelowCeilingAndLifted(t *testing.T) {
+	b, _, fc := newLimitBridge(t, MechanismClamp)
+	b.HandleCommand(cmdJSON("set_rf_power_limit", "40"))
+	b.HandleCommand(cmdJSON("set_rf_power", "25")) // under the ceiling: as asked
+	b.HandleCommand(cmdJSON("set_rf_power_limit", "off"))
+	b.HandleCommand(cmdJSON("set_rf_power", "80")) // ceiling lifted: as asked
+	want := []txCmd{{knobRF, 25}, {knobRF, 80}}
+	if got := fc.txCmds(); !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %v, want %v", got, want)
+	}
+}
+
+func TestSetRFPower_EnforcerBackstop(t *testing.T) {
+	// If the radio still reports a value over the ceiling (for example a
+	// setpoint that raced a new, lower ceiling), the enforcer lowers it.
+	b, _, fc := newLimitBridge(t, MechanismClamp)
+	b.HandleCommand(cmdJSON("set_rf_power", "80"))
+	feedTransmit(t, b, "S0|transmit rfpower=80")
+	b.HandleCommand(cmdJSON("set_rf_power_limit", "40"))
+	b.enforceLimit(time.Now())
+	want := []txCmd{{knobRF, 80}, {knobRF, 40}}
+	if got := fc.txCmds(); !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %v, want %v", got, want)
+	}
+}

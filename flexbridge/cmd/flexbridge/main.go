@@ -182,13 +182,7 @@ func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (paho
 		// which hadiscovery publishes retained): drop it, never re-execute it on a
 		// reconnect (model §8 rule 1). Live publishes always arrive unretained.
 		if tok := c.Subscribe(cmd, 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
-			if m.Retained() {
-				if len(m.Payload()) > 0 {
-					log.Warn("ignoring retained /cmd (stale intent; /cmd is one-shot)", "topic", m.Topic())
-				}
-				return
-			}
-			cmdHandler(m.Payload())
+			dispatchCmd(m, cmdHandler, log)
 		}); tok.Wait() && tok.Error() != nil {
 			log.Warn("subscribe cmd failed", "err", tok.Error())
 		}
@@ -211,6 +205,27 @@ func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (paho
 
 // availabilityTopic returns the LWT topic: <site>/<station>/<slot>/status.
 // Site and station are validated non-empty at startup.
+// cmdMessage is the part of a paho message dispatchCmd reads
+// (pahomqtt.Message satisfies it).
+type cmdMessage interface {
+	Retained() bool
+	Topic() string
+	Payload() []byte
+}
+
+// dispatchCmd hands a live /cmd payload to handler. A retained delivery is a
+// replay of an old intent (every action is one-shot, set_rf_power and
+// set_rf_power_limit included): it is dropped with a warning, never executed.
+func dispatchCmd(m cmdMessage, handler func([]byte), log *slog.Logger) {
+	if m.Retained() {
+		if len(m.Payload()) > 0 {
+			log.Warn("ignoring retained /cmd (stale intent; /cmd is one-shot)", "topic", m.Topic())
+		}
+		return
+	}
+	handler(m.Payload())
+}
+
 func availabilityTopic(cfg config.Config) string {
 	slot := cfg.MQTT.Slot
 	if slot == "" {

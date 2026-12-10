@@ -359,10 +359,11 @@ func (c *Client) Send(ctx context.Context, cmd string) error {
 // malformed — so there is no SaveMicProfile here; profile creation/editing now
 // uses a file-transfer mechanism, out of scope.)
 //
-// SetRFPower / SetTunePower / SetMaxPowerLevel exist ONLY to enforce the
-// power ceiling (set_rf_power_limit): the bridge calls them to lower a value
-// that is over the limit, or to set/lift the radio-side max_power_level
-// ceiling — never to raise output. The `transmit set` wire form is from
+// SetRFPower / SetTunePower / SetMaxPowerLevel serve the power ceiling
+// (set_rf_power_limit): the bridge calls them to lower a value that is over
+// the limit, or to set/lift the radio-side max_power_level ceiling. SetRFPower
+// also carries the set_rf_power setpoint, which the bridge clamps to an
+// active ceiling before it calls it. The `transmit set` wire form is from
 // FlexLib; the status fields were confirmed live on the FLEX-8400.
 type Commander interface {
 	DVKPlay(id int) error                           // dvk playback_start id=<id>
