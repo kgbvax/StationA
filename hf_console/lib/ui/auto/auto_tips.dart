@@ -46,9 +46,12 @@ extension AutoControlTip on AutoControl {
       'Presence: tells 75auto that you are at the station. '
           'This starts the presence time again. When it ends, 75auto halts.',
     AutoControl.armCq =>
-      'Arm CQ: the rules can call CQ for 1 hour from now. Auto mode only. '
-          'Each tap while armed adds 25% to the share of cycles in which a CQ wins over the calls to needed stations. '
+      'More CQ: the rules can call CQ for the presence time from now. Auto mode only. '
+          'Each tap while CQ is on adds 25% to the share of cycles in which a CQ wins over the calls to needed stations. '
           'Stop TX or a change out of auto mode ends it.',
+    AutoControl.lessCq =>
+      'Less CQ: takes 25% from the CQ share and starts the presence time again. '
+          'At the lowest share, CQ goes off. Auto mode only.',
     AutoControl.band =>
       'Ask 75auto for this band. The rules change band when no QSO runs '
           'and WSJT-X does not transmit and has Tx off.',

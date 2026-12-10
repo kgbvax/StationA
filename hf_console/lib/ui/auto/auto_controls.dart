@@ -250,9 +250,11 @@ class _OperateLine extends StatelessWidget {
   }
 }
 
-/// Arm CQ. Off: ARM CQ. Armed by the operator: CQ, the time left and the CQ
-/// share in percent (each tap while armed adds 25, decided by 75auto).
-/// Confirm mode: CQ CONFIRM, off (each CQ needs an approval there).
+/// The CQ arm, as in the window of 75auto: a readout and a − / + stepper.
+/// The readout shows CQ OFF, CQ and the share in percent with the time left
+/// (armed by the operator), or CQ CONFIRM (each CQ needs an approval there).
+/// + sends `arm_cq` (CQ on, or 25% more share), − sends `less_cq` (25% less
+/// share, CQ off at the lowest share). Auto mode only; 75auto decides.
 class _ArmCq extends StatelessWidget {
   const _ArmCq();
 
@@ -269,8 +271,9 @@ class _ArmCq extends StatelessWidget {
       final left = arm?.source == 'operator' && arm?.untilMs != null && now != null ? arm!.untilMs! - now : 0;
       final armed = left > 0;
       final confirm = arm?.source == 'confirm';
+      final pct = arm?.cqPercent;
       final on = gate.operate == null && auto;
-      final problem = cmd.problemControl(gate, clock.now()) == AutoControl.armCq;
+      final problem = cmd.problemControl(gate, clock.now());
       final String top;
       final String? sub;
       if (confirm) {
@@ -278,25 +281,22 @@ class _ArmCq extends StatelessWidget {
         sub = 'CONFIRM';
       } else if (armed) {
         final s = (left + 999) ~/ 1000;
-        top = 'CQ';
-        final pct = arm?.cqPercent;
-        sub = '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}${pct != null ? ' · $pct%' : ''}';
+        top = pct != null ? 'CQ $pct%' : 'CQ';
+        sub = '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
       } else {
-        top = 'ARM CQ';
+        top = 'CQ OFF';
         sub = auto ? null : 'auto only';
       }
       final Color text = armed ? AppTheme.blend(AppTheme.accent, 0.9) : (on ? AppTheme.txt : AppTheme.txtFaint);
-      return autoTip(AutoControl.armCq.tip, ElevatedButton(
-        key: const ValueKey('auto-arm-cq'),
-        onPressed: on ? () => cmd.send(AutoControl.armCq, null) : null,
-        style: AppTheme.actionButton().copyWith(
-          padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4, vertical: 2)),
-          minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-          side: WidgetStatePropertyAll(BorderSide(
-              width: armed || problem ? 1.4 : 1,
-              color: problem ? AppTheme.amber : (armed ? AppTheme.accent : AppTheme.cardLine))),
-          backgroundColor: WidgetStatePropertyAll(armed ? AppTheme.accentDim : AppTheme.pane),
+      // The readout is not a button: no frame unless armed, as in 75auto.
+      final readout = Container(
+        key: const ValueKey('auto-arm-cq-readout'),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        decoration: BoxDecoration(
+          color: armed ? AppTheme.accentDim : null,
+          border: armed ? Border(left: BorderSide(color: AppTheme.accent, width: 3)) : null,
         ),
+        alignment: Alignment.center,
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -311,7 +311,33 @@ class _ArmCq extends StatelessWidget {
                       .copyWith(height: 1.2)),
           ]),
         ),
-      ));
+      );
+      Widget step(AutoControl control, String label, String key, bool enabled, BorderRadius radius) {
+        final amber = problem == control;
+        return autoTip(control.tip, ElevatedButton(
+          key: ValueKey(key),
+          onPressed: enabled ? () => cmd.send(control, null) : null,
+          style: AppTheme.actionButton().copyWith(
+            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+            minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
+            side: WidgetStatePropertyAll(BorderSide(
+                width: amber ? 1.4 : 1, color: amber ? AppTheme.amber : AppTheme.cardLineHi)),
+            shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
+          ),
+          child: Text(label, style: AppTheme.mono(18, weight: FontWeight.w600)),
+        ));
+      }
+
+      const r = Radius.circular(4);
+      return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: readout),
+        const SizedBox(width: 4),
+        // − and + sit together, one control with two halves.
+        step(AutoControl.lessCq, '−', 'auto-less-cq', on && armed,
+            const BorderRadius.horizontal(left: r)),
+        step(AutoControl.armCq, '+', 'auto-arm-cq', on && !(armed && (pct ?? 0) >= 100),
+            const BorderRadius.horizontal(right: r)),
+      ]);
     });
   }
 }

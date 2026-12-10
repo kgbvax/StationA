@@ -434,19 +434,20 @@ void main() {
       expect(_line(tester, 'auto-operate-line'), 'BAND 40m SENT');
     });
 
-    testWidgets('ARM CQ in auto mode sends arm_cq with no value', (tester) async {
+    testWidgets('+ in auto mode sends arm_cq with no value, − is off while CQ is off', (tester) async {
       final doc = busyAutoOpDoc();
       doc['arm'] = {'source': '', 'until_ms': 0};
       final (_, mqtt) = await _pump(tester, doc: doc);
-      expect(_line(tester, 'auto-arm-cq-label'), 'ARM CQ');
+      expect(_line(tester, 'auto-arm-cq-label'), 'CQ OFF');
       expect(_on(tester, 'auto-arm-cq'), isTrue);
+      expect(_on(tester, 'auto-less-cq'), isFalse);
       await _tap(tester, 'auto-arm-cq');
       final m = _cmd(mqtt.publishes.single);
       expect(m['action'], 'arm_cq');
       expect(m['value'], isNull);
     });
 
-    testWidgets('ARM CQ is off outside auto mode, and confirm mode shows CQ CONFIRM', (tester) async {
+    testWidgets('+ is off outside auto mode, and confirm mode shows CQ CONFIRM', (tester) async {
       final doc = busyAutoOpDoc();
       (doc['session'] as Map<String, dynamic>)['mode'] = 'observe';
       doc['arm'] = {'source': '', 'until_ms': 0};
@@ -462,14 +463,26 @@ void main() {
       expect(_line(tester, 'auto-arm-cq-sub'), 'CONFIRM');
     });
 
-    testWidgets('an operator arm shows the time left, and a tap arms again', (tester) async {
+    testWidgets('an operator arm shows share and time left, + and − step the share', (tester) async {
       final doc = busyAutoOpDoc();
       doc['arm'] = {'source': 'operator', 'until_ms': busyNowMs + 25 * 60000 + 30000, 'cq_percent': 50};
       final (_, mqtt) = await _pump(tester, doc: doc);
-      expect(_line(tester, 'auto-arm-cq-label'), 'CQ');
-      expect(_line(tester, 'auto-arm-cq-sub'), matches(RegExp(r'^25:[23]\d · 50%$')));
+      expect(_line(tester, 'auto-arm-cq-label'), 'CQ 50%');
+      expect(_line(tester, 'auto-arm-cq-sub'), matches(RegExp(r'^25:[23]\d$')));
       await _tap(tester, 'auto-arm-cq');
-      expect(_cmd(mqtt.publishes.single)['action'], 'arm_cq');
+      expect(_cmd(mqtt.publishes.last)['action'], 'arm_cq');
+      await _tap(tester, 'auto-less-cq');
+      expect(_cmd(mqtt.publishes.last)['action'], 'less_cq');
+      expect(_cmd(mqtt.publishes.last)['value'], isNull);
+      expect(mqtt.publishes, hasLength(2));
+    });
+
+    testWidgets('+ is off at a 100% share', (tester) async {
+      final doc = busyAutoOpDoc();
+      doc['arm'] = {'source': 'operator', 'until_ms': busyNowMs + 25 * 60000, 'cq_percent': 100};
+      await _pump(tester, doc: doc);
+      expect(_on(tester, 'auto-arm-cq'), isFalse);
+      expect(_on(tester, 'auto-less-cq'), isTrue);
     });
 
     testWidgets('a refused arm_cq gives ARM CQ an amber border', (tester) async {
@@ -483,7 +496,7 @@ void main() {
       };
       _live(store, doc);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(_line(tester, 'auto-operate-line'), 'ARM CQ REFUSED · not auto mode');
+      expect(_line(tester, 'auto-operate-line'), 'MORE CQ REFUSED · not auto mode');
     });
 
     testWidgets('a tap on the active mode sends nothing, another mode sends mode', (tester) async {
@@ -593,6 +606,7 @@ void main() {
       'auto-confirm',
       'auto-auto',
       'auto-arm-cq',
+      'auto-less-cq',
       'auto-stop-tx',
       'auto-approve',
       'auto-reject',

@@ -160,10 +160,11 @@ class AntennaPanel extends StatelessWidget {
                         ? () => selectPort(port)
                         : null,
                     // Grounded is the one selection that prevents operation,
-                    // so even while active it renders in solid red, not accent.
+                    // so even while active it renders in solid red; an operational
+                    // port is lit green.
                     style: AppTheme.actionButton(
                       dangerActive: isActive && grounded,
-                      active: isActive && !grounded,
+                      greenActive: isActive && !grounded,
                     ),
                     child: Text(label.toUpperCase()),
                   );

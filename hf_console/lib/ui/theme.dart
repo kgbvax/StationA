@@ -187,9 +187,13 @@ class AppTheme extends ChangeNotifier {
     return 1.0;
   }
 
-  static ButtonStyle actionButton({bool active = false, bool danger = false, bool amber = false, bool dangerActive = false, bool amberActive = false, bool fullWidth = false}) =>
+  /// [greenActive]: a lit selection that means "operational" (the selected
+  /// antenna port), green instead of the accent.
+  static ButtonStyle actionButton({bool active = false, bool danger = false, bool amber = false, bool dangerActive = false, bool amberActive = false, bool greenActive = false, bool fullWidth = false}) =>
       ElevatedButton.styleFrom(
-        backgroundColor: amberActive
+        backgroundColor: greenActive
+            ? green
+            : amberActive
             ? AppTheme.amber
             : dangerActive
             ? red
@@ -200,7 +204,7 @@ class AppTheme extends ChangeNotifier {
                 : amber
                     ? blend(AppTheme.amber, 0.12)
                     : pane,
-        foregroundColor: amberActive || dangerActive
+        foregroundColor: amberActive || dangerActive || greenActive
             ? activeButtonText
             : active
                 ? activeButtonText
@@ -209,7 +213,9 @@ class AppTheme extends ChangeNotifier {
                     : txt,
         side: BorderSide(
           width: 1.4,
-          color: amberActive
+          color: greenActive
+              ? green
+              : amberActive
               ? AppTheme.amber
               : dangerActive
               ? red

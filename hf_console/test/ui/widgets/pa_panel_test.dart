@@ -59,21 +59,21 @@ void main() {
       expect(find.text('Standby'), findsOneWidget);
     });
 
-    testWidgets('operate and standby share one neutral selected style', (tester) async {
+    testWidgets('operate lights green, standby orange', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy(); // operate
 
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
-      expect(segmentFill(tester, 'first'), AppTheme.accent);
+      expect(segmentFill(tester, 'first'), AppTheme.green);
       expect(segmentFill(tester, 'second'), Colors.transparent);
 
       store.applyState('muehle/hf/pa', {'mode': 'standby'});
       await tester.pumpAndSettle();
-      // Standby is the chosen safe state, not a warning: no amber.
+      // Standby is the chosen safe state, not a warning: orange, not amber.
       expect(segmentFill(tester, 'first'), Colors.transparent);
-      expect(segmentFill(tester, 'second'), AppTheme.accent);
+      expect(segmentFill(tester, 'second'), AppTheme.orange);
     });
 
     testWidgets('a PA error shows as a sentence-case fault line', (tester) async {

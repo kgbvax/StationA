@@ -6,7 +6,8 @@ import '../theme.dart';
 /// tuner in line/bypass): two segments side by side (or stacked, [vertical]), the live position in
 /// the one selected style the console uses for a chosen normal state (accent
 /// fill, `actionButton(active: true)`). Neither position is a warning, so
-/// neither gets amber or red.
+/// neither gets amber or red. [firstColor] and [secondColor] light a segment
+/// in another color (the PA: operate green, standby orange).
 ///
 /// [value] is true for [first], false for [second], null when the position
 /// is unknown (no segment selected). A tap on the other segment calls
@@ -26,6 +27,11 @@ class TwoWaySwitch extends StatelessWidget {
   /// switch beside its meters). The look and behaviour stay the same.
   final bool vertical;
 
+  /// Fill and frame of the lit [first] / [second] segment. Null: the accent
+  /// color.
+  final Color? firstColor;
+  final Color? secondColor;
+
   const TwoWaySwitch({
     super.key,
     required this.first,
@@ -34,7 +40,11 @@ class TwoWaySwitch extends StatelessWidget {
     required this.onChanged,
     required this.semanticsLabel,
     this.vertical = false,
+    this.firstColor,
+    this.secondColor,
   });
+
+  Color _litColor(bool isFirst) => (isFirst ? firstColor : secondColor) ?? AppTheme.accent;
 
   static const double height = 44;
   static const double _radius = 4;
@@ -62,7 +72,7 @@ class TwoWaySwitch extends StatelessWidget {
         child: CustomPaint(
           foregroundPainter: _FramePainter(
             line: enabled ? AppTheme.cardLineHi : AppTheme.cardLine,
-            accent: AppTheme.accent,
+            accent: _litColor(shown ?? true),
             lit: shown,
             vertical: vertical,
           ),
@@ -101,7 +111,7 @@ class TwoWaySwitch extends StatelessWidget {
         onTap: enabled && value != isFirst ? () => onChanged!(isFirst) : null,
         child: Container(
           key: ValueKey('$semanticsLabel-${isFirst ? 'first' : 'second'}'),
-          color: selected ? AppTheme.accent : Colors.transparent,
+          color: selected ? _litColor(isFirst) : Colors.transparent,
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Text(

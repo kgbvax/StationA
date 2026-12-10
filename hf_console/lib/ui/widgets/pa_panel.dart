@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
+
 import '../../store/bus_store.dart';
 import '../../mqtt/mqtt_service.dart';
 import '../../store/wiring.dart';
@@ -80,7 +81,6 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     final slot = store.slots['muehle/hf/pa'];
     final online = (slot?.isOnline ?? false) && store.linkUp;
     final mode = store.stateValueAs<String>('muehle/hf/pa', 'mode');
-    final keyed = store.stateValueAs<String>('muehle/hf/pa', 'keyed') ?? 'rx';
     final fault = store.stateValueAs<String>('muehle/hf/pa', 'fault') ?? 'none';
     final error = store.stateValueAs<String>('muehle/hf/pa', 'error') ?? '';
     final fwd = store.stateValueAs<num>('muehle/hf/pa', 'fwd_power_w')?.toDouble() ?? 0.0;
@@ -100,7 +100,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     _syncDecayTicker();
 
     final name = deviceName(store, 'muehle/hf/pa', 'ACOM 1200S');
-    final status = _statusLine(online, name, fault, error, paRelayState, paPower, keyed);
+    final status = _statusLine(online, name, fault, error, paRelayState, paPower);
 
     void setMode(String value) {
       if (!online) return;
@@ -183,6 +183,8 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                       second: 'Standby',
                       semanticsLabel: 'PA mode',
                       vertical: true,
+                      firstColor: AppTheme.green,
+                      secondColor: AppTheme.orange,
                       value: mode == null ? null : mode == 'operate',
                       onChanged: online ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
                     ),
@@ -206,7 +208,6 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     String error,
     String? paRelayState,
     String? paPower,
-    String keyed,
   ) {
     final hasFault = fault.isNotEmpty && fault != 'none';
     final faultText = hasFault ? 'Fault: ${sentenceCase(error.isNotEmpty ? error : fault)}.' : null;
@@ -218,7 +219,6 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     if (paRelayState == null) return ('PA remote-on relay state is unknown.', AppTheme.amber);
     if (paRelayState == 'off') return ('PA remote-on relay is off.', AppTheme.amber);
     if (paPower == 'off') return ('PA is switched off.', AppTheme.amber);
-    if (keyed == 'inhibited') return ('Transmit is inhibited.', AppTheme.amber);
     return null;
   }
 }

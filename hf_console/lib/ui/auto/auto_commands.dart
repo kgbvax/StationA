@@ -59,7 +59,8 @@ enum AutoControl {
   follow('FOLLOW', 'target'),
   skip('SKIP', 'target'),
   presence('PRESENCE', 'touch'),
-  armCq('ARM CQ', 'arm_cq'),
+  armCq('MORE CQ', 'arm_cq'),
+  lessCq('LESS CQ', 'less_cq'),
   band('BAND', 'band'),
   startSession('START SESSION', 'start_session'),
   endSession('END SESSION', 'end_session');
