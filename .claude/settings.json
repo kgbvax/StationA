@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mosquitto_sub *)",
+      "Bash(systemctl is-active *)",
+      "Bash(systemctl status *)",
+      "Bash(systemctl show *)",
+      "Bash(ping *)",
+      "Bash(journalctl *)",
+      "Bash(nc -z *)",
+      "Bash(tar -t *)",
+      "Bash(dns-sd *)"
+    ]
+  },
+  "outputStyle": "simple-english:simple-english"
+}

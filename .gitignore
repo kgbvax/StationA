@@ -1,6 +1,10 @@
 # macOS / local tooling noise
 .DS_Store
-.claude/
+# Claude Code machine-local files (the project configuration stays tracked)
+.claude/worktrees/
+.claude/settings.local.json
+.claude/.cc-writes/
+.claude/plan.md
 # local model-provider env scratch
 /claude_code_zai_env.sh
 
