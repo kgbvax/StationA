@@ -174,17 +174,6 @@ func (f *FakeRadio) SetRadioSID(sid uint32) {
 	f.mu.Unlock()
 }
 
-// loginSpacings returns the gaps between successive login attempts.
-func (f *FakeRadio) LoginSpacings() []time.Duration {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make([]time.Duration, 0, len(f.loginTimes))
-	for i := 1; i < len(f.loginTimes); i++ {
-		out = append(out, f.loginTimes[i].Sub(f.loginTimes[i-1]))
-	}
-	return out
-}
-
 func (f *FakeRadio) handle(stream string, conn *net.UDPConn, from *net.UDPAddr, pkt []byte) {
 	f.record(stream, pkt)
 
@@ -497,11 +486,6 @@ func (f *FakeRadio) handleCIV(pkt []byte) {
 		ng()
 	}
 }
-
-// Front-panel setters for tests: move the radio under the bridge's feet.
-func (f *FakeRadio) SetSMeter(v byte) { f.radioMu.Lock(); f.sMeterVal = v; f.radioMu.Unlock() }
-func (f *FakeRadio) SetSWR(v byte)    { f.radioMu.Lock(); f.swrVal = v; f.radioMu.Unlock() }
-func (f *FakeRadio) SetALC(v byte)    { f.radioMu.Lock(); f.alcVal = v; f.radioMu.Unlock() }
 
 // PTT reads the fake's keyed state.
 func (f *FakeRadio) PTT() bool { f.radioMu.Lock(); defer f.radioMu.Unlock(); return f.ptt }

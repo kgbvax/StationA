@@ -31,25 +31,6 @@ func ModeFromByte(b byte) (string, bool) {
 	}
 }
 
-// ModeToByte maps a canonical bus mode to its set byte (with the default
-// filter). Data mode is a separate command (CmdSetDataMode).
-func ModeToByte(mode string) (byte, bool) {
-	switch mode {
-	case "lsb":
-		return 0x00, true
-	case "usb":
-		return 0x01, true
-	case "am":
-		return 0x02, true
-	case "cw":
-		return 0x03, true
-	case "fm":
-		return 0x05, true
-	default:
-		return 0, false
-	}
-}
-
 // DefaultFilter is the filter byte paired with mode sets (01 = the radio's
 // default filter selection; the bus does not model filter breadth in v1).
 const DefaultFilter byte = 0x01
@@ -80,23 +61,6 @@ func BandForFreq(hz uint64) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("civ: frequency %d Hz outside the 2m/70cm/23cm band windows", hz)
-}
-
-// ValidateFreq checks a frequency against the per-VFO band windows: MAIN
-// carries all three bands; SUB has no 23cm (R7/KTD-10) — a SUB 23cm set is
-// a rejection, not a silent passthrough.
-func ValidateFreq(vfo string, hz uint64) error {
-	if vfo != "main" && vfo != "sub" {
-		return fmt.Errorf("civ: unknown vfo %q", vfo)
-	}
-	band, err := BandForFreq(hz)
-	if err != nil {
-		return err
-	}
-	if vfo == "sub" && band == "23cm" {
-		return fmt.Errorf("civ: out of band for sub (23cm is main-only)")
-	}
-	return nil
 }
 
 // BCD10Encode renders a frequency in Hz as the radio's 10-digit BCD

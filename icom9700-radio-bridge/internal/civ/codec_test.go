@@ -70,139 +70,24 @@ func TestModeByteMap(t *testing.T) {
 			t.Errorf("ModeFromByte(%02x) must be unsupported", b)
 		}
 	}
-	// Round-trip for every settable canonical mode.
-	for _, m := range []string{"lsb", "usb", "am", "cw", "fm"} {
-		b, ok := ModeToByte(m)
-		if !ok {
-			t.Fatalf("ModeToByte(%q) missing", m)
-		}
-		back, ok := ModeFromByte(b)
-		if !ok || back != m {
-			t.Errorf("mode round-trip %q via %02x = %q,%v", m, b, back, ok)
-		}
-	}
-	if _, ok := ModeToByte("data"); ok {
-		t.Error("data mode has no set-mode byte — it is the separate 06 modifier")
-	}
 }
 
-func TestSetModeFrame(t *testing.T) {
-	f, err := CmdSetMode("usb")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := hx(f); got != "fefea2e0060101fd" {
-		t.Errorf("set mode usb = %s, want fefea2e0060101fd", got)
-	}
-}
-
-// Data-mode on/off frames match the command table byte-for-byte
-// (`06 <00/01> <filter>`; plan U3 scenario).
-func TestSetDataModeFrames(t *testing.T) {
-	if got := hx(CmdSetDataMode(true)); got != "fefea2e0060101fd" {
-		t.Errorf("data on = %s, want fefea2e0060101fd", got)
-	}
-	if got := hx(CmdSetDataMode(false)); got != "fefea2e0060001fd" {
-		t.Errorf("data off = %s, want fefea2e0060001fd", got)
-	}
-}
-
-// RF output power carries `14 0A` — and NOTHING in the codec emits the
-// out-of-scope main-power `18 0x` (plan U3 scenario; KTD-10).
-func TestRFPowerFrameAndNoMainPower(t *testing.T) {
-	f := CmdSetRFPower(128)
-	if got := hx(f); got != "fefea2e0140a80fd" {
-		t.Errorf("set power = %s, want fefea2e0140a80fd", got)
-	}
-
-	// Walk every builder; none may produce an 18 command byte.
-	selMain, err := CmdSelectVFO("main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	selSub, err := CmdSelectVFO("sub")
-	if err != nil {
-		t.Fatal(err)
-	}
-	setFreq, err := CmdSetFreq(432_100_000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	setMode, err := CmdSetMode("fm")
-	if err != nil {
-		t.Fatal(err)
-	}
+// NOTHING in the codec emits the out-of-scope main-power `18 0x`
+// (plan U3 scenario; KTD-10).
+func TestNoMainPowerCommand(t *testing.T) {
 	builders := map[string][]byte{
 		"readFreq":     CmdReadFreq(),
 		"readMode":     CmdReadMode(),
-		"selMain":      selMain,
-		"selSub":       selSub,
-		"readSel":      CmdReadSelectedVFO(),
-		"satOn":        CmdSatelliteMode(true),
-		"satOff":       CmdSatelliteMode(false),
 		"satRead":      CmdReadSatelliteMode(),
-		"pttOn":        CmdPTT(true),
-		"pttOff":       CmdPTT(false),
-		"id":           CmdTransceiverID(),
 		"smeter":       CmdReadSMeter(),
 		"swr":          CmdReadSWR(),
 		"alc":          CmdReadALC(),
-		"preamp":       CmdReadPreamp(),
-		"att":          CmdReadAttenuator(),
-		"power":        CmdSetRFPower(255),
 		"transceiveOn": CmdSetTransceive(true),
-		"dataOn":       CmdSetDataMode(true),
-		"dataOff":      CmdSetDataMode(false),
-		"setFreq":      setFreq,
-		"setMode":      setMode,
 	}
 	for name, f := range builders {
 		if len(f) >= 5 && f[4] == 0x18 {
 			t.Errorf("%s emitted the out-of-scope main-power command 18", name)
 		}
-	}
-}
-
-func TestVFOAndPTTFrames(t *testing.T) {
-	selMain, err := CmdSelectVFO("main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := hx(selMain); got != "fefea2e007d0fd" {
-		t.Errorf("select main = %s", got)
-	}
-	selSub, err := CmdSelectVFO("sub")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := hx(selSub); got != "fefea2e007d1fd" {
-		t.Errorf("select sub = %s", got)
-	}
-	if got := hx(CmdReadSelectedVFO()); got != "fefea2e007d200fd" {
-		t.Errorf("read selected = %s", got)
-	}
-	if got := hx(CmdPTT(true)); got != "fefea2e01c0001fd" {
-		t.Errorf("ptt on = %s", got)
-	}
-	if got := hx(CmdPTT(false)); got != "fefea2e01c0000fd" {
-		t.Errorf("ptt off = %s", got)
-	}
-	vfo, err := ParseVFOReply([]byte{0x01})
-	if err != nil || vfo != "sub" {
-		t.Errorf("vfo reply 01 = %q,%v", vfo, err)
-	}
-}
-
-func TestSatelliteFrames(t *testing.T) {
-	if got := hx(CmdSatelliteMode(true)); got != "fefea2e0165a01fd" {
-		t.Errorf("sat on = %s", got)
-	}
-	if got := hx(CmdReadSatelliteMode()); got != "fefea2e0165afd" {
-		t.Errorf("sat read = %s", got)
-	}
-	on, err := ParseSatelliteReply([]byte{0x01})
-	if err != nil || !on {
-		t.Errorf("sat reply 01 = %v,%v", on, err)
 	}
 }
 
@@ -326,40 +211,8 @@ func TestEmbeddedFDInData(t *testing.T) {
 		t.Errorf("terminator = %02x, want FB", f.Terminator)
 	}
 	// And the value is rejected on decode — garbage is an error, not a guess.
-	if _, err := ParseFreqReply(f.Sub); err == nil {
+	if _, err := BCD10Decode(f.Sub); err == nil {
 		t.Error("non-BCD frequency data must fail to decode")
-	}
-}
-
-// Per-VFO band validation (plan U3 scenario): SUB has no 23cm.
-func TestValidateFreqPerVFO(t *testing.T) {
-	cases := []struct {
-		vfo  string
-		hz   uint64
-		want bool
-	}{
-		{"main", 144_500_000, true},
-		{"main", 432_100_000, true},
-		{"main", 1_296_100_000, true},
-		{"sub", 144_500_000, true},
-		{"sub", 432_100_000, true},
-		{"sub", 1_296_100_000, false}, // SUB has no 23cm
-		{"main", 14_000_000, false},   // HF is not this radio
-		{"sub", 500_000_000, false},   // outside every window
-	}
-	for _, c := range cases {
-		err := ValidateFreq(c.vfo, c.hz)
-		if (err == nil) != c.want {
-			t.Errorf("ValidateFreq(%s, %d) = %v, want ok=%v", c.vfo, c.hz, err, c.want)
-		}
-	}
-	// The rejection names the fact (the /state.error taxonomy carries it).
-	if err := ValidateFreq("sub", 1_296_100_000); !strings.Contains(err.Error(), "sub") {
-		t.Errorf("SUB-23cm rejection text = %q", err)
-	}
-	// Band labels.
-	if b, _ := BandForFreq(435_500_000); b != "70cm" {
-		t.Errorf("band(435.5M) = %q, want 70cm", b)
 	}
 }
 
