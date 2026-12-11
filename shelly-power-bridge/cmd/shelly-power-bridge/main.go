@@ -110,18 +110,17 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 	cmd := &shellyCommander{command: wire.Command}
 
 	b := bridge.New(bridge.Config{
-		Site:            cfg.MQTT.Site,
-		Station:         sc.Station,
-		Slot:            sc.Slot,
-		Location:        sc.Location,
-		Host:            cfg.Host,
-		DiscoveryPrefix: cfg.MQTT.DiscoveryPrefix,
-		AvailTopic:      avail,
-		DeviceModel:     sc.DeviceModel,
-		DeviceSerial:    sc.DeviceSerial,
-		FailSafe:        sc.FailSafe,
-		Feeds:           sc.Feeds,
-		Commander:       cmd,
+		Site:         cfg.MQTT.Site,
+		Station:      sc.Station,
+		Slot:         sc.Slot,
+		Location:     sc.Location,
+		Host:         cfg.Host,
+		AvailTopic:   avail,
+		DeviceModel:  sc.DeviceModel,
+		DeviceSerial: sc.DeviceSerial,
+		FailSafe:     sc.FailSafe,
+		Feeds:        sc.Feeds,
+		Commander:    cmd,
 	}, pub, adapter)
 
 	// Single worker goroutine for all bridge state mutations + publishing, so

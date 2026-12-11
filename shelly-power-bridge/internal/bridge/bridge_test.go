@@ -27,17 +27,16 @@ func newTestBridge(t *testing.T, cmd Commander) (*SlotBridge, *memopub.Recorder)
 	t.Helper()
 	pub := memopub.New()
 	cfg := Config{
-		Site:            "muehle",
-		Station:         "power",
-		Slot:            "master",
-		Location:        "bauwagen",
-		Host:            "shari",
-		DiscoveryPrefix: "homeassistant",
-		AvailTopic:      "muehle/power/master/status",
-		DeviceModel:     "Shelly Plus 1PM",
-		DeviceSerial:    "shellyplus1pm-aa",
-		FailSafe:        "off",
-		Commander:       cmd,
+		Site:         "muehle",
+		Station:      "power",
+		Slot:         "master",
+		Location:     "bauwagen",
+		Host:         "shari",
+		AvailTopic:   "muehle/power/master/status",
+		DeviceModel:  "Shelly Plus 1PM",
+		DeviceSerial: "shellyplus1pm-aa",
+		FailSafe:     "off",
+		Commander:    cmd,
 	}
 	b := New(cfg, pub, &testLogger{t})
 	b.SetConnected(true) // tests assume the slot client is up

@@ -132,6 +132,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	// the broker answers.
 	br, err := bridge.New(bridge.Options{
 		Broker:   cfg.MQTT.Broker,
+		ClientID: cfg.MQTT.ClientID,
 		User:     cfg.MQTT.User,
 		Password: cfg.MQTT.Password,
 		Site:     cfg.MQTT.Site,

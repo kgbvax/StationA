@@ -24,17 +24,16 @@ type Commander interface {
 
 // Config is the subset of config one SlotBridge needs.
 type Config struct {
-	Site            string // e.g. "muehle"
-	Station         string // e.g. "power"
-	Slot            string // e.g. "master" | "psu-13v8"
-	Location        string // physical location label, published in /meta
-	Host            string // compute node, published in /meta
-	DiscoveryPrefix string // hadiscovery (model §9)
-	AvailTopic      string // <site>/<station>/<slot>/status (LWT topic)
-	DeviceModel     string
-	DeviceSerial    string
-	FailSafe        string   // "on" | "off" — published in capabilities
-	Feeds           []string // downstream slots this supply powers (psu-13v8 only)
+	Site         string // e.g. "muehle"
+	Station      string // e.g. "power"
+	Slot         string // e.g. "master" | "psu-13v8"
+	Location     string // physical location label, published in /meta
+	Host         string // compute node, published in /meta
+	AvailTopic   string // <site>/<station>/<slot>/status (LWT topic)
+	DeviceModel  string
+	DeviceSerial string
+	FailSafe     string   // "on" | "off" — published in capabilities
+	Feeds        []string // downstream slots this supply powers (psu-13v8 only)
 
 	// Commander executes /cmd intent. May be nil (read-only deploy).
 	Commander Commander

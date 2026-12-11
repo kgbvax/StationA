@@ -234,8 +234,9 @@ The bridge parses `mqtt.publish_ha_discovery` and `mqtt.discovery_prefix` but wi
 nothing (embedded home-assistant discovery does not exist in this component). A clean
 re-implementation can drop both keys.
 
-Code-check verdict: still open — both fields parsed in `internal/config/config.go`
-(`DiscoveryPrefix`, `PublishHADiscovery`).
+Code-check verdict: fixed 2026-12-11 — both keys were removed from `internal/config`,
+`config.example.toml` and the deploy seed. A device config that still has them starts
+normally: the loader ignores unknown keys.
 
 ## [defect] Hard-coded identity strings
 `expose.device.name` (`"HF Rotator"`) and `manufacturer` (`"Yaesu"`) are binary constants,

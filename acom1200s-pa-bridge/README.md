@@ -70,7 +70,7 @@ sudo cp config.example.toml /etc/acom1200s-pa-bridge/config.toml
 | `serial.port` | `/dev/serial/by-id/…Prolific…` | Serial port device path |
 | `serial.avg_time_ms` | `1` | Forward-power moving-average window in ms (`1` = no averaging) |
 | `device.model` / `serial` / `link` | `ACOM 1200S` / `""` / `serial` | Identity published in `/meta` |
-| `host` | `shari` | Compute node (in `/meta`; `deploy.sh` seeds `scmino`) |
+| `host` | `scmino` | Compute node (in `/meta`; `deploy.sh` seeds `scmino`) |
 | `log.level` | `info` | Log level |
 
 ## MQTT

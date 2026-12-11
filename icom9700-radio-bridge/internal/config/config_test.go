@@ -44,9 +44,6 @@ func TestDefaults(t *testing.T) {
 		t.Errorf("default station-model address = %q/%q/%q, want muehle/uhf/radio",
 			cfg.MQTT.Site, cfg.MQTT.Station, cfg.MQTT.Slot)
 	}
-	if cfg.MQTT.DiscoveryPrefix != "homeassistant" {
-		t.Errorf("default discovery_prefix = %q, want homeassistant", cfg.MQTT.DiscoveryPrefix)
-	}
 	if cfg.Session.IdleTimeoutDur != 120*time.Second {
 		t.Errorf("default idle_timeout = %s, want 120s", cfg.Session.IdleTimeoutDur)
 	}

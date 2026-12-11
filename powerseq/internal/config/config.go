@@ -26,7 +26,7 @@ import (
 // Config is the top-level configuration.
 type Config struct {
 	// Host is the compute node the sequencer runs on (model §3, §8.1 item 5),
-	// published in /meta. Defaults to "shari".
+	// published in /meta. Defaults to "scmino".
 	Host string `toml:"host"`
 	// Location is a physical label published in /meta.
 	Location string `toml:"location"`
@@ -67,14 +67,13 @@ type Config struct {
 
 // MQTTConfig holds broker connection settings and the sequencer's own address.
 type MQTTConfig struct {
-	Broker          string `toml:"broker"`
-	ClientID        string `toml:"client_id"`
-	User            string `toml:"user"`
-	Password        string `toml:"password"`
-	Site            string `toml:"site"`             // e.g. "muehle"
-	Station         string `toml:"station"`          // e.g. "hf"
-	Slot            string `toml:"slot"`             // e.g. "power-seq"
-	DiscoveryPrefix string `toml:"discovery_prefix"` // hadiscovery (model §9)
+	Broker   string `toml:"broker"`
+	ClientID string `toml:"client_id"`
+	User     string `toml:"user"`
+	Password string `toml:"password"`
+	Site     string `toml:"site"`    // e.g. "muehle"
+	Station  string `toml:"station"` // e.g. "hf"
+	Slot     string `toml:"slot"`    // e.g. "power-seq"
 
 	// AntModeSlot is the antenna-mode logic slot (same site/station) whose
 	// retained /state power_hold suspends the idle logic (operator start/stop
@@ -235,21 +234,20 @@ const DefaultStateFile = "/var/lib/powerseq/state.json"
 // timing, and logging defaults are baked in.
 func Defaults() Config {
 	return Config{
-		Host:      "shari",
+		Host:      "scmino",
 		Location:  "bauwagen",
 		StateFile: DefaultStateFile,
 		MQTT: MQTTConfig{
-			Broker:          "tcp://127.0.0.1:1883",
-			ClientID:        "",
-			User:            "hf",
-			Site:            "muehle",
-			Station:         "hf",
-			Slot:            "power-seq",
-			DiscoveryPrefix: "homeassistant",
-			AntModeSlot:     "ant-mode",
-			AutoOpSlot:      "auto-op",
-			PASlot:          "pa",
-			AutoOpBeatS:     30,
+			Broker:      "tcp://127.0.0.1:1883",
+			ClientID:    "",
+			User:        "hf",
+			Site:        "muehle",
+			Station:     "hf",
+			Slot:        "power-seq",
+			AntModeSlot: "ant-mode",
+			AutoOpSlot:  "auto-op",
+			PASlot:      "pa",
+			AutoOpBeatS: 30,
 		},
 		Timing: TimingConfig{
 			NetworkDelayS:    30,
@@ -303,11 +301,8 @@ func Load(f *Flags) (Config, error) {
 	if cfg.Log.Level == "" {
 		cfg.Log.Level = "info"
 	}
-	if cfg.MQTT.DiscoveryPrefix == "" {
-		cfg.MQTT.DiscoveryPrefix = "homeassistant"
-	}
 	if cfg.Host == "" {
-		cfg.Host = "shari"
+		cfg.Host = "scmino"
 	}
 	if cfg.Timing.NetworkDelayS < 0 {
 		cfg.Timing.NetworkDelayS = 30

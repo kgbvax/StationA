@@ -19,7 +19,7 @@ import (
 // Config is the top-level configuration.
 type Config struct {
 	// Host is the compute node the adapter runs on (model §3, §8.1 item 5),
-	// published in /meta. Defaults to "shari".
+	// published in /meta. Defaults to "scmino".
 	Host string `toml:"host"`
 	// MQTT holds broker connection settings and station-model addressing shared
 	// by every slot this bridge fronts.
@@ -37,12 +37,11 @@ type Config struct {
 // (station/slot) lives in each SlotConfig so one process can publish multiple
 // site-level power slots.
 type MQTTConfig struct {
-	Broker          string `toml:"broker"`
-	ClientID        string `toml:"client_id"`
-	User            string `toml:"user"`
-	Password        string `toml:"password"`
-	Site            string `toml:"site"`             // e.g. "muehle"
-	DiscoveryPrefix string `toml:"discovery_prefix"` // hadiscovery (model §9)
+	Broker   string `toml:"broker"`
+	ClientID string `toml:"client_id"`
+	User     string `toml:"user"`
+	Password string `toml:"password"`
+	Site     string `toml:"site"` // e.g. "muehle"
 }
 
 // LogConfig controls logging verbosity.
@@ -91,13 +90,12 @@ type SlotConfig struct {
 // Defaults returns a Config with sensible default values.
 func Defaults() Config {
 	return Config{
-		Host: "shari",
+		Host: "scmino",
 		MQTT: MQTTConfig{
-			Broker:          "tcp://127.0.0.1:1883",
-			ClientID:        "",
-			User:            "hf",
-			Site:            "muehle",
-			DiscoveryPrefix: "homeassistant",
+			Broker:   "tcp://127.0.0.1:1883",
+			ClientID: "",
+			User:     "hf",
+			Site:     "muehle",
 		},
 		Log: LogConfig{Level: "info"},
 	}
@@ -143,14 +141,11 @@ func Load(f *Flags) (Config, error) {
 	if cfg.Log.Level == "" {
 		cfg.Log.Level = "info"
 	}
-	if cfg.MQTT.DiscoveryPrefix == "" {
-		cfg.MQTT.DiscoveryPrefix = "homeassistant"
-	}
 	if cfg.MQTT.Site == "" {
 		cfg.MQTT.Site = "muehle"
 	}
 	if cfg.Host == "" {
-		cfg.Host = "shari"
+		cfg.Host = "scmino"
 	}
 	for i := range cfg.Slots {
 		if cfg.Slots[i].FailSafe == "" {

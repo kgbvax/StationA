@@ -63,7 +63,6 @@ func main() {
 	// degrade it (empty -> prefix "/", fail-closed for legit topics but fail-open for
 	// "/"-prefixed ones; trailing slash -> "site//" rejects everything).
 	cfg.Site = strings.Trim(cfg.Site, "/")
-	cfg.MQTT.Site = cfg.Site
 	if cfg.Site == "" {
 		slog.Error("site must be non-empty (set -site or [site] in config)")
 		os.Exit(2)
@@ -130,8 +129,6 @@ func applyFlagOverrides(cfg *config.Config, strs map[string]string) {
 	}
 	if isFlagSet("site") {
 		cfg.Site = strs["site"]
-		// Keep the subscribe prefix and the MQTT site in sync when overridden via flag.
-		cfg.MQTT.Site = strs["site"]
 	}
 	if isFlagSet("mqtt-broker") {
 		cfg.MQTT.Broker = strs["mqtt-broker"]

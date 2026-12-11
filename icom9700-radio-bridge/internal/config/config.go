@@ -58,10 +58,9 @@ type Config struct {
 // The password is env-only (toml:"-" so a `password` key in the TOML stays
 // undecoded and is rejected at load).
 type MQTTConfig struct {
-	Broker          string `toml:"broker"`
-	ClientID        string `toml:"client_id"`
-	User            string `toml:"user"`
-	DiscoveryPrefix string `toml:"discovery_prefix"`
+	Broker   string `toml:"broker"`
+	ClientID string `toml:"client_id"`
+	User     string `toml:"user"`
 
 	// Station-model slot addressing: <site>/<station>/<slot>
 	Site     string `toml:"site"`     // e.g. "muehle"
@@ -205,14 +204,13 @@ func Defaults() Config {
 		RadioHost: "9700.kgbvax.net",
 		MQTT: MQTTConfig{
 			// The station broker (Mosquitto on scmino).
-			Broker:          "tcp://192.168.1.178:1883",
-			ClientID:        "",
-			User:            "hf",
-			DiscoveryPrefix: "homeassistant",
-			Site:            "muehle",
-			Station:         "uhf",
-			Slot:            "radio",
-			Location:        "bauwagen",
+			Broker:   "tcp://192.168.1.178:1883",
+			ClientID: "",
+			User:     "hf",
+			Site:     "muehle",
+			Station:  "uhf",
+			Slot:     "radio",
+			Location: "bauwagen",
 		},
 		Session: SessionConfig{
 			IdleTimeout:       "120s",

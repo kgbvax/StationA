@@ -24,8 +24,8 @@ func TestDefaults(t *testing.T) {
 	if !cfg.PSTRotator.Enabled || cfg.PSTRotator.Port != 12040 {
 		t.Errorf("default pstrotator = %+v, want enabled port 12040", cfg.PSTRotator)
 	}
-	if cfg.Host != "shari" {
-		t.Errorf("default host = %q, want shari", cfg.Host)
+	if cfg.Host != "scmino" {
+		t.Errorf("default host = %q, want scmino", cfg.Host)
 	}
 	if cfg.Device.Model != "Yaesu G-450DC" {
 		t.Errorf("default model = %q", cfg.Device.Model)

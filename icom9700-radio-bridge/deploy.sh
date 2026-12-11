@@ -33,7 +33,6 @@
 #   MQTT_PASSWORD   ICOM9700_MQTT_PASSWORD  (default: empty -> set on device)
 #   CIV_USERNAME    [civ].username          (default: empty -> set on device)
 #   CIV_PASSWORD    ICOM9700_CIV_PASSWORD   (default: empty -> set on device)
-#   DISCOVERY_PREFIX mqtt.discovery_prefix  (default: homeassistant)
 #   PARK_RIGCTLD_ADDR [park].rigctld_addr   (default: empty -> park_radio rejected; on scmino:
 #                   "127.0.0.1:4532" — rigctld-ic9700 admits loopback only)
 #   PARK_FREQ_HZ    [park].freq_hz          (required with PARK_RIGCTLD_ADDR)
@@ -74,7 +73,6 @@ MQTT_USER="${MQTT_USER:-hf}"
 MQTT_PASSWORD="${MQTT_PASSWORD:-}"
 CIV_USERNAME="${CIV_USERNAME:-}"
 CIV_PASSWORD="${CIV_PASSWORD:-}"
-DISCOVERY_PREFIX="${DISCOVERY_PREFIX:-homeassistant}"
 PARK_RIGCTLD_ADDR="${PARK_RIGCTLD_ADDR:-}"
 PARK_FREQ_HZ="${PARK_FREQ_HZ:-0}"
 PARK_MODE="${PARK_MODE:-}"
@@ -124,7 +122,6 @@ trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}"' EXIT
   echo "station          = \"$(toml_escape "$MQTT_STATION")\""
   echo "slot             = \"$(toml_escape "$MQTT_SLOT")\""
   echo "location         = \"$(toml_escape "$LOCATION")\""
-  echo "discovery_prefix = \"$(toml_escape "$DISCOVERY_PREFIX")\""
   echo "user             = \"$(toml_escape "$MQTT_USER")\""
   echo "# password is loaded from ICOM9700_MQTT_PASSWORD in the env file, never here."
   echo ""

@@ -45,7 +45,9 @@ func main() {
 	mqttBroker := flag.String("mqtt-broker", def.MQTT.Broker, "MQTT broker URL (optional)")
 	mqttClientID := flag.String("mqtt-client-id", def.MQTT.ClientID, "MQTT client ID")
 	mqttUser := flag.String("mqtt-user", def.MQTT.User, "MQTT username (optional)")
-	mqttPassword := flag.String("mqtt-password", def.MQTT.Password, "MQTT password (optional)")
+	// No password flag: a secret on the command line shows in ps and in the
+	// unit file (config-and-secrets convention). The password lives in the
+	// 0600 config file only.
 	flag.Parse()
 
 	// Resolve effective config: defaults < config file < explicitly-set flags.
@@ -53,7 +55,7 @@ func main() {
 	applyFlagOverrides(&cfg, map[string]string{
 		"http": *httpAddr, "port": *port,
 		"mqtt-broker": *mqttBroker, "mqtt-client-id": *mqttClientID,
-		"mqtt-user": *mqttUser, "mqtt-password": *mqttPassword,
+		"mqtt-user": *mqttUser,
 	}, *baud)
 
 	// ultrabridge fronts exactly one slot (muehle/hf/ant-ctrl): stamp it as a
@@ -236,9 +238,6 @@ func applyFlagOverrides(cfg *config.Config, strs map[string]string, baud int) {
 	}
 	if isFlagSet("mqtt-user") {
 		cfg.MQTT.User = strs["mqtt-user"]
-	}
-	if isFlagSet("mqtt-password") {
-		cfg.MQTT.Password = strs["mqtt-password"]
 	}
 }
 

@@ -26,7 +26,7 @@ type Config struct {
 	Log        LogConfig        `toml:"log"`
 	Device     DeviceConfig     `toml:"device"`
 	// Host is the compute node the adapter runs on (model §3, §8.1 item 5),
-	// published in /meta. Defaults to "shari".
+	// published in /meta. Defaults to "scmino".
 	Host string `toml:"host"`
 	// StateDir holds the bridge's small runtime state (the finished
 	// antenna-mode park record, so a restart does not park the same lock seq
@@ -62,16 +62,10 @@ type PSTRotatorConfig struct {
 
 // MQTTConfig holds broker connection settings and station-model addressing.
 type MQTTConfig struct {
-	Broker          string `toml:"broker"`
-	ClientID        string `toml:"client_id"`
-	User            string `toml:"user"`
-	Password        string `toml:"password"`
-	DiscoveryPrefix string `toml:"discovery_prefix"`
-	// PublishHADiscovery gates the legacy embedded HA discovery. It defaults to
-	// false now that a standalone consumer (hadiscovery) renders discovery from
-	// this bridge's consumer-neutral `expose` block in /meta (integration model
-	// §9). Retained only as a migration fallback; new components omit it.
-	PublishHADiscovery bool `toml:"publish_ha_discovery"`
+	Broker   string `toml:"broker"`
+	ClientID string `toml:"client_id"`
+	User     string `toml:"user"`
+	Password string `toml:"password"`
 
 	// Station-model slot addressing: <site>/<station>/<slot>
 	Site     string `toml:"site"`     // e.g. "muehle"
@@ -106,7 +100,7 @@ type DeviceConfig struct {
 // Defaults returns a Config with sensible default values.
 func Defaults() Config {
 	return Config{
-		Host:     "shari",
+		Host:     "scmino",
 		StateDir: "/var/lib/wrc-rotator-bridge",
 		Rotor: RotorConfig{
 			URL: "ws://192.168.1.108/wsrotor",
@@ -122,16 +116,15 @@ func Defaults() Config {
 			Port:    12040,
 		},
 		MQTT: MQTTConfig{
-			Broker:          "tcp://127.0.0.1:1883",
-			ClientID:        "",
-			User:            "hf",
-			DiscoveryPrefix: "homeassistant",
-			Site:            "muehle",
-			Station:         "hf",
-			Slot:            "rotator",
-			Location:        "bauwagen",
-			AntModeSlot:     "ant-mode",
-			NudgeMaxDeg:     10,
+			Broker:      "tcp://127.0.0.1:1883",
+			ClientID:    "",
+			User:        "hf",
+			Site:        "muehle",
+			Station:     "hf",
+			Slot:        "rotator",
+			Location:    "bauwagen",
+			AntModeSlot: "ant-mode",
+			NudgeMaxDeg: 10,
 		},
 		Log:    LogConfig{Level: "info"},
 		Device: DeviceConfig{Model: "Yaesu G-450DC", Link: "ethernet"},
@@ -180,9 +173,6 @@ func Load(f *Flags) (Config, error) {
 	if cfg.Log.Level == "" {
 		cfg.Log.Level = "info"
 	}
-	if cfg.MQTT.DiscoveryPrefix == "" {
-		cfg.MQTT.DiscoveryPrefix = "homeassistant"
-	}
 	if cfg.MQTT.Slot == "" {
 		cfg.MQTT.Slot = "rotator"
 	}
@@ -193,7 +183,7 @@ func Load(f *Flags) (Config, error) {
 		cfg.Device.Link = "ethernet"
 	}
 	if cfg.Host == "" {
-		cfg.Host = "shari"
+		cfg.Host = "scmino"
 	}
 
 	return cfg, nil

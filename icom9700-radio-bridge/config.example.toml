@@ -17,7 +17,6 @@ broker           = "tcp://192.168.1.178:1883"
 client_id        = ""                 # default: "<site>-<station>-<slot>" (model §8)
 user             = "hf"
 # password = ...                  # FORBIDDEN: loaded from ICOM9700_MQTT_PASSWORD
-discovery_prefix = "homeassistant"
 
 # Station-model slot addressing: topics publish to <site>/<station>/<slot>/*
 # The slot address must match the station-integration-model (§7.2).

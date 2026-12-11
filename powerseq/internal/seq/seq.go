@@ -206,12 +206,11 @@ type PokeSender func(addr string)
 
 // Config is the subset of config the sequencer needs.
 type Config struct {
-	Site            string
-	Station         string
-	Slot            string
-	Location        string
-	Host            string
-	DiscoveryPrefix string
+	Site     string
+	Station  string
+	Slot     string
+	Location string
+	Host     string
 
 	Startup  []Step
 	Shutdown []Step

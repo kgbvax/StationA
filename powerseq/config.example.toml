@@ -23,7 +23,7 @@
 # See ../docs/conventions/config-and-secrets.md.
 
 # host is the compute node this service runs on (published in /meta, model §8.1).
-host = "shari"
+host = "scmino"
 # location is a physical label published in /meta.
 location = "bauwagen"
 # state_file keeps the sequencer phase across a restart (deploy, crash, power
@@ -43,7 +43,6 @@ station = "hf"
 slot = "power-seq"
 # Home Assistant discovery is rendered by the standalone hadiscovery consumer
 # from this slot's expose block in /meta (model §9) — no embedded discovery.
-discovery_prefix = "homeassistant"
 user = "hf"
 # Antenna-mode logic slot (same site/station: muehle/hf/ant-mode). While its
 # /state power_hold is true, the idle standby logic stands still: watch changes

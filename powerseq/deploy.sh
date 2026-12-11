@@ -124,7 +124,6 @@ trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}"' EXIT
   echo "slot             = \"$(toml_escape "$MQTT_SLOT")\""
   echo "# Home Assistant discovery is rendered by the standalone hadiscovery consumer"
   echo "# from this slot's expose block in /meta (model §9) — no embedded discovery."
-  echo "discovery_prefix = \"homeassistant\""
   echo "user             = \"$(toml_escape "$MQTT_USER")\""
   echo "# password is loaded from POWERSEQ_MQTT_PASSWORD in the EnvironmentFile, not here."
   echo "password         = \"\""

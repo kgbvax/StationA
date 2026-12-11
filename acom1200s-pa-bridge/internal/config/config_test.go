@@ -23,8 +23,8 @@ func TestDefaults(t *testing.T) {
 	if c.Device.Model != "ACOM 1200S" || c.Device.Link != "serial" {
 		t.Errorf("default device = %+v", c.Device)
 	}
-	if c.Host != "shari" {
-		t.Errorf("default host = %q, want shari", c.Host)
+	if c.Host != "scmino" {
+		t.Errorf("default host = %q, want scmino", c.Host)
 	}
 }
 

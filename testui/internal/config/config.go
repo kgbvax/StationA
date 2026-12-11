@@ -28,7 +28,6 @@ import (
 type MQTT struct {
 	Broker   string `toml:"broker"`
 	ClientID string `toml:"client_id"`
-	Site     string `toml:"site"`
 	User     string `toml:"user"`
 	Password string `toml:"password"`
 }
@@ -52,7 +51,6 @@ func Default() Config {
 		MQTT: MQTT{
 			Broker:   "tcp://scmino:1883",
 			ClientID: "testui",
-			Site:     "muehle",
 			User:     "hf",
 			Password: "",
 		},

@@ -18,7 +18,7 @@
 # See ../docs/conventions/config-and-secrets.md.
 
 # host is the compute node this adapter runs on (published in /meta, model §8.1).
-host = "shari"
+host = "scmino"
 
 [mqtt]
 broker           = "tcp://127.0.0.1:1883"
@@ -31,7 +31,6 @@ client_id        = ""
 site             = "muehle"
 # Home Assistant discovery is rendered by the standalone hadiscovery consumer
 # from this bridge's expose block in /meta (model §9) — no embedded discovery.
-discovery_prefix = "homeassistant"
 user             = "hf"
 # password is loaded from SHELLY_POWER_BRIDGE_MQTT_PASSWORD (EnvironmentFile), not here.
 password         = ""

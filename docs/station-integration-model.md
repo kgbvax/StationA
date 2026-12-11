@@ -1373,8 +1373,8 @@ contribute. They are hard rules.
 
 **Known deviation (accepted, temporary):** flexbridge, ultrabridge and acom1200s-pa-bridge
 historically published Home Assistant discovery under `homeassistant/…` from within the
-core adapter (wrc-rotator-bridge still accepts the `publish_ha_discovery` key but has no
-discovery code behind it). That embedded discovery is now **gated off**
+core adapter (wrc-rotator-bridge had the `publish_ha_discovery` key without discovery code
+behind it; the key was removed on 2026-12-11). That embedded discovery is now **gated off**
 (`publish_ha_discovery = false`, default false), so by default they no longer publish
 it. ultrabridge also subscribed `homeassistant/status` to re-announce, and still
 subscribes it unconditionally: on HA birth it re-publishes its retained `/state`, and it

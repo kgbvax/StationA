@@ -344,9 +344,9 @@ the rotator:
 The standalone `hadiscovery` consumer is the only path wrc-rotator-bridge uses.
 It reads the consumer-neutral `expose` block from `/meta` (§4) and renders HA
 discovery. The bridge itself contains **no HA knowledge** and publishes nothing
-under `homeassistant/…`. The legacy embedded path (`publish_ha_discovery`)
-exists in the config for migration symmetry with sibling bridges but defaults
-to `false` and is not wired in this component. See `../../docs/station-integration-model.md`
+under `homeassistant/…`. It has no `discovery_prefix` or `publish_ha_discovery`
+key (removed 2026-12-11; an old device config that still has them is accepted,
+because unknown keys are ignored). See `../../docs/station-integration-model.md`
 §9 and `hadiscovery/docs/discovery-mqtt-api.md`.
 
 ---

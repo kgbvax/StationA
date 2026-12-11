@@ -486,6 +486,30 @@ and the test recorder `shared/mqtt/memopub`. They follow the scope rules above:
 the retry interval and the subscribe timeout are arguments from the component.
 `DisconnectOffline` keeps its fixed 2 s publish bound.
 
+## [decision] No shared config package (2026-12-11)
+
+A shared config package (one `[mqtt]` section type, one `<PREFIX>_MQTT_*` env overlay, one
+TOML loader, shared `-config`/`-log.level` flags) was surveyed across the 19 config packages
+and rejected. Each component keeps its own `internal/config`. The reasons:
+
+1. The scope rules above forbid it. The library defines no configuration keys or defaults,
+   and it keeps credential handling outside shared plumbing. A shared `[mqtt]` type with an
+   env overlay does both.
+2. The differences between the modules are deliberate policy, not drift. There are four
+   password policies: env only with a TOML `password` key as a hard error (icom9700, spid),
+   env wins over a TOML fallback (ten modules), TOML only (antennaselect, antmode, beamsteer,
+   hadiscovery, hf-mqtt-capture, ultrabridge), and the vhfcam `[overlay]` key. Missing-file
+   handling differs, two TOML libraries are in use, and antmode rejects unknown keys.
+3. One behavior for all would change the startup of every service against the configs
+   that are already seeded on the devices, for an upper bound of about 680 lines.
+
+The survey cleanups were done instead. Dead keys were removed (`discovery_prefix` in
+wrc-rotator-bridge, powerseq, shelly-power-bridge and icom9700-radio-bridge,
+`publish_ha_discovery` in wrc-rotator-bridge, testui `[mqtt] site`). The loaders of these
+modules ignore unknown keys, so device configs that still have the keys keep loading. The
+icom9700 `client_id` key is now passed to the bridge. The ultrabridge `-mqtt-password` flag
+was removed. The host defaults of the bridges that moved to scmino now say scmino.
+
 ## [unique] Reference-implementation shape (non-normative, for design lineage)
 
 The deployed system centralizes these in a ~90-line shared package (`shared/mqtt`; the

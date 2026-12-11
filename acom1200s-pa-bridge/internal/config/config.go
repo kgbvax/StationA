@@ -26,7 +26,7 @@ type Config struct {
 	// is a stable configured identifier (defaulted in publishMeta when empty).
 	Device DeviceConfig `toml:"device"`
 	// Host is the compute node the adapter runs on (model §3, §8.1 item 5),
-	// published in /meta. Defaults to "shari".
+	// published in /meta. Defaults to "scmino".
 	Host string `toml:"host"`
 }
 
@@ -76,7 +76,7 @@ type DeviceConfig struct {
 // Defaults returns a Config with sensible default values.
 func Defaults() Config {
 	return Config{
-		Host: "shari",
+		Host: "scmino",
 		Serial: SerialConfig{
 			Port:      "/dev/serial/by-id/usb-Prolific_Technology_Inc._USB-Serial_Controller_D-if00-port0",
 			AvgTimeMs: 1,
@@ -151,7 +151,7 @@ func Load(f *Flags) (Config, error) {
 		cfg.Device.Link = "serial"
 	}
 	if cfg.Host == "" {
-		cfg.Host = "shari"
+		cfg.Host = "scmino"
 	}
 
 	return cfg, nil

@@ -5,7 +5,7 @@ shared documentation **and** all component projects as subdirectories. The Go
 components are a [Go workspace](https://go.dev/ref/mod#workspaces) tied together by a
 root `go.work`; each component keeps its own `go.mod` (per-module, independently
 `go build`/`go test`-able). A shared module, `codeberg.org/kgbvax/stationa/shared`,
-holds cross-cutting plumbing (`shared/mqtt`, `shared/schema`, `shared/logging`, `shared/pstrotator`, `shared/gs232`, `shared/antmode`, later `shared/config`);
+holds cross-cutting plumbing (`shared/mqtt`, `shared/schema`, `shared/logging`, `shared/pstrotator`, `shared/gs232`, `shared/antmode`; there is no `shared/config` by decision, see `docs/conventions/runtime-library.md`);
 every Go component imports it via a `replace … => ../shared` so each stays self-building
 without the workspace. Bridges import `shared/` but never another bridge's `internal/`
 — enforced by Go's `internal/` visibility rule across separate modules, not just

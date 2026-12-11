@@ -92,7 +92,6 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*Client, *se
 		Slot:            cfg.MQTT.Slot,
 		Location:        cfg.Location,
 		Host:            cfg.Host,
-		DiscoveryPrefix: cfg.MQTT.DiscoveryPrefix,
 		Startup:         toSeqSteps(cfg.Startup),
 		Shutdown:        toSeqSteps(cfg.Shutdown),
 		Standby:         toSeqSteps(cfg.Standby),
