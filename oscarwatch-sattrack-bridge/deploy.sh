@@ -24,7 +24,7 @@
 set -euo pipefail
 
 # --- configuration ----------------------------------------------------------
-SSH_HOST="${SSH_HOST:-192.168.1.178}"
+SSH_HOST="${SSH_HOST:-scmino}"
 SSH_USER="${SSH_USER:-io}"
 SERVICE_NAME="${SERVICE_NAME:-oscarwatch-sattrack-bridge}"
 SERVICE_USER="${SERVICE_USER:-oscarwatch-sattrack-bridge}"

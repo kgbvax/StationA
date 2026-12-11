@@ -14,7 +14,7 @@
 #   NINA_ARS=<12 digits> DWD_STATION=<id> ./deploy.sh   # first deploy elsewhere (seed)
 #
 # Configurable via environment variables (with defaults):
-#   SSH_HOST          SSH target            (default: 192.168.1.178, scmino)
+#   SSH_HOST          SSH target            (default: scmino; address it by name, the IP changes with Tailscale)
 #   SSH_USER          SSH user              (default: io)  [used only if SSH_HOST has no user@]
 #   SERVICE_NAME      systemd service name  (default: antmode)
 #   SERVICE_USER      system user to run as (default: antmode)
@@ -55,7 +55,7 @@
 set -euo pipefail
 
 # --- configuration ----------------------------------------------------------
-SSH_HOST="${SSH_HOST:-192.168.1.178}"
+SSH_HOST="${SSH_HOST:-scmino}"
 SSH_USER="${SSH_USER:-io}"
 SERVICE_NAME="${SERVICE_NAME:-antmode}"
 SERVICE_USER="${SERVICE_USER:-antmode}"

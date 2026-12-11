@@ -12,10 +12,10 @@
 #
 # Usage:
 #   ./deploy.sh                       # deploy to default host (scmino)
-#   SSH_HOST=io@192.168.1.178 ./deploy.sh
+#   SSH_HOST=io@scmino ./deploy.sh
 #
 # Configurable via environment variables (with defaults):
-#   SSH_HOST        SSH target            (default: 192.168.1.178 = scmino, since 2026-10-18)
+#   SSH_HOST        SSH target            (default: scmino since 2026-10-18; address it by name, the IP changes with Tailscale)
 #   SSH_USER        SSH user              (default: io)  [used only if SSH_HOST has no user@]
 #   SERVICE_NAME    systemd service name  (default: icom9700-radio-bridge)
 #   SERVICE_USER    system user to run as (default: icom9700-radio-bridge)
@@ -52,7 +52,7 @@
 set -euo pipefail
 
 # --- configuration ----------------------------------------------------------
-SSH_HOST="${SSH_HOST:-192.168.1.178}"
+SSH_HOST="${SSH_HOST:-scmino}"
 SSH_USER="${SSH_USER:-io}"
 SERVICE_NAME="${SERVICE_NAME:-icom9700-radio-bridge}"
 SERVICE_USER="${SERVICE_USER:-icom9700-radio-bridge}"
