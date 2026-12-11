@@ -49,28 +49,15 @@ MQTT_SLOT="${MQTT_SLOT:-sat-track}"
 MQTT_USER="${MQTT_USER:-hf}"
 MQTT_PASSWORD="${MQTT_PASSWORD:-}"
 
-# Allow "user@host" in SSH_HOST; otherwise prepend SSH_USER.
-if [[ "$SSH_HOST" == *"@"* ]]; then
-  SSH_TARGET="$SSH_HOST"
-else
-  SSH_TARGET="${SSH_USER}@${SSH_HOST}"
-fi
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
-
-# --- TOML/env escaping helper ------------------------------------------------
-toml_escape() {
-  local s="$1"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  printf '%s' "$s"
-}
+# Shared deploy mechanics: deploy_*, toml_escape, and the remote r_* steps.
+source ../shared/deploy/lib.sh
+deploy_ssh_target
 
 # --- generate the seed config (used only if none exists on target) -----------
-SEED_CONFIG="$(umask 077; mktemp)"
-SEED_ENV="$(umask 077; mktemp)"
-trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}"' EXIT
+deploy_tmpfile SEED_CONFIG
+deploy_tmpfile SEED_ENV
 {
   echo "# oscarwatch-sattrack-bridge configuration. Secrets are NOT here — they"
   echo "# live in ${SERVICE_NAME}.env (read by the systemd unit). Keep both 0600."
@@ -129,7 +116,7 @@ GOOS=linux GOARCH="$GOARCH_TARGET" CGO_ENABLED=0 go build -trimpath -ldflags="-s
 echo "   built $OUT"
 
 # --- generate the systemd unit ---------------------------------------------
-UNIT_FILE="$(mktemp)"
+deploy_tmpfile UNIT_FILE
 cat > "$UNIT_FILE" <<EOF
 [Unit]
 Description=OscarWatch satellite tracking bridge to MQTT (oscarwatch-sattrack-bridge)
@@ -186,27 +173,15 @@ scp -q "$SEED_ENV" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.env.seed"
 
 # --- install remotely -------------------------------------------------------
 echo ">> Installing on ${SSH_TARGET}..."
-ssh "$SSH_TARGET" "INSTALL_DIR='${INSTALL_DIR}' BINARY='${BINARY}' SERVICE_NAME='${SERVICE_NAME}' SERVICE_USER='${SERVICE_USER}' CONFIG_DIR='${CONFIG_DIR}' CONFIG_FILE='${CONFIG_FILE}' ENV_FILE='${ENV_FILE}' bash -s" <<'REMOTE'
+deploy_remote INSTALL_DIR BINARY SERVICE_NAME SERVICE_USER CONFIG_DIR CONFIG_FILE ENV_FILE <<'REMOTE'
 set -euo pipefail
 SEED_CFG="/tmp/${SERVICE_NAME}.config.seed"
 SEED_ENV="/tmp/${SERVICE_NAME}.env.seed"
 trap 'rm -f "$SEED_CFG" "$SEED_ENV" "/tmp/${SERVICE_NAME}.service" "/tmp/${BINARY}.new"' EXIT
-if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
-  sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
-fi
+r_ensure_user "$SERVICE_USER"
 sudo install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0755 "$INSTALL_DIR" "$CONFIG_DIR"
-if [ -e "$CONFIG_FILE" ]; then
-  echo "   config exists at $CONFIG_FILE -- leaving it untouched (seed-once)."
-else
-  sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED_CFG" "$CONFIG_FILE"
-  echo "   seeded config at $CONFIG_FILE (0600, owner $SERVICE_USER)."
-fi
-if [ -e "$ENV_FILE" ]; then
-  echo "   env file exists at $ENV_FILE -- leaving it untouched (seed-once)."
-else
-  sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED_ENV" "$ENV_FILE"
-  echo "   seeded env file at $ENV_FILE (0600, owner $SERVICE_USER)."
-fi
+r_seed_once "$SEED_CFG" "$CONFIG_FILE" "$SERVICE_USER" config
+r_seed_once "$SEED_ENV" "$ENV_FILE" "$SERVICE_USER" "env file"
 sudo install -o root -g root -m 0755 "/tmp/${BINARY}.new" "$INSTALL_DIR/$BINARY"
 sudo chown "$SERVICE_USER:$SERVICE_USER" "$CONFIG_FILE" "$ENV_FILE" 2>/dev/null || true
 sudo install -o root -g root -m 0644 "/tmp/${SERVICE_NAME}.service" "/etc/systemd/system/${SERVICE_NAME}.service"

@@ -117,29 +117,15 @@ hold_slots_toml() {
   printf '%s' "$out"
 }
 
-# Allow "user@host" in SSH_HOST; otherwise prepend SSH_USER.
-if [[ "$SSH_HOST" == *"@"* ]]; then
-  SSH_TARGET="$SSH_HOST"
-else
-  SSH_TARGET="${SSH_USER}@${SSH_HOST}"
-fi
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
-
-# --- TOML escaping helper ---------------------------------------------------
-# Escape backslashes and double quotes for a TOML basic string.
-toml_escape() {
-  local s="$1"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  printf '%s' "$s"
-}
+# Shared deploy mechanics: deploy_*, toml_escape, and the remote r_* steps.
+source ../shared/deploy/lib.sh
+deploy_ssh_target
 
 # --- generate the seed config file (used only if none exists on target) -----
 # Written with umask 077 so the local temp copy is never world-readable.
-SEED_CONFIG="$(umask 077; mktemp)"
-trap 'rm -f "$SEED_CONFIG" "${UNIT_FILE:-}"' EXIT
+deploy_tmpfile SEED_CONFIG
 {
   echo "# antennaselect configuration. Contains the MQTT password -- keep this file 0600."
   echo "# Seeded by deploy.sh on first deploy; edit here to change settings."
@@ -227,14 +213,10 @@ trap 'rm -f "$SEED_CONFIG" "${UNIT_FILE:-}"' EXIT
 } > "$SEED_CONFIG"
 
 # --- build for the Pi (Linux arm64) ----------------------------------------
-echo ">> Building ${BINARY} for linux/arm64..."
-OUT="dist/${BINARY}-linux-arm64"
-mkdir -p dist
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$OUT" "$PKG"
-echo "   built $OUT"
+deploy_build_go "$PKG"
 
 # --- generate the systemd unit ---------------------------------------------
-UNIT_FILE="$(mktemp)"
+deploy_tmpfile UNIT_FILE
 cat > "$UNIT_FILE" <<EOF
 [Unit]
 Description=HF antenna-selection reconciler (antennaselect)
@@ -269,33 +251,23 @@ EOF
 
 # --- copy artifacts to the Pi ----------------------------------------------
 echo ">> Copying files to ${SSH_TARGET}..."
-scp "$OUT" "${SSH_TARGET}:/tmp/${BINARY}.new"
-scp "$UNIT_FILE" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.service"
+deploy_scp "$DEPLOY_OUT" "${BINARY}.new"
+deploy_scp "$UNIT_FILE" "${SERVICE_NAME}.service"
 # Transfer the seed config to a restrictive temp path; the remote installs it
 # only if no config exists yet, then removes the temp copy.
-scp "$SEED_CONFIG" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.config.seed"
+deploy_scp "$SEED_CONFIG" "${SERVICE_NAME}.config.seed"
 
 # --- install remotely -------------------------------------------------------
 echo ">> Installing on ${SSH_TARGET}..."
-ssh "$SSH_TARGET" "INSTALL_DIR='${INSTALL_DIR}' BINARY='${BINARY}' SERVICE_NAME='${SERVICE_NAME}' SERVICE_USER='${SERVICE_USER}' CONFIG_DIR='${CONFIG_DIR}' CONFIG_FILE='${CONFIG_FILE}' bash -s" <<'REMOTE'
+deploy_remote INSTALL_DIR BINARY SERVICE_NAME SERVICE_USER CONFIG_DIR CONFIG_FILE <<'REMOTE'
 set -euo pipefail
 SEED="/tmp/${SERVICE_NAME}.config.seed"
 # Always remove the transferred seed (with its secret) when we're done.
 trap 'rm -f "$SEED"' EXIT
-# Create a dedicated system user/group (no login, no home) if missing.
-if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
-  sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
-fi
-sudo mkdir -p "$INSTALL_DIR"
-# Ensure the config directory exists (systemd also creates it via
-# ConfigurationDirectory, but seed-once runs before the unit starts).
-sudo install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0755 "$CONFIG_DIR"
-# Seed the config ONCE: install only if the device has no config yet.
-if [ -e "$CONFIG_FILE" ]; then
-  echo "   config exists at $CONFIG_FILE -- leaving it untouched (seed-once)."
-else
-  sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED" "$CONFIG_FILE"
-  echo "   seeded config at $CONFIG_FILE (0600, owner $SERVICE_USER)."
+r_ensure_user "$SERVICE_USER"
+r_prepare_dirs "$INSTALL_DIR" "$CONFIG_DIR" "$SERVICE_USER"
+r_seed_once "$SEED" "$CONFIG_FILE" "$SERVICE_USER" config
+if [ "$R_SEEDED" = 1 ]; then
   # If the seed has an empty password (MQTT_PASSWORD not supplied at deploy time),
   # pull the shared hf MQTT password from an existing station service env on the
   # device and inject it into the freshly-installed config — so a re-seed is
@@ -304,45 +276,16 @@ else
   # because fs.protected_regular blocks root from opening an other-user-owned
   # file in world-writable sticky /tmp for writing; the service-user-owned file
   # in /etc is writable by root (which is how the live config fix worked).
-  if sudo grep -qE '^[[:space:]]*password[[:space:]]*=[[:space:]]*""' "$CONFIG_FILE"; then
-    pw=""
-    for f in \
-      /etc/acom1200s-pa-bridge/acom1200s-pa-bridge.env \
-      /etc/flexbridge/flexbridge.env \
-      /etc/hadiscovery/hadiscovery.env \
-      /etc/tgxl-tuner-bridge/tgxl-tuner-bridge.env ; do
-      # These env files are 0600 owned by their service users; test readability via
-      # sudo (not `[ -r ]`, which runs as the deploying user and skips every file).
-      sudo test -r "$f" || continue
-      v=$(sudo grep -hE '^[A-Z0-9_]*MQTT_PASSWORD=' "$f" 2>/dev/null | head -1 | sed -E 's/^[^=]*=//; s/^"(.*)"$/\1/')
-      [ -n "$v" ] && pw="$v" && break
-    done
-    if [ -n "$pw" ]; then
-      sudo CFG_PATH="$CONFIG_FILE" HF_PW="$pw" python3 - <<'PY'
-import os, re, pathlib
-pw = os.environ["HF_PW"]
-cfg = pathlib.Path(os.environ["CFG_PATH"])
-t = cfg.read_text()
-esc = pw.replace("\\", "\\\\").replace("\"", "\\\"")
-t2, n = re.subn(r"^[ \t]*password[ \t]*=.*$", f'password = "{esc}"', t, count=1, flags=re.MULTILINE)
-assert n == 1, "password line not found in config"
-cfg.write_text(t2)  # opens existing file in place — owner/mode (service user, 0600) preserved
-PY
-      echo "   injected hf MQTT password (pulled on-device from an existing service env) into the config."
-    else
-      echo "   !! No hf service env found to copy the password from. Set it on the device: sudo -e $CONFIG_FILE"
-    fi
-  fi
+  r_inject_toml_password "$CONFIG_FILE" \
+    /etc/acom1200s-pa-bridge/acom1200s-pa-bridge.env \
+    /etc/flexbridge/flexbridge.env \
+    /etc/hadiscovery/hadiscovery.env \
+    /etc/tgxl-tuner-bridge/tgxl-tuner-bridge.env
 fi
-sudo systemctl stop "${SERVICE_NAME}.service" 2>/dev/null || true
-sudo mv "/tmp/${BINARY}.new" "${INSTALL_DIR}/${BINARY}"
-sudo chmod 755 "${INSTALL_DIR}/${BINARY}"
-sudo mv "/tmp/${SERVICE_NAME}.service" "/etc/systemd/system/${SERVICE_NAME}.service"
-sudo systemctl daemon-reload
-sudo systemctl enable "${SERVICE_NAME}.service"
-sudo systemctl restart "${SERVICE_NAME}.service"
-echo "--- service status ---"
-sudo systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
+r_stop "$SERVICE_NAME"
+r_install_binary "$BINARY" "$INSTALL_DIR"
+r_install_unit "$SERVICE_NAME"
+r_enable_restart "$SERVICE_NAME"
 REMOTE
 
 echo ""

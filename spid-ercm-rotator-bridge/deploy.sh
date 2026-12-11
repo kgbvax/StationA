@@ -123,34 +123,19 @@ SERIAL_GROUP="${SERIAL_GROUP:-dialout}"
 # Questions). Default 0403 = FTDI. Empty = skip the udev rules.
 SERIAL_USB_VENDORS="${SERIAL_USB_VENDORS:-0403}"
 
-# Allow "user@host" in SSH_HOST; otherwise prepend SSH_USER.
-if [[ "$SSH_HOST" == *"@"* ]]; then
-  SSH_TARGET="$SSH_HOST"
-else
-  SSH_TARGET="${SSH_USER}@${SSH_HOST}"
-fi
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
-
-# --- TOML/env escaping helper ------------------------------------------------
-# Escape backslash and double quotes for a TOML basic string or a systemd
-# double-quoted EnvironmentFile value (same escaping rules).
-toml_escape() {
-  local s="$1"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  printf '%s' "$s"
-}
+# Shared deploy mechanics: deploy_*, toml_escape, and the remote r_* steps.
+source ../shared/deploy/lib.sh
+deploy_ssh_target
 
 # --- generate the seed config file (used only if none exists on target) -----
 # Written with umask 077 so the local temp copy is never world-readable.
 # The password is deliberately NOT here — it lives in the EnvironmentFile.
-SEED_CONFIG="$(umask 077; mktemp)"
+deploy_tmpfile SEED_CONFIG
 # Seed the EnvironmentFile too (password only). Separate temp so the secret
 # never rides alongside the non-secret TOML if someone inspects the transfer.
-SEED_ENV="$(umask 077; mktemp)"
-trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}" "${UDEV_FILE:-}"' EXIT
+deploy_tmpfile SEED_ENV
 {
   echo "# spid-ercm-rotator-bridge configuration. Sensitive values are NOT here — the MQTT"
   echo "# password lives in the EnvironmentFile (spid-ercm-rotator-bridge.env) and a"
@@ -253,7 +238,7 @@ trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}" "${UDEV_FILE:-}"' EXIT
 # USB-serial adapters (SPID + ERC-M), so the vendor list drives the rules.
 UDEV_FILE=""
 if [[ -n "$SERIAL_USB_VENDORS" ]]; then
-  UDEV_FILE="$(mktemp)"
+  deploy_tmpfile UDEV_FILE
   for vendor in $SERIAL_USB_VENDORS; do
     printf 'SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="%s", GROUP="%s", MODE="0660"\n' \
       "$vendor" "$SERIAL_GROUP" >> "$UDEV_FILE"
@@ -261,14 +246,10 @@ if [[ -n "$SERIAL_USB_VENDORS" ]]; then
 fi
 
 # --- build for the Pi (Linux arm64) -----------------------------------------
-echo ">> Building ${BINARY} for linux/arm64..."
-OUT="dist/${BINARY}-linux-arm64"
-mkdir -p dist
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$OUT" "$PKG"
-echo "   built $OUT"
+deploy_build_go "$PKG"
 
 # --- generate the systemd unit ---------------------------------------------
-UNIT_FILE="$(mktemp)"
+deploy_tmpfile UNIT_FILE
 cat > "$UNIT_FILE" <<EOF
 [Unit]
 Description=SPID az + ERC-M el rotator bridge (spid-ercm-rotator-bridge)
@@ -330,32 +311,30 @@ EOF
 
 # --- copy artifacts to the Pi ----------------------------------------------
 echo ">> Copying files to ${SSH_TARGET}..."
-scp "$OUT" "${SSH_TARGET}:/tmp/${BINARY}.new"
-scp "$UNIT_FILE" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.service"
+deploy_scp "$DEPLOY_OUT" "${BINARY}.new"
+deploy_scp "$UNIT_FILE" "${SERVICE_NAME}.service"
 # Transfer the seed files to restrictive temp paths; the remote installs them
 # only if neither exists yet, then removes the temp copies.
-scp "$SEED_CONFIG" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.config.seed"
-scp "$SEED_ENV" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.env.seed"
+deploy_scp "$SEED_CONFIG" "${SERVICE_NAME}.config.seed"
+deploy_scp "$SEED_ENV" "${SERVICE_NAME}.env.seed"
 if [[ -n "$UDEV_FILE" ]]; then
-  scp "$UDEV_FILE" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.udev.rules"
+  deploy_scp "$UDEV_FILE" "${SERVICE_NAME}.udev.rules"
 fi
 
 # --- install remotely -------------------------------------------------------
 echo ">> Installing on ${SSH_TARGET}..."
-ssh "$SSH_TARGET" "INSTALL_DIR='${INSTALL_DIR}' BINARY='${BINARY}' SERVICE_NAME='${SERVICE_NAME}' SERVICE_USER='${SERVICE_USER}' SERIAL_GROUP='${SERIAL_GROUP}' INSTALL_UDEV='$([[ -n "$UDEV_FILE" ]] && echo yes || echo no)' CONFIG_DIR='${CONFIG_DIR}' CONFIG_FILE='${CONFIG_FILE}' ENV_FILE='${ENV_FILE}' bash -s" <<'REMOTE'
+# shellcheck disable=SC2034  # passed to the remote block by deploy_remote
+INSTALL_UDEV="$([[ -n "$UDEV_FILE" ]] && echo yes || echo no)"
+deploy_remote INSTALL_DIR BINARY SERVICE_NAME SERVICE_USER SERIAL_GROUP INSTALL_UDEV CONFIG_DIR CONFIG_FILE ENV_FILE <<'REMOTE'
 set -euo pipefail
 SEED_CFG="/tmp/${SERVICE_NAME}.config.seed"
 SEED_ENV="/tmp/${SERVICE_NAME}.env.seed"
 UDEV_RULES="/tmp/${SERVICE_NAME}.udev.rules"
 # Always remove the transferred seeds (the env one carries the secret) when done.
 trap 'rm -f "$SEED_CFG" "$SEED_ENV" "$UDEV_RULES"' EXIT
-# Create a dedicated system user/group (no login, no home) if missing.
-if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
-  sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
-fi
+r_ensure_user "$SERVICE_USER"
 # Make sure the serial group exists and the service user is a member of it.
-getent group "$SERIAL_GROUP" >/dev/null 2>&1 || sudo groupadd --system "$SERIAL_GROUP"
-sudo usermod -aG "$SERIAL_GROUP" "$SERVICE_USER"
+r_ensure_group_member "$SERIAL_GROUP" "$SERVICE_USER"
 # Install the udev rules so every USB-serial adapter's tty lands in SERIAL_GROUP.
 # Some distros assign tty devices to a group the service user isn't in, which
 # would deny access — the rules pin them. deploy.sh generates ONE rule PER USB
@@ -366,34 +345,18 @@ if [ "$INSTALL_UDEV" = "yes" ]; then
   sudo udevadm trigger --subsystem-match=tty
   echo "   installed udev rules: /etc/udev/rules.d/99-${SERVICE_NAME}-serial.rules."
 fi
-sudo mkdir -p "$INSTALL_DIR"
-# Ensure the config directory exists (systemd also creates it via
-# ConfigurationDirectory, but seed-once runs before the unit starts).
-sudo install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0755 "$CONFIG_DIR"
+r_prepare_dirs "$INSTALL_DIR" "$CONFIG_DIR" "$SERVICE_USER"
 # Seed the config ONCE: install only if the device has no config yet.
-if [ -e "$CONFIG_FILE" ]; then
-  echo "   config exists at $CONFIG_FILE -- leaving it untouched (seed-once)."
-else
-  sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED_CFG" "$CONFIG_FILE"
-  echo "   seeded config at $CONFIG_FILE (0600, owner $SERVICE_USER)."
-fi
+r_seed_once "$SEED_CFG" "$CONFIG_FILE" "$SERVICE_USER" config
 # Seed the EnvironmentFile ONCE too (holds the MQTT password).
-if [ -e "$ENV_FILE" ]; then
-  echo "   env file exists at $ENV_FILE -- leaving it untouched (seed-once)."
-else
-  sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED_ENV" "$ENV_FILE"
-  echo "   seeded env file at $ENV_FILE (0600, owner $SERVICE_USER)."
+r_seed_once "$SEED_ENV" "$ENV_FILE" "$SERVICE_USER" "env file"
+if [ "$R_SEEDED" = 1 ]; then
   echo "   !! Set SPID_ERCM_ROTATOR_BRIDGE_MQTT_PASSWORD in $ENV_FILE before relying on the bridge."
 fi
-sudo systemctl stop "${SERVICE_NAME}.service" 2>/dev/null || true
-sudo mv "/tmp/${BINARY}.new" "${INSTALL_DIR}/${BINARY}"
-sudo chmod 755 "${INSTALL_DIR}/${BINARY}"
-sudo mv "/tmp/${SERVICE_NAME}.service" "/etc/systemd/system/${SERVICE_NAME}.service"
-sudo systemctl daemon-reload
-sudo systemctl enable "${SERVICE_NAME}.service"
-sudo systemctl restart "${SERVICE_NAME}.service"
-echo "--- service status ---"
-sudo systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
+r_stop "$SERVICE_NAME"
+r_install_binary "$BINARY" "$INSTALL_DIR"
+r_install_unit "$SERVICE_NAME"
+r_enable_restart "$SERVICE_NAME"
 REMOTE
 
 echo ""

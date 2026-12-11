@@ -38,7 +38,8 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dis
 - `-trimpath` — removes build-machine paths from the binary.
 - `-ldflags="-s -w"` — strips symbol table and DWARF info; reduces binary size.
 
-Each project's `deploy.sh` wraps this and copies the result to the Pi. The one
+Each project's `deploy.sh` wraps this (through `deploy_build_go` in
+`shared/deploy/lib.sh`, see below) and copies the result to the Pi. The one
 exception is `winpc-power-bridge`, which builds for windows/amd64, not linux/arm64
 (see the Windows deviation above).
 
@@ -179,6 +180,50 @@ lets the TOML config be less sensitive while the password stays confined to its 
 
 ---
 
+## Shared deploy library (`shared/deploy/`)
+
+The 18 Pi `deploy.sh` scripts use one shared library for the steps that are the same
+everywhere. Each script keeps its own variables, its own seed files and its own unit
+text. The firmware, Windows, PKI, broker and `hf_console` scripts do not use it.
+
+| File | Runs on | What it holds |
+|------|---------|---------------|
+| `shared/deploy/lib.sh` | the workstation | `deploy_ssh_target`, `toml_escape`, `deploy_tmpfile`, `deploy_build_go`, `deploy_scp`, `deploy_remote` |
+| `shared/deploy/remote.sh` | the Pi | `r_ensure_user`, `r_ensure_group_member`, `r_prepare_dirs`, `r_seed_once`, `r_inject_toml_password`, `r_stop`, `r_install_binary`, `r_install_unit`, `r_enable_restart` |
+| `shared/deploy/dryrun.sh` | the workstation | runs a `deploy.sh` against fake `ssh`, `scp`, `go` and `sudo`, and records what it would do |
+| `shared/deploy/dryrun-compare.sh` | the workstation | compares two dry-run captures |
+
+A script sources the library after it changes to its own directory:
+
+```bash
+cd "$SCRIPT_DIR"
+source ../shared/deploy/lib.sh
+```
+
+`deploy_remote VAR...` sends `remote.sh` and the script's here-document to the Pi as one
+`bash -s` input. The named variables go in front as `VAR='value'`. A value that contains
+a single quote stops the deploy, because the prefix cannot quote it. The MQTT password
+never goes in this prefix. The Pi reads it from the seed files.
+
+The remote functions issue the same commands that the scripts issued before the library
+existed. `r_seed_once` sets `R_SEEDED=1` only when it wrote a new file, so a script can
+print its first-deploy hints.
+
+If you change the library or a `deploy.sh`, compare a dry run before and after the change.
+Do this for a first deploy (`DRYRUN_EXISTS=0`) and a redeploy (`DRYRUN_EXISTS=1`):
+
+```bash
+MQTT_PASSWORD=dummy-test-pw DRYRUN_EXISTS=0 shared/deploy/dryrun.sh flexbridge /tmp/dr-before/flexbridge
+# change the scripts, then capture again into /tmp/dr-after/flexbridge
+shared/deploy/dryrun-compare.sh /tmp/dr-before/flexbridge /tmp/dr-after/flexbridge
+```
+
+The compare prints `EQUAL in behavior` when the shipped files, the build and copy
+commands, and the commands on the Pi are the same. It shows differences in the operator
+output only for information. The dry run touches no host and runs no `sudo`.
+
+---
+
 ## Service management on the Pis (scmino, shari)
 
 ```bash
@@ -212,7 +257,7 @@ ssh io@scmino 'sudo -e /etc/ultrabridge/config.toml'
    `wrc-rotator-bridge` for a network-only service, `spid-ercm-rotator-bridge` for a
    serial one, not one of the five `ProtectSystem=full` units) and update the
    service-specific variables at the top; its generated unit then carries the hardening
-   directives above.
+   directives above. The copy sources `shared/deploy/lib.sh` and uses its functions.
 4. Add the component to the table and bus diagram in the root `README.md` and its slot
    to the slot table in the root `CLAUDE.md`.
 5. Add the component's `[[software]]` entry and its `[[slot]]` to

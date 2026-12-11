@@ -232,7 +232,10 @@ All components follow these shared conventions:
 2. **Single retained JSON state snapshot** — not per-field topics
 3. **Config in 0600 TOML file** — never in ExecStart or command line
    (see `docs/conventions/config-and-secrets.md`)
-4. **Seed-once deploy** — `deploy.sh` seeds the config once; device owns settings
+4. **Seed-once deploy** — `deploy.sh` seeds the config once; device owns settings.
+   The Pi deploy scripts source `shared/deploy/lib.sh` (local helpers) and send
+   `shared/deploy/remote.sh` (user, dirs, seed-once, install, restart) to the Pi; prove a
+   change with the `shared/deploy/dryrun.sh` compare in `docs/conventions/deployment.md`
    (exception: powerseq's deploy runs `migrate-config.sh` to add new sections in place, with
    backup + validation by the new binary)
 5. **Hardened systemd unit** — NoNewPrivileges, ProtectSystem, PrivateTmp

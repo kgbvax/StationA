@@ -83,28 +83,15 @@ STEP_TIMEOUT_S="${STEP_TIMEOUT_S:-120}"
 SHUTDOWN_STAGGER_S="${SHUTDOWN_STAGGER_S:-2}"
 SHUTDOWN_MINUTES="${SHUTDOWN_MINUTES:-120}"
 
-# Allow "user@host" in SSH_HOST; otherwise prepend SSH_USER.
-if [[ "$SSH_HOST" == *"@"* ]]; then
-  SSH_TARGET="$SSH_HOST"
-else
-  SSH_TARGET="${SSH_USER}@${SSH_HOST}"
-fi
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
-
-# --- TOML/env escaping helper ------------------------------------------------
-toml_escape() {
-  local s="$1"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  printf '%s' "$s"
-}
+# Shared deploy mechanics: deploy_*, toml_escape, and the remote r_* steps.
+source ../shared/deploy/lib.sh
+deploy_ssh_target
 
 # --- generate the seed config file (used only if none exists on target) -----
-SEED_CONFIG="$(umask 077; mktemp)"
-SEED_ENV="$(umask 077; mktemp)"
-trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}"' EXIT
+deploy_tmpfile SEED_CONFIG
+deploy_tmpfile SEED_ENV
 {
   echo "# powerseq configuration. Sensitive values are NOT here — the MQTT"
   echo "# password lives in the EnvironmentFile (powerseq.env). Keep both 0600."
@@ -149,14 +136,10 @@ trap 'rm -f "$SEED_CONFIG" "$SEED_ENV" "${UNIT_FILE:-}"' EXIT
 } > "$SEED_ENV"
 
 # --- build for the Pi (Linux arm64) -----------------------------------------
-echo ">> Building ${BINARY} for linux/arm64..."
-OUT="dist/${BINARY}-linux-arm64"
-mkdir -p dist
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$OUT" "$PKG"
-echo "   built $OUT"
+deploy_build_go "$PKG"
 
 # --- generate the systemd unit ---------------------------------------------
-UNIT_FILE="$(mktemp)"
+deploy_tmpfile UNIT_FILE
 cat > "$UNIT_FILE" <<EOF
 [Unit]
 Description=Station startup/shutdown sequencer (powerseq)
@@ -215,37 +198,26 @@ EOF
 
 # --- copy artifacts to the Pi ----------------------------------------------
 echo ">> Copying files to ${SSH_TARGET}..."
-scp "$OUT" "${SSH_TARGET}:/tmp/${BINARY}.new"
-scp "$UNIT_FILE" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.service"
-scp "$SEED_CONFIG" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.config.seed"
-scp "$SEED_ENV" "${SSH_TARGET}:/tmp/${SERVICE_NAME}.env.seed"
-scp migrate-config.sh "${SSH_TARGET}:/tmp/${SERVICE_NAME}.migrate-config.sh"
+deploy_scp "$DEPLOY_OUT" "${BINARY}.new"
+deploy_scp "$UNIT_FILE" "${SERVICE_NAME}.service"
+deploy_scp "$SEED_CONFIG" "${SERVICE_NAME}.config.seed"
+deploy_scp "$SEED_ENV" "${SERVICE_NAME}.env.seed"
+deploy_scp migrate-config.sh "${SERVICE_NAME}.migrate-config.sh"
 
 # --- install remotely -------------------------------------------------------
 echo ">> Installing on ${SSH_TARGET}..."
-ssh "$SSH_TARGET" "INSTALL_DIR='${INSTALL_DIR}' BINARY='${BINARY}' SERVICE_NAME='${SERVICE_NAME}' SERVICE_USER='${SERVICE_USER}' CONFIG_DIR='${CONFIG_DIR}' CONFIG_FILE='${CONFIG_FILE}' ENV_FILE='${ENV_FILE}' SHUTDOWN_MINUTES='${SHUTDOWN_MINUTES}' bash -s" <<'REMOTE'
+deploy_remote INSTALL_DIR BINARY SERVICE_NAME SERVICE_USER CONFIG_DIR CONFIG_FILE ENV_FILE SHUTDOWN_MINUTES <<'REMOTE'
 set -euo pipefail
 SEED_CFG="/tmp/${SERVICE_NAME}.config.seed"
 SEED_ENV="/tmp/${SERVICE_NAME}.env.seed"
 MIGRATE="/tmp/${SERVICE_NAME}.migrate-config.sh"
 NEW_BIN="/tmp/${BINARY}.new"
 trap 'rm -f "$SEED_CFG" "$SEED_ENV" "$MIGRATE"' EXIT
-if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
-  sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
-fi
-sudo mkdir -p "$INSTALL_DIR"
-sudo install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0755 "$CONFIG_DIR"
-if [ -e "$CONFIG_FILE" ]; then
-  echo "   config exists at $CONFIG_FILE -- leaving it untouched (seed-once)."
-else
-  sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED_CFG" "$CONFIG_FILE"
-  echo "   seeded config at $CONFIG_FILE (0600, owner $SERVICE_USER)."
-fi
-if [ -e "$ENV_FILE" ]; then
-  echo "   env file exists at $ENV_FILE -- leaving it untouched (seed-once)."
-else
-  sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED_ENV" "$ENV_FILE"
-  echo "   seeded env file at $ENV_FILE (0600, owner $SERVICE_USER)."
+r_ensure_user "$SERVICE_USER"
+r_prepare_dirs "$INSTALL_DIR" "$CONFIG_DIR" "$SERVICE_USER"
+r_seed_once "$SEED_CFG" "$CONFIG_FILE" "$SERVICE_USER" config
+r_seed_once "$SEED_ENV" "$ENV_FILE" "$SERVICE_USER" "env file"
+if [ "$R_SEEDED" = 1 ]; then
   echo "   !! Set POWERSEQ_MQTT_PASSWORD in $ENV_FILE before relying on the service."
 fi
 # Config migrations (see header). Runs before the service is stopped, so a
@@ -267,15 +239,10 @@ else
     exit 1
   fi
 fi
-sudo systemctl stop "${SERVICE_NAME}.service" 2>/dev/null || true
-sudo mv "$NEW_BIN" "${INSTALL_DIR}/${BINARY}"
-sudo chmod 755 "${INSTALL_DIR}/${BINARY}"
-sudo mv "/tmp/${SERVICE_NAME}.service" "/etc/systemd/system/${SERVICE_NAME}.service"
-sudo systemctl daemon-reload
-sudo systemctl enable "${SERVICE_NAME}.service"
-sudo systemctl restart "${SERVICE_NAME}.service"
-echo "--- service status ---"
-sudo systemctl --no-pager --full status "${SERVICE_NAME}.service" || true
+r_stop "$SERVICE_NAME"
+r_install_binary "$BINARY" "$INSTALL_DIR"
+r_install_unit "$SERVICE_NAME"
+r_enable_restart "$SERVICE_NAME"
 REMOTE
 
 echo ""
