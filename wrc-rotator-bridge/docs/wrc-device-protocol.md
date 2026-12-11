@@ -104,16 +104,15 @@ Edge behaviors (normative. They match the deployed protocol as legacy clients ob
   silently ignore any trailing characters after the captured digits.
   - For `M`: the matcher captures the **first 1–3 leading digits** after the letter and
     ignores everything after them. The bridge treats `M1234` as `M123` (ack `\r`, rotate to
-    123°). `M12.5` and `M12X` likewise rotate to 12° and ack. Only `M` followed by **zero**
-    digits gets **no response at all** — no `\r`, no error.
+    123°). `M12.5` and `M12X` likewise rotate to 12° and ack. `M` followed by **zero**
+    digits gets the error reply `?>\r` (since 2026-12-11; before that, no response at all).
   - For `W`: the line must carry the 1–3 azimuth digits plus the whitespace-separated integer
-    elevation argument (a `W` line that lacks either gets no response at all). The bridge
+    elevation argument (a `W` line that lacks either gets `?>\r`). The bridge
     ignores trailing characters after the elevation integer (`W180 000abc` → rotate to 180°,
     ack `\r`).
   - This lenient prefix matching is normative deployed behavior. A re-implementation with
     strict full-line matching (rejecting `M1234`) produces observably different wire behavior.
-- The digit-less no-response case can hang naive line-oriented clients that wait for an
-  acknowledgment.
+- `S`, `SA` and `SE` all stop the rotator (`SA`/`SE` since 2026-12-11).
 - The line reader stops at the first `\r` or `\n` and does not read a following `\n`. (A
   `\r\n` pair leaves the `\n` in place. The next read then sees a harmless empty line.)
 - The azimuth used in `C` replies is the last WRC status frame. If the process has never
@@ -121,8 +120,8 @@ Edge behaviors (normative. They match the deployed protocol as legacy clients ob
 - Commands funnel into the same serialized WRC write path as MQTT. Resulting motion surfaces
   in `/state`.
 
-(The deployed matchers are `^M(\d{1,3})` and `^W(\d{1,3})\s+\d+` in
-`internal/gs232/server.go`.)
+(The matchers are `^M(\d{1,3})` and `^W(\d{1,3})\s+(\d+)` in the shared server
+`shared/gs232/gs232.go`, which wrc-rotator-bridge and spid-ercm-rotator-bridge both use.)
 
 ## [protocol] PSTRotator UDP edge semantics (beyond the basic datagram table)
 Target home: `wrc-rotator-bridge/docs/wrc-device-protocol.md`. The basic datagram table is
@@ -199,13 +198,11 @@ b.pub.Publish(...)`.
 ## [defect] GS-232B lenient prefix matching; digit-less lines get no reply
 The matchers capture only the first 1–3 digits and ignore trailing characters. The bridge
 turns the antenna to 123° for `M1234` and gives no rejection; a client that sends a malformed
-long azimuth then gets an ack for a truncated value. Only a digit-less `M` (or a `W` missing
-its whitespace+integer elevation part) gets no reply at all, which can hang naive
-line-oriented clients that wait for an acknowledgment. Tightening to strict full-line
+long azimuth then gets an ack for a truncated value. Tightening to strict full-line
 matching is a behavior change that needs sign-off (see [decision] below).
 
-Code-check verdict: still open — `internal/gs232/server.go`: `^M(\d{1,3})`,
-`^W(\d{1,3})\s+\d+`.
+Update 2026-12-11: the no-reply half is fixed. A digit-less `M`, or a `W` without its
+elevation, now gets `?>\r` (the shared server `shared/gs232`). The truncation is still open.
 
 ## [defect] `moving` detection matches substrings
 The rule (`rotat`/`moving`) survives firmware renames, but the bridge misclassifies a future

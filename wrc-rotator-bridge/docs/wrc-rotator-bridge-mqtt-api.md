@@ -212,8 +212,8 @@ coherent.
 | `C` / `C2` | query position | `+0aaa+0000\r` (aaa = current azimuth) |
 | `Mxxx` | move to azimuth xxx | `\r` |
 | `Wxxx yyy` | set azimuth xxx (elevation yyy ignored) | `\r` |
-| `S` | stop | `\r` |
-| other | — | `?>\r` |
+| `S` / `SA` / `SE` | stop | `\r` |
+| other, or a malformed `M`/`W` | — | `?>\r` |
 
 Commands are `\r`- or `\n`-terminated.
 

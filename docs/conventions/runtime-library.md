@@ -36,9 +36,9 @@ journald stderr.
 The scope rules above govern the *runtime* plumbing (`shared/mqtt`, `shared/schema`,
 `shared/logging`). The `shared` module also holds **wire-contract code** for contracts
 that more than one component speaks: `shared/pstrotator` (PstRotator UDP grammar plus a
-reusable UDP listener that answers position queries; today only beamsteer uses it, while
-spid-ercm-rotator-bridge and wrc-rotator-bridge still carry their own `internal/pstrotator`
-copies, so moving them onto it is open work) and `shared/antmode` (a pure parser of the
+reusable UDP listener that answers position queries; beamsteer, spid-ercm-rotator-bridge and
+wrc-rotator-bridge use it through small Handler adapters), `shared/gs232` (the GS-232B TCP
+server, used the same way by spid-ercm-rotator-bridge and wrc-rotator-bridge) and `shared/antmode` (a pure parser of the
 `hf/ant-mode` lock read by wrc-rotator-bridge, ultrabridge, antennaselect, beamsteer and
 powerseq). They follow the same MUST NOTs — no client, no broker, no subscriptions, no
 config keys, no MQTT publishing, no secrets — and hold no policy: what a consumer does

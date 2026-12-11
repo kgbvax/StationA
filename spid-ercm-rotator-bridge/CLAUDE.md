@@ -83,7 +83,8 @@ command line, and a `password` key in the TOML is a hard parse error.
 (dispatch façade — the only cross-axis-semantics owner) → `internal/mqttslot`
 (two-slot MQTT surface); the protocol listeners `internal/rotctld`
 (TCP :4534), `internal/pstrotator` (UDP :12041) and `internal/gs232`
-(TCP :4533) also consume only the façade, so protocol-driven motion surfaces
+(TCP :4533; the last two are thin adapters over the shared `shared/pstrotator`
+and `shared/gs232` servers) also consume only the façade, so protocol-driven motion surfaces
 in `/state` exactly like bus-driven motion (R4).
 
 1. `cmd/spid-ercm-rotator-bridge/main.go` — flags, config load, signal ctx,

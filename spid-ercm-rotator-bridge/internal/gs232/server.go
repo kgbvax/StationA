@@ -1,34 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package gs232 implements a Yaesu GS-232B-compatible TCP server so legacy
-// rotator-control software (PSTRotator, N1MM, …) can drive the sat-ops
-// az/el mount directly — the wrc-rotator-bridge precedent (where this same
-// server fronts the HF rotor), extended to elevation: this mount carries
-// BOTH axes. It is an optional control path orthogonal to the MQTT
-// three-plane contract: it consumes only the mount façade, and the resulting
-// motion surfaces in /state exactly like bus-driven motion (R4).
+// Package gs232 adapts the mount façade to the shared GS-232B TCP server
+// (codeberg.org/kgbvax/stationa/shared/gs232), so legacy rotator-control
+// software (PSTRotator, N1MM, …) can drive the sat-ops az/el mount directly.
+// It consumes only the façade, so the resulting motion surfaces in /state
+// exactly like bus-driven motion (R4). The shared server owns the grammar
+// and the replies; this adapter maps them onto the mount:
 //
-// Supported subset of GS-232B:
-//
-//	C | C2          query → "+0aaa+0eee\r" (azimuth, elevation; an axis
-//	                without a valid readback yet reports 000)
 //	Waaa eee        goto azimuth aaa AND elevation eee (both axes)
-//	Maaa            goto azimuth aaa only
-//	S | SA | SE     stop (the façade halts both axes — the safe reading of
-//	                any stop spelling for a legacy client)
-//	anything else   "?>\r"
+//	Maaa            goto azimuth aaa only — no el intent (R8)
+//	S | SA | SE     stop: the façade halts both axes
+//	C | C2          both axes' cached readbacks (an invalid one reports 000)
+//
+// Refusals have no wire contract (the client still gets its ack), so they
+// are logged at Warn — the operator surface, same as the PstRotator path.
 package gs232
 
 import (
-	"bufio"
-	"context"
-	"fmt"
 	"io"
 	"log/slog"
-	"net"
-	"regexp"
-	"strconv"
-	"strings"
+
+	sharedgs232 "codeberg.org/kgbvax/stationa/shared/gs232"
 
 	"spid-ercm-rotator-bridge/internal/config"
 	"spid-ercm-rotator-bridge/internal/mount"
@@ -42,154 +34,39 @@ type Mount interface {
 	Readback(ax mount.Axis) (float64, bool)
 }
 
-// Server listens for GS-232 clients and translates their commands into façade
-// calls.
-type Server struct {
-	cfg config.GS232Config
+// New constructs the server from its endpoint config and the mount façade.
+func New(cfg config.GS232Config, m Mount, log *slog.Logger) *sharedgs232.Server {
+	if log == nil {
+		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return &sharedgs232.Server{Bind: cfg.Bind, Port: cfg.Port, H: handler{m: m, log: log}, Log: log}
+}
+
+type handler struct {
 	m   Mount
 	log *slog.Logger
 }
 
-// New constructs a Server from its endpoint config and the mount façade.
-func New(cfg config.GS232Config, m Mount, log *slog.Logger) *Server {
-	if log == nil {
-		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+func (h handler) Goto(az, el float64, hasEL bool) {
+	t := mount.Target{AZ: az, HasAZ: true}
+	if hasEL {
+		t.EL, t.HasEL = el, true
 	}
-	return &Server{cfg: cfg, m: m, log: log}
-}
-
-// Run accepts connections until ctx is cancelled. The listen socket is closed
-// when ctx is done.
-func (s *Server) Run(ctx context.Context) error {
-	addr := net.JoinHostPort(s.cfg.Bind, strconv.Itoa(s.cfg.Port))
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return fmt.Errorf("gs232 listen %s: %w", addr, err)
-	}
-	s.log.Info("gs232 TCP server up", "addr", addr)
-
-	go func() {
-		<-ctx.Done()
-		_ = listener.Close()
-	}()
-
-	for {
-		conn, err := listener.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			s.log.Warn("gs232 accept error", "err", err)
-			continue
-		}
-		go s.handle(ctx, conn)
+	for _, r := range h.m.Goto(t) {
+		h.log.Warn("gs232 goto refused", "axis", r.Axis, "reason", r.Reason, "target", r.Target)
 	}
 }
 
-func (s *Server) handle(ctx context.Context, conn net.Conn) {
-	defer conn.Close()
-	remote := conn.RemoteAddr().String()
-	s.log.Info("gs232 client connected", "remote", remote)
-
-	reader := bufio.NewReader(conn)
-
-	// Waaa eee (goto both) and Maaa (goto az). Capture the digit groups.
-	wRegex := regexp.MustCompile(`^W(\d{1,3})\s+(\d{1,3})`)
-	mRegex := regexp.MustCompile(`^M(\d{1,3})`)
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-
-		rawLine, err := readTerminatedLine(reader)
-		if err != nil {
-			if err != io.EOF {
-				s.log.Warn("gs232 read error", "remote", remote, "err", err)
-			}
-			return
-		}
-
-		line := strings.TrimSpace(strings.ToUpper(rawLine))
-		if len(line) == 0 {
-			continue
-		}
-
-		switch {
-		case line == "C" || line == "C2":
-			az, azOK := s.m.Readback(mount.AZ)
-			el, elOK := s.m.Readback(mount.EL)
-			if !azOK {
-				az = 0 // no readback yet: the placeholder stays 000, never a guess
-			}
-			if !elOK {
-				el = 0
-			}
-			fmt.Fprintf(conn, "+0%03d+0%03d\r", int(az), int(el))
-
-		case strings.HasPrefix(line, "W"):
-			if m := wRegex.FindStringSubmatch(line); len(m) > 2 {
-				az, _ := strconv.ParseFloat(m[1], 64)
-				el, _ := strconv.ParseFloat(m[2], 64)
-				s.log.Info("gs232 cmd", "remote", remote, "cmd", "goto", "az", az, "el", el)
-				s.dispatch(mount.Target{AZ: az, EL: el, HasAZ: true, HasEL: true}, remote)
-				fmt.Fprint(conn, "\r")
-			} else {
-				fmt.Fprint(conn, "?>\r")
-			}
-
-		case strings.HasPrefix(line, "M"):
-			if m := mRegex.FindStringSubmatch(line); len(m) > 1 {
-				az, _ := strconv.ParseFloat(m[1], 64)
-				s.log.Info("gs232 cmd", "remote", remote, "cmd", "goto az", "az", az)
-				s.dispatch(mount.Target{AZ: az, HasAZ: true}, remote)
-				fmt.Fprint(conn, "\r")
-			} else {
-				fmt.Fprint(conn, "?>\r")
-			}
-
-		case line == "S" || line == "SA" || line == "SE":
-			// All stop spellings halt BOTH axes: a legacy client's stop must
-			// never leave the other axis running on a mount this small.
-			s.log.Info("gs232 cmd", "remote", remote, "cmd", "stop")
-			for _, ae := range s.m.Stop() {
-				s.log.Warn("gs232 stop refused", "axis", ae.Axis, "err", ae.Err)
-			}
-			fmt.Fprint(conn, "\r")
-
-		default:
-			s.log.Info("gs232 unknown", "remote", remote, "line", line)
-			fmt.Fprint(conn, "?>\r")
-		}
+// Stop halts both axes: a legacy client's stop must never leave the other
+// axis running.
+func (h handler) Stop() {
+	for _, ae := range h.m.Stop() {
+		h.log.Warn("gs232 stop refused", "axis", ae.Axis, "err", ae.Err)
 	}
 }
 
-// dispatch feeds one goto to the façade and logs the per-axis refusals — the
-// GS-232 wire has no error reply contract, so the log is the operator
-// surface (same as the PstRotator path).
-func (s *Server) dispatch(t mount.Target, remote string) {
-	for _, r := range s.m.Goto(t) {
-		s.log.Warn("gs232 goto refused", "remote", remote, "axis", r.Axis, "reason", r.Reason, "target", r.Target)
-	}
-}
-
-// readTerminatedLine reads bytes until \r or \n is found (the GS-232
-// terminators). It does NOT try to consume a \n following a \r: that would
-// require a blocking Peek that deadlocks a client which sends "C\r" then
-// waits for the reply. A leftover \n (from \r\n-terminated commands) is read
-// on the next pass as an empty line, which the caller skips.
-func readTerminatedLine(r *bufio.Reader) (string, error) {
-	var sb strings.Builder
-	for {
-		b, err := r.ReadByte()
-		if err != nil {
-			return sb.String(), err
-		}
-		if b == '\r' || b == '\n' {
-			return sb.String(), nil
-		}
-		sb.WriteByte(b)
-	}
+func (h handler) Readback() (az, el float64, azOK, elOK bool) {
+	az, azOK = h.m.Readback(mount.AZ)
+	el, elOK = h.m.Readback(mount.EL)
+	return az, el, azOK, elOK
 }

@@ -20,6 +20,7 @@ import (
 
 	pahomqtt "github.com/eclipse/paho.mqtt.golang"
 
+	"codeberg.org/kgbvax/stationa/shared/gs232"
 	"codeberg.org/kgbvax/stationa/shared/logging"
 	sharedmqtt "codeberg.org/kgbvax/stationa/shared/mqtt"
 	"codeberg.org/kgbvax/stationa/shared/pstrotator"
@@ -27,7 +28,6 @@ import (
 
 	"wrc-rotator-bridge/internal/bridge"
 	"wrc-rotator-bridge/internal/config"
-	"wrc-rotator-bridge/internal/gs232"
 	"wrc-rotator-bridge/internal/lock"
 	"wrc-rotator-bridge/internal/rotor"
 )
@@ -176,7 +176,12 @@ func run(ctx context.Context, cfg config.Config, debug bool, log *slog.Logger) e
 	// drives the same device the bridge does; resulting motion surfaces in
 	// /state. Runs in its own goroutines; ctx closes the listener on shutdown.
 	if cfg.GS232.Enabled {
-		srv := gs232.New(cfg.GS232.Bind, cfg.GS232.Port, gate, log)
+		srv := &gs232.Server{
+			Bind: cfg.GS232.Bind,
+			Port: cfg.GS232.Port,
+			H:    gsHandler{ctrl: gate, log: log},
+			Log:  log,
+		}
 		go func() {
 			if err := srv.Run(ctx); err != nil {
 				log.Error("GS-232 server ended", "err", err)

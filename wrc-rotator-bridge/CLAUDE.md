@@ -35,8 +35,7 @@ gofmt -s -w .                                 # fmt
 Run a single test package:
 ```bash
 go test ./internal/bridge/... -run TestHandleCommand
-go test ./internal/gs232/...
-go test ./cmd/wrc-rotator-bridge/          # PSTRotator adapter tests
+go test ./cmd/wrc-rotator-bridge/          # GS-232 and PSTRotator adapter tests
 go test ./internal/lock/...
 ```
 
@@ -53,8 +52,8 @@ CLI flags:
 ## Architecture
 
 **Data flow:** WRC WebSocket → `internal/rotor` → `internal/bridge` → MQTT,
-with `internal/gs232` and the shared PstRotator listener as parallel inbound
-control paths.
+with the shared GS-232B server and the shared PstRotator listener as parallel
+inbound control paths.
 
 1. `cmd/wrc-rotator-bridge/main.go` — flags, config load, signal ctx, MQTT
    connect+LWT, ant-mode subscription (before `/cmd`), `/cmd` subscription +
@@ -72,12 +71,13 @@ control paths.
    with change-dedup (the `lock` label is part of it), `/cmd` dispatch via a
    `Commander` (a `set_az` with `override` goes to `SetAzOverride` when the
    commander implements `OverrideCommander`).
-4. `internal/gs232` — optional GS-232B TCP server: `C`/`C2` position query,
-   `Mxxx`/`Wxxx` move, `S` stop. Drives the same lock gate the bridge
-   does; the resulting motion surfaces in `/state`.
+4. GS-232B — optional TCP server: the shared `shared/gs232` Server with the
+   `gsHandler` adapter in `cmd/wrc-rotator-bridge/legacy.go`. `C`/`C2` position
+   query, `Mxxx`/`Wxxx` move (elevation ignored), `S`/`SA`/`SE` stop. Drives the
+   same lock gate the bridge does; the resulting motion surfaces in `/state`.
 5. PSTRotator — optional UDP listener on port 12040 (configurable): the shared
    `shared/pstrotator` Server with the `pstHandler` adapter in
-   `cmd/wrc-rotator-bridge/pstrotator.go`. Accepts XML datagrams (`AZIMUTH`,
+   `cmd/wrc-rotator-bridge/legacy.go`. Accepts XML datagrams (`AZIMUTH`,
    `STOP`, `PARK`, `AZ?` query), answers in the XML shape (`ReplyXML`, degrees
    rounded) and drives the same lock gate; elevation is ignored, PARK is
    logged and ignored. The resulting motion surfaces in `/state`.

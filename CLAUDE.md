@@ -5,7 +5,7 @@ shared documentation **and** all component projects as subdirectories. The Go
 components are a [Go workspace](https://go.dev/ref/mod#workspaces) tied together by a
 root `go.work`; each component keeps its own `go.mod` (per-module, independently
 `go build`/`go test`-able). A shared module, `codeberg.org/kgbvax/stationa/shared`,
-holds cross-cutting plumbing (`shared/mqtt`, `shared/schema`, `shared/logging`, `shared/pstrotator`, `shared/antmode`, later `shared/config`);
+holds cross-cutting plumbing (`shared/mqtt`, `shared/schema`, `shared/logging`, `shared/pstrotator`, `shared/gs232`, `shared/antmode`, later `shared/config`);
 every Go component imports it via a `replace … => ../shared` so each stays self-building
 without the workspace. Bridges import `shared/` but never another bridge's `internal/`
 — enforced by Go's `internal/` visibility rule across separate modules, not just
@@ -246,7 +246,7 @@ All components follow these shared conventions:
 9. **Shared module for cross-cutting plumbing** — the paho connect / background
    job-queue (`shared/mqtt`) and topic helpers + `/cmd` `value`-key convention
    (`shared/schema`), the slog root handler + `Streak` (`shared/logging`), the PstRotator
-   grammar (`shared/pstrotator`) and the ant-mode lock parser (`shared/antmode`) live in
+   UDP listener (`shared/pstrotator`), the GS-232B TCP server (`shared/gs232`) and the ant-mode lock parser (`shared/antmode`) live in
    `codeberg.org/kgbvax/stationa/shared`, not duplicated
    per bridge. A bridge imports `shared/` but never another bridge's `internal/`
    (Go's `internal/` rule enforces this). Each module's `go.mod` carries both the

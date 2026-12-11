@@ -4,8 +4,8 @@ import (
 	"bufio"
 	"context"
 	"net"
+	"sync"
 	"testing"
-	"time"
 
 	"spid-ercm-rotator-bridge/internal/config"
 	"spid-ercm-rotator-bridge/internal/mount"
@@ -13,6 +13,7 @@ import (
 
 // fakeMount records façade calls and reports canned readbacks.
 type fakeMount struct {
+	mu           sync.Mutex
 	az, el       float64
 	azOK, elOK   bool
 	targets      []mount.Target
@@ -21,6 +22,8 @@ type fakeMount struct {
 }
 
 func (f *fakeMount) Goto(t mount.Target) []mount.Refusal {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.targets = append(f.targets, t)
 	if f.refuseReason == nil {
 		return nil
@@ -39,7 +42,19 @@ func (f *fakeMount) Goto(t mount.Target) []mount.Refusal {
 	return out
 }
 
-func (f *fakeMount) Stop() []mount.AxisError { f.stops++; return nil }
+func (f *fakeMount) Stop() []mount.AxisError {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stops++
+	return nil
+}
+
+// calls returns a snapshot of the recorded calls.
+func (f *fakeMount) calls() ([]mount.Target, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]mount.Target(nil), f.targets...), f.stops
+}
 
 func (f *fakeMount) Readback(ax mount.Axis) (float64, bool) {
 	if ax == mount.AZ {
@@ -50,21 +65,13 @@ func (f *fakeMount) Readback(ax mount.Axis) (float64, bool) {
 
 func startTestServer(t *testing.T, m *fakeMount) (addr string, cancel func()) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	srv := New(config.GS232Config{Bind: "127.0.0.1"}, m, nil)
+	ln, err := srv.Listen()
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := New(config.GS232Config{Bind: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port}, m, nil)
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go srv.handle(ctx, conn)
-		}
-	}()
+	go func() { _ = srv.Serve(ctx, ln) }()
 	return ln.Addr().String(), cancel
 }
 
@@ -142,10 +149,11 @@ func TestWGotoBothAxes(t *testing.T) {
 	if got := readLine(t, r); got != "\r" {
 		t.Errorf("W response = %q, want a bare \\r", got)
 	}
-	if len(m.targets) != 1 {
-		t.Fatalf("goto count = %d, want 1", len(m.targets))
+	targets, _ := m.calls()
+	if len(targets) != 1 {
+		t.Fatalf("goto count = %d, want 1", len(targets))
 	}
-	tg := m.targets[0]
+	tg := targets[0]
 	if !tg.HasAZ || !tg.HasEL || tg.AZ != 123 || tg.EL != 45 {
 		t.Errorf("target = %+v, want az 123 + el 45, both flagged", tg)
 	}
@@ -166,10 +174,11 @@ func TestMGotoAzimuthOnly(t *testing.T) {
 	if got := readLine(t, r); got != "\r" {
 		t.Errorf("M response = %q, want a bare \\r", got)
 	}
-	if len(m.targets) != 1 {
-		t.Fatalf("goto count = %d, want 1", len(m.targets))
+	targets, _ := m.calls()
+	if len(targets) != 1 {
+		t.Fatalf("goto count = %d, want 1", len(targets))
 	}
-	tg := m.targets[0]
+	tg := targets[0]
 	if !tg.HasAZ || tg.HasEL || tg.AZ != 270 {
 		t.Errorf("target = %+v, want az-only 270 (HasAZ, no HasEL)", tg)
 	}
@@ -190,8 +199,8 @@ func TestStopHaltsBoth(t *testing.T) {
 			t.Errorf("%q response = %q, want a bare \\r", cmd, got)
 		}
 	}
-	if m.stops != 3 {
-		t.Errorf("stop count = %d, want 3", m.stops)
+	if _, stops := m.calls(); stops != 3 {
+		t.Errorf("stop count = %d, want 3", stops)
 	}
 }
 
@@ -212,63 +221,7 @@ func TestRefusedGotoStillAcks(t *testing.T) {
 	if got := readLine(t, r); got != "\r" {
 		t.Errorf("refused W response = %q, want a bare \\r", got)
 	}
-	if len(m.targets) != 1 {
-		t.Errorf("goto count = %d, want 1 (the refusal is logged, not dropped)", len(m.targets))
+	if targets, _ := m.calls(); len(targets) != 1 {
+		t.Errorf("goto count = %d, want 1 (the refusal is logged, not dropped)", len(targets))
 	}
-}
-
-func TestUnknownCommandGetsErrorReply(t *testing.T) {
-	m := &fakeMount{azOK: true, elOK: true}
-	addr, cancel := startTestServer(t, m)
-	defer cancel()
-	conn := dial(t, addr)
-	r := bufio.NewReader(conn)
-
-	if _, err := conn.Write([]byte("ML\r")); err != nil {
-		t.Fatal(err)
-	}
-	if got := readLine(t, r); got != "?>\r" {
-		t.Errorf("unknown response = %q, want ?>\\r", got)
-	}
-	if len(m.targets) != 0 {
-		t.Errorf("unknown command must not move anything: %+v", m.targets)
-	}
-}
-
-// A real PstRotator batch: connect, query, move — over one connection.
-func TestSessionFlow(t *testing.T) {
-	m := &fakeMount{az: 30, el: 0, azOK: true, elOK: true}
-	addr, cancel := startTestServer(t, m)
-	defer cancel()
-	conn := dial(t, addr)
-	r := bufio.NewReader(conn)
-
-	if _, err := conn.Write([]byte("C2\r")); err != nil {
-		t.Fatal(err)
-	}
-	if got := readLine(t, r); got != "+0030+0000\r" {
-		t.Errorf("initial query = %q, want +0030+0000\\r", got)
-	}
-	if _, err := conn.Write([]byte("W200 000\r")); err != nil {
-		t.Fatal(err)
-	}
-	if got := readLine(t, r); got != "\r" {
-		t.Errorf("W response = %q, want a bare \\r", got)
-	}
-	if !waitCond(time.Second, func() bool {
-		return len(m.targets) == 1 && m.targets[0].AZ == 200
-	}) {
-		t.Fatalf("goto never landed on the façade: %+v", m.targets)
-	}
-}
-
-func waitCond(timeout time.Duration, cond func() bool) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return true
-		}
-		time.Sleep(time.Millisecond)
-	}
-	return cond()
 }

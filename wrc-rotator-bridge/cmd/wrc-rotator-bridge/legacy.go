@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"codeberg.org/kgbvax/stationa/shared/gs232"
 	"codeberg.org/kgbvax/stationa/shared/pstrotator"
 
 	"wrc-rotator-bridge/internal/rotor"
@@ -16,6 +17,11 @@ type controller interface {
 	Stop() error
 	CurrentAz() float64
 }
+
+var (
+	_ pstrotator.Handler = pstHandler{}
+	_ gs232.Handler      = gsHandler{}
+)
 
 // pstHandler adapts the lock gate to the shared PstRotator UDP listener.
 // The HF rotator is azimuth-only: elevation is ignored, PARK is logged and
@@ -48,4 +54,29 @@ func (h pstHandler) Readback(ax pstrotator.Axis) (float64, bool) {
 		return 0, false
 	}
 	return h.ctrl.CurrentAz(), true
+}
+
+// gsHandler adapts the lock gate to the shared GS-232B TCP server. The HF
+// rotator is azimuth-only: W ignores its elevation, and C reports el 000.
+// A locked M/W still gets its ack (the wire has no refusal reply); the gate
+// logs the refusal.
+type gsHandler struct {
+	ctrl controller
+	log  *slog.Logger
+}
+
+func (h gsHandler) Goto(az, _ float64, _ bool) {
+	if err := h.ctrl.SetAz(az); err != nil && !errors.Is(err, rotor.ErrLocked) {
+		h.log.Warn("GS-232 set_az failed", "err", err)
+	}
+}
+
+func (h gsHandler) Stop() {
+	if err := h.ctrl.Stop(); err != nil {
+		h.log.Warn("GS-232 stop failed", "err", err)
+	}
+}
+
+func (h gsHandler) Readback() (az, el float64, azOK, elOK bool) {
+	return h.ctrl.CurrentAz(), 0, true, false
 }
