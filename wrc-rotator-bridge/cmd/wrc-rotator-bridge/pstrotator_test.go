@@ -1,4 +1,4 @@
-package pstrotator
+package main
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"codeberg.org/kgbvax/stationa/shared/pstrotator"
 
 	"wrc-rotator-bridge/internal/lock"
 )
@@ -57,7 +59,7 @@ func (f *fakeController) Stops() int {
 
 // startTestServer binds the UDP socket itself, then serves it, so a datagram
 // sent right after this returns can never arrive before the socket exists.
-func startTestServer(t *testing.T, ctrl Controller) (string, func()) {
+func startTestServer(t *testing.T, ctrl controller) (string, func()) {
 	t.Helper()
 
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -66,7 +68,11 @@ func startTestServer(t *testing.T, ctrl Controller) (string, func()) {
 	}
 	addr := pc.LocalAddr().(*net.UDPAddr)
 
-	srv := New("127.0.0.1", addr.Port, ctrl, nil)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := &pstrotator.Server{
+		Bind: "127.0.0.1", Port: addr.Port,
+		H: pstHandler{ctrl: ctrl, log: log}, Reply: pstrotator.ReplyXML, Log: log,
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ctx, pc) }()

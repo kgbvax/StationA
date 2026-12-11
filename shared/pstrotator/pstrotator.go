@@ -3,8 +3,8 @@
 // Package pstrotator is the shared PstRotator native UDP listener: the
 // tag-tolerant datagram grammar and the UDP read loop, behind a small Handler
 // interface. It is the grammar spid-ercm-rotator-bridge pinned (plan Appendix
-// C, KTD11); beamsteer is the first consumer of this shared copy. Moving
-// spid/wrc onto it is later de-boilerplating work.
+// C, KTD11). beamsteer, spid-ercm-rotator-bridge and wrc-rotator-bridge use
+// it, each through its own small Handler adapter.
 //
 // Grammar and precedence (parse-then-apply):
 //

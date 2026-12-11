@@ -22,13 +22,13 @@ import (
 
 	"codeberg.org/kgbvax/stationa/shared/logging"
 	sharedmqtt "codeberg.org/kgbvax/stationa/shared/mqtt"
+	"codeberg.org/kgbvax/stationa/shared/pstrotator"
 	schema "codeberg.org/kgbvax/stationa/shared/schema"
 
 	"wrc-rotator-bridge/internal/bridge"
 	"wrc-rotator-bridge/internal/config"
 	"wrc-rotator-bridge/internal/gs232"
 	"wrc-rotator-bridge/internal/lock"
-	"wrc-rotator-bridge/internal/pstrotator"
 	"wrc-rotator-bridge/internal/rotor"
 )
 
@@ -188,7 +188,13 @@ func run(ctx context.Context, cfg config.Config, debug bool, log *slog.Logger) e
 	// drives the same device the bridge does; resulting motion surfaces in
 	// /state. Runs in its own goroutine; ctx closes the socket on shutdown.
 	if cfg.PSTRotator.Enabled {
-		srv := pstrotator.New(cfg.PSTRotator.Bind, cfg.PSTRotator.Port, gate, log)
+		srv := &pstrotator.Server{
+			Bind:  cfg.PSTRotator.Bind,
+			Port:  cfg.PSTRotator.Port,
+			H:     pstHandler{ctrl: gate, log: log},
+			Reply: pstrotator.ReplyXML,
+			Log:   log,
+		}
 		go func() {
 			if err := srv.Run(ctx); err != nil {
 				log.Error("PSTRotator UDP server ended", "err", err)

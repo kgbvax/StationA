@@ -234,7 +234,12 @@ same rotator the bridge does, and the resulting motion surfaces in `/state`.
 | `<PST><AZIMUTH>180</AZIMUTH><ELEVATION>45</ELEVATION></PST>` | rotate to 180° (elevation ignored) | none |
 | `<PST><STOP>1</STOP></PST>` | halt motion | none |
 | `<PST><PARK>1</PARK></PST>` | park | none (no park support; logged) |
-| `<PST>AZ?</PST>` | query position | `<PST><AZIMUTH>aaa</AZIMUTH></PST>` on source IP, port+1 |
+| `<PST>AZ?</PST>` | query position | `<PST><AZIMUTH>aaa</AZIMUTH></PST>` on source IP, port+1 (whole degrees, rounded) |
+| `<PST>EL?</PST>` | query elevation | none (azimuth-only rotator) |
+
+The listener is the shared `shared/pstrotator` Server. It accepts case-insensitive
+tags with stray spaces, batched commands, and the informational `<CALL>` datagram
+that loggers send after a rotate (logged at Debug, no action).
 
 Configure PSTRotator to send its UDP control output to the bridge host on port
 `12040` (or the configured `pstrotator.port`).

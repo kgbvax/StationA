@@ -36,7 +36,7 @@ Run a single test package:
 ```bash
 go test ./internal/bridge/... -run TestHandleCommand
 go test ./internal/gs232/...
-go test ./internal/pstrotator/...
+go test ./cmd/wrc-rotator-bridge/          # PSTRotator adapter tests
 go test ./internal/lock/...
 ```
 
@@ -53,8 +53,8 @@ CLI flags:
 ## Architecture
 
 **Data flow:** WRC WebSocket → `internal/rotor` → `internal/bridge` → MQTT,
-with `internal/gs232` and `internal/pstrotator` as parallel inbound control
-paths.
+with `internal/gs232` and the shared PstRotator listener as parallel inbound
+control paths.
 
 1. `cmd/wrc-rotator-bridge/main.go` — flags, config load, signal ctx, MQTT
    connect+LWT, ant-mode subscription (before `/cmd`), `/cmd` subscription +
@@ -75,10 +75,12 @@ paths.
 4. `internal/gs232` — optional GS-232B TCP server: `C`/`C2` position query,
    `Mxxx`/`Wxxx` move, `S` stop. Drives the same lock gate the bridge
    does; the resulting motion surfaces in `/state`.
-5. `internal/pstrotator` — optional PSTRotator-compatible UDP listener on port
-   12040 (configurable). Accepts XML datagrams (`AZIMUTH`, `STOP`, `PARK`,
-   `AZ?` query) and drives the same lock gate; the resulting motion
-   surfaces in `/state`. `Serve` takes a pre-bound socket (tests bind first).
+5. PSTRotator — optional UDP listener on port 12040 (configurable): the shared
+   `shared/pstrotator` Server with the `pstHandler` adapter in
+   `cmd/wrc-rotator-bridge/pstrotator.go`. Accepts XML datagrams (`AZIMUTH`,
+   `STOP`, `PARK`, `AZ?` query), answers in the XML shape (`ReplyXML`, degrees
+   rounded) and drives the same lock gate; elevation is ignored, PARK is
+   logged and ignored. The resulting motion surfaces in `/state`.
 6. `internal/lock` — the antenna-mode `Gate`: a `rotor.Commander` wrapping the
    `rotor.Device`, handed to `/cmd`, GS-232 and PSTRotator in place of the
    device. Parses `hf/ant-mode/state` with `shared/antmode`, refuses motion
