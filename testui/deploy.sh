@@ -164,7 +164,12 @@ deploy_scp "$SEED_ENV" "${SERVICE_NAME}.env.seed"
 
 # --- install remotely -------------------------------------------------------
 echo ">> Installing on ${SSH_TARGET}..."
-deploy_remote INSTALL_DIR BINARY SERVICE_NAME SERVICE_USER CONFIG_DIR CONFIG_FILE ENV_FILE <<'REMOTE'
+# deploy_remote passes SEED_HAS_PASSWORD to the Pi by name.
+# shellcheck disable=SC2034
+SEED_HAS_PASSWORD=0
+# shellcheck disable=SC2034
+[[ -n "$MQTT_PASSWORD" ]] && SEED_HAS_PASSWORD=1
+deploy_remote INSTALL_DIR BINARY SERVICE_NAME SERVICE_USER CONFIG_DIR CONFIG_FILE ENV_FILE SEED_HAS_PASSWORD <<'REMOTE'
 set -euo pipefail
 SEED_CFG="/tmp/${SERVICE_NAME}.config.seed"
 SEED_ENV="/tmp/${SERVICE_NAME}.env.seed"
@@ -177,6 +182,9 @@ r_seed_once "$SEED_CFG" "$CONFIG_FILE" "$SERVICE_USER" config
 # secret never leaves the Pi. Rewrite the var name to TESTUI_MQTT_PASSWORD.
 if [ -e "$ENV_FILE" ]; then
   echo "   env file exists at $ENV_FILE -- leaving it untouched (seed-once)."
+elif [ "$SEED_HAS_PASSWORD" = 1 ]; then
+  # The operator passed MQTT_PASSWORD: seed it as is, do not pull another one.
+  r_seed_once "$SEED_ENV" "$ENV_FILE" "$SERVICE_USER" "env file"
 else
   pw=""
   for f in \
@@ -184,16 +192,16 @@ else
     /etc/flexbridge/flexbridge.env \
     /etc/antenna-select/antenna-select.env \
     /etc/wrc-rotator-bridge/wrc-rotator-bridge.env \
-    /etc/hadiscovery/hadiscovery.env \
     /etc/tgxl-tuner-bridge/tgxl-tuner-bridge.env ; do
     # These env files are 0600 owned by their service users, so test readability via sudo
     # (not `[ -r ]`, which runs as the deploying user and would skip every file).
     sudo test -r "$f" || continue
-    v=$(sudo grep -hE '^[A-Z0-9_]*MQTT_PASSWORD=' "$f" 2>/dev/null | head -1 | sed -E 's/^[^=]*=//; s/^"(.*)"$/\1/')
+    # `|| true`: an env file without a password line must not end the block (pipefail).
+    v=$(sudo grep -hE '^[A-Z0-9_]*MQTT_PASSWORD=' "$f" 2>/dev/null | head -1 | sed -E 's/^[^=]*=//; s/^"(.*)"$/\1/') || true
     [ -n "$v" ] && pw="$v" && break
   done
   if [ -n "$pw" ]; then
-    ( umask 077; printf 'TESTUI_MQTT_PASSWORD="%s"\n' "$pw" ) > "$SEED_ENV"
+    ( umask 077; printf 'TESTUI_MQTT_PASSWORD="%s"\n' "$pw" > "$SEED_ENV" )
     sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED_ENV" "$ENV_FILE"
     echo "   seeded env file at $ENV_FILE (0600) — password pulled on-device from an existing hf service env."
   else
@@ -210,7 +218,7 @@ REMOTE
 
 echo ""
 echo ">> Done. testui deployed to ${SSH_TARGET} as systemd service '${SERVICE_NAME}'."
-echo "   UI:      http://${SSH_HOST}:8090   (bound to ${HTTP_ADDR})"
+echo "   UI:      http://${SSH_HOST##*@}:${HTTP_ADDR##*:}   (bound to ${HTTP_ADDR})"
 echo "   Logs:    ssh ${SSH_TARGET} 'journalctl -u ${SERVICE_NAME} -f'"
 echo "   Config:  ${CONFIG_FILE}"
 echo "   Secret:  ${ENV_FILE}  (set TESTUI_MQTT_PASSWORD if not seeded)"

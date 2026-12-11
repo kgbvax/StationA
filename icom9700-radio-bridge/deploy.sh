@@ -214,8 +214,8 @@ RemoveIPC=true
 CapabilityBoundingSet=
 AmbientCapabilities=
 ReadWritePaths=/var/lib/${SERVICE_NAME}
-# Resource ceiling. shari is the single shared host running every station
-# service; a leaky bridge with no limit could OOM the whole Pi and take the
+# Resource ceiling. The host runs many station services; a leaky
+# bridge with no limit could OOM the whole Pi and take the
 # entire station down (spid template). The UDP retransmit buffers and every
 # radio-silence-growable structure must stay bounded (plan R18).
 MemoryMax=256M

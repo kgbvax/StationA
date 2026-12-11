@@ -215,8 +215,8 @@ RemoveIPC=true
 CapabilityBoundingSet=
 AmbientCapabilities=
 ReadWritePaths=/var/lib/${SERVICE_NAME}
-# Resource ceilings. shari is the single shared host running every station
-# service; a leaky bridge with no limit could OOM the whole Pi and take the
+# Resource ceilings. The host runs many station services; a leaky
+# bridge with no limit could OOM the whole Pi and take the
 # entire station down.
 MemoryMax=256M
 TasksMax=64
@@ -257,7 +257,7 @@ elif [ "$PLACEHOLDER_IDS" = "1" ]; then
 else
   sudo install -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$SEED_CFG" "$CONFIG_FILE"
   echo "   seeded config at $CONFIG_FILE (0600, owner $SERVICE_USER)."
-  echo "   !! Verify the [[slot]] shelly_id values match your physical Sh plugs before relying on the bridge."
+  echo "   !! Verify the [[slot]] shelly_id values match your physical Shelly plugs before relying on the bridge."
 fi
 # Seed the EnvironmentFile ONCE too (holds the MQTT password).
 r_seed_once "$SEED_ENV" "$ENV_FILE" "$SERVICE_USER" "env file"

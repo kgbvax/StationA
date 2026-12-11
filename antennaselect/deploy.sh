@@ -279,7 +279,6 @@ if [ "$R_SEEDED" = 1 ]; then
   r_inject_toml_password "$CONFIG_FILE" \
     /etc/acom1200s-pa-bridge/acom1200s-pa-bridge.env \
     /etc/flexbridge/flexbridge.env \
-    /etc/hadiscovery/hadiscovery.env \
     /etc/tgxl-tuner-bridge/tgxl-tuner-bridge.env
 fi
 r_stop "$SERVICE_NAME"

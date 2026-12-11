@@ -204,7 +204,6 @@ RestrictSUIDSGID=true
 RemoveIPC=true
 CapabilityBoundingSet=
 AmbientCapabilities=
-ReadWritePaths=/var/lib/${SERVICE_NAME}
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=${SERVICE_NAME}

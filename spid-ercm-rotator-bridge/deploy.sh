@@ -275,7 +275,7 @@ StateDirectory=${SERVICE_NAME}
 # PrivateDevices (unlike the network-only bridges), so the unit takes
 # ultrabridge's serial grants, tgxl-tuner-bridge's remaining hardening with
 # MemoryMax/TasksMax, and wrc's RestrictAddressFamilies — the bridge both
-# opens /dev/ttyUSB* and LISTENS on TCP :${ROTCTLD_PORT} + UDP :${PSTROTATOR_PORT}.
+# opens /dev/ttyUSB* and LISTENS on TCP :${ROTCTLD_PORT} + UDP :${PSTROTATOR_PORT} + TCP :${GS232_PORT}.
 SupplementaryGroups=${SERIAL_GROUP}
 NoNewPrivileges=true
 ProtectSystem=strict
@@ -296,8 +296,8 @@ RemoveIPC=true
 CapabilityBoundingSet=
 AmbientCapabilities=
 ReadWritePaths=/var/lib/${SERVICE_NAME}
-# Resource ceilings. shari is the single shared host running every station
-# service; a leaky bridge with no limit could OOM the whole Pi and take the
+# Resource ceilings. The host runs many station services; a leaky
+# bridge with no limit could OOM the whole Pi and take the
 # entire station down.
 MemoryMax=256M
 TasksMax=64
@@ -365,7 +365,7 @@ echo "   Logs:    ssh ${SSH_TARGET} 'journalctl -u ${SERVICE_NAME} -f'"
 echo "   Config:  ${CONFIG_FILE}"
 echo "   Secret:  ${ENV_FILE}  (set SPID_ERCM_ROTATOR_BRIDGE_MQTT_PASSWORD if not seeded)"
 echo "   Topics:  muehle/uhf/az-rotator/{meta,state,status,cmd} + muehle/uhf/el-rotator/{meta,state,status,cmd}"
-echo "   Listeners: rotctld TCP :${ROTCTLD_PORT}, PstRotator UDP :${PSTROTATOR_PORT}"
+echo "   Listeners: rotctld TCP :${ROTCTLD_PORT}, PstRotator UDP :${PSTROTATOR_PORT}, GS-232B TCP :${GS232_PORT}"
 echo "   NOTE: an empty AZ_PORT/EL_PORT selects the in-process mock device per axis,"
 echo "   and mock telemetry publishes under the real slot addresses — pin the real"
 echo "   /dev/serial/by-id identities at the bench bring-up (AZ_PORT/EL_PORT) before"

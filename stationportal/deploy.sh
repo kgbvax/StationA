@@ -146,10 +146,10 @@ else
   pw=""
   for f in /etc/testui/testui.env \
            /etc/flexbridge/flexbridge.env \
-           /etc/acom1200s-pa-bridge/acom1200s-pa-bridge.env \
-           /etc/hadiscovery/hadiscovery.env ; do
+           /etc/acom1200s-pa-bridge/acom1200s-pa-bridge.env ; do
     sudo test -r "$f" || continue
-    v=$(sudo grep -hE '^[A-Z0-9_]*MQTT_PASSWORD=' "$f" 2>/dev/null | head -1 | sed -E 's/^[^=]*=//; s/^"(.*)"$/\1/')
+    # `|| true`: an env file without a password line must not end the block (pipefail).
+    v=$(sudo grep -hE '^[A-Z0-9_]*MQTT_PASSWORD=' "$f" 2>/dev/null | head -1 | sed -E 's/^[^=]*=//; s/^"(.*)"$/\1/') || true
     [ -n "$v" ] && pw="$v" && break
   done
   tmp=$(umask 077; mktemp)

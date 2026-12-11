@@ -187,4 +187,4 @@ REMOTE
 echo ""
 echo ">> Done. ultrabridge deployed to ${SSH_TARGET} as systemd service '${SERVICE_NAME}'."
 echo "   Logs:    ssh ${SSH_TARGET} 'journalctl -u ${SERVICE_NAME} -f'"
-echo "   Web UI:  http://${SSH_HOST%%@*}:${HTTP_ADDR##*:}/"
+echo "   Web UI:  http://${SSH_HOST##*@}:${HTTP_ADDR##*:}/"
