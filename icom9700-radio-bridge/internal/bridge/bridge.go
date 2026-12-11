@@ -158,7 +158,9 @@ type mqClient interface {
 	publish(topic string, qos byte, retained bool, payload []byte)
 	subscribe(topic string, qos byte, h func(payload []byte))
 	isConnected() bool
-	disconnect(qosMs uint)
+	// disconnectOffline publishes retained "offline" on statusTopic (bounded)
+	// and disconnects; see sharedmqtt.DisconnectOffline.
+	disconnectOffline(statusTopic string)
 }
 
 // New builds the bridge without a broker connection (tests wire a fake
@@ -238,8 +240,10 @@ func (p *pahoAdapter) subscribe(topic string, qos byte, h func(payload []byte)) 
 	}
 }
 
-func (p *pahoAdapter) isConnected() bool     { return p.cl.IsConnectionOpen() }
-func (p *pahoAdapter) disconnect(qosMs uint) { p.cl.Disconnect(qosMs) }
+func (p *pahoAdapter) isConnected() bool { return p.cl.IsConnectionOpen() }
+func (p *pahoAdapter) disconnectOffline(statusTopic string) {
+	sharedmqtt.DisconnectOffline(p.cl, statusTopic, 250)
+}
 
 // Start builds the paho client and connects. The initial connect is fatal
 // by design (§8.1 item 10): an unreachable broker returns an error so main
@@ -358,9 +362,8 @@ func (b *Bridge) Close() {
 		if b.opts.Monitor != nil {
 			b.opts.Monitor.Close()
 		}
-		if b.cli != nil && b.cli.isConnected() {
-			b.cli.publish(b.statusTopic, 1, true, []byte("offline"))
-			b.cli.disconnect(250)
+		if b.cli != nil {
+			b.cli.disconnectOffline(b.statusTopic)
 		}
 	})
 }

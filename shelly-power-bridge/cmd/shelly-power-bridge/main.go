@@ -104,7 +104,9 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 	nativeOnline := wire.OnlineTopic
 	nativeRPC := wire.CmdTopic
 
-	pub := &bridge.PahoPublisher{}
+	// The bounded wait keeps a broker that accepts the connection but stalls
+	// its PUBACKs from parking the slot's single jobs worker (review S1b).
+	pub := &sharedmqtt.PahoPublisher{WaitTimeout: 10 * time.Second}
 	cmd := &shellyCommander{command: wire.Command}
 
 	b := bridge.New(bridge.Config{

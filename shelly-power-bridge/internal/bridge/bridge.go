@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	sharedmqtt "codeberg.org/kgbvax/stationa/shared/mqtt"
 	schema "codeberg.org/kgbvax/stationa/shared/schema"
 )
 
@@ -105,7 +106,7 @@ type metaCommand struct {
 // SlotBridge owns one canonical power slot and publishes it to MQTT.
 type SlotBridge struct {
 	cfg Config
-	pub Publisher
+	pub sharedmqtt.Publisher
 	log Logger
 
 	mu     sync.RWMutex
@@ -116,7 +117,7 @@ type SlotBridge struct {
 }
 
 // New constructs a SlotBridge.
-func New(cfg Config, pub Publisher, log Logger) *SlotBridge {
+func New(cfg Config, pub sharedmqtt.Publisher, log Logger) *SlotBridge {
 	return &SlotBridge{cfg: cfg, pub: pub, log: log}
 }
 

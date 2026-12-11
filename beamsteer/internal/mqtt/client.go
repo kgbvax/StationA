@@ -191,11 +191,8 @@ func (c *Client) Close() {
 	if c == nil || c.client == nil {
 		return
 	}
-	if c.client.IsConnectionOpen() {
-		m := c.cfg.MQTT
-		c.client.Publish(schema.StatusTopic(m.Site, m.Station, m.Slot), 1, true, []byte("offline")).WaitTimeout(time.Second)
-		c.client.Disconnect(250)
-	}
+	m := c.cfg.MQTT
+	sharedmqtt.DisconnectOffline(c.client, schema.StatusTopic(m.Site, m.Station, m.Slot), 250)
 }
 
 // on returns a paho handler that hands the payload to f on the jobs worker.

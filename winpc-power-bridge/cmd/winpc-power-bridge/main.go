@@ -47,8 +47,6 @@ const (
 	publishTimeout = 10 * time.Second
 	// subTimeout bounds the OnConnect subscribe Wait (review S1f).
 	subTimeout = 10 * time.Second
-	// offlineTimeout bounds the explicit "offline" publish before suspend.
-	offlineTimeout = 5 * time.Second
 	// disconnectQuiesceMs lets paho flush in-flight packets on Disconnect.
 	disconnectQuiesceMs = 500
 	// logRotateBytes: a log file above this size is moved to <file>.1 at start.
@@ -268,13 +266,7 @@ func (s *session) disconnect() {
 	if c == nil {
 		return
 	}
-	if c.IsConnected() {
-		tok := c.Publish(s.statusTopic, 1, true, []byte("offline"))
-		if !tok.WaitTimeout(offlineTimeout) || tok.Error() != nil {
-			s.log.Warn("publish offline before disconnect failed", "err", tok.Error())
-		}
-	}
-	c.Disconnect(disconnectQuiesceMs)
+	sharedmqtt.DisconnectOffline(c, s.statusTopic, disconnectQuiesceMs)
 	s.setClient(nil)
 }
 
@@ -328,9 +320,7 @@ func (s *session) shutdown(ctx context.Context) error {
 
 func (s *session) options() *pahomqtt.ClientOptions {
 	cfg := s.cfg.MQTT
-	opts := pahomqtt.NewClientOptions()
-	opts.AddBroker(cfg.Broker)
-	opts.SetClientID(cfg.ClientID)
+	opts := sharedmqtt.Options(cfg.Broker, cfg.ClientID, s.statusTopic, 5*time.Second, s.log)
 	if cfg.User != "" {
 		opts.SetUsername(cfg.User)
 		opts.SetPassword(cfg.Password)
@@ -339,16 +329,12 @@ func (s *session) options() *pahomqtt.ClientOptions {
 	// this client while the PC sleeps — a sleep command must never be
 	// delivered late, after a wake.
 	opts.SetCleanSession(true)
-	opts.SetAutoReconnect(true)
-	opts.SetConnectRetry(true)
-	opts.SetConnectRetryInterval(5 * time.Second)
 	opts.SetMaxReconnectInterval(30 * time.Second)
 	opts.SetKeepAlive(30 * time.Second)
-	opts.SetWill(s.statusTopic, "offline", 1, true)
 
 	opts.OnConnect = func(c pahomqtt.Client) {
 		s.log.Info("MQTT (re)connected", "broker", cfg.Broker)
-		c.Publish(s.statusTopic, 1, true, []byte("online")) // no Wait on the OnConnect goroutine
+		sharedmqtt.PublishOnline(c, s.statusTopic)
 		sharedmqtt.Enqueue(s.jobs, func() {
 			s.b.PublishMeta()
 			s.b.PublishState()
@@ -364,9 +350,6 @@ func (s *session) options() *pahomqtt.ClientOptions {
 			s.log.Error("subscribe cmd failed", "topic", s.cmdTopic, "err", tok.Error())
 		}
 		s.subscribeActivity(c)
-	}
-	opts.OnConnectionLost = func(_ pahomqtt.Client, err error) {
-		s.log.Warn("MQTT connection lost", "err", err)
 	}
 	return opts
 }

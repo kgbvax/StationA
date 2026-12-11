@@ -159,10 +159,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	workCancel()
 	// The LWT only fires on an unclean drop; a clean stop announces offline
 	// itself (integration model §8.1 item 3).
-	if client.IsConnectionOpen() {
-		client.Publish(topics.Status, 1, true, []byte("offline")).WaitTimeout(2 * time.Second)
-	}
-	client.Disconnect(250)
+	sharedmqtt.DisconnectOffline(client, topics.Status, 250)
 	return ctx.Err()
 }
 

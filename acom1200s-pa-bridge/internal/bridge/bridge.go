@@ -13,6 +13,7 @@ import (
 	"acom1200s-pa-bridge/internal/acom"
 	"acom1200s-pa-bridge/internal/ha"
 
+	sharedmqtt "codeberg.org/kgbvax/stationa/shared/mqtt"
 	schema "codeberg.org/kgbvax/stationa/shared/schema"
 )
 
@@ -59,7 +60,7 @@ type Logger interface {
 // Bridge owns the canonical PA state and publishes it to MQTT.
 type Bridge struct {
 	cfg Config
-	pub Publisher
+	pub sharedmqtt.Publisher
 	log Logger
 	dev ha.Device
 
@@ -180,7 +181,7 @@ type metaCommand struct {
 type cmdPayload = schema.CmdPayload
 
 // New constructs a Bridge.
-func New(cfg Config, pub Publisher, log Logger) *Bridge {
+func New(cfg Config, pub sharedmqtt.Publisher, log Logger) *Bridge {
 	serial := cfg.DeviceSerial
 	if serial == "" {
 		serial = "acom-1200s"

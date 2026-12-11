@@ -126,10 +126,7 @@ func (c *Client) Close() {
 		return
 	}
 	c.cancel()
-	if c.client.IsConnectionOpen() {
-		c.publishString(c.selfTopic("status"), "offline", 1, true)
-		c.client.Disconnect(250)
-	}
+	sharedmqtt.DisconnectOffline(c.client, c.selfTopic("status"), 250)
 }
 
 // syncSettle is how long after subscribing the sync pass waits before sweeping. The broker

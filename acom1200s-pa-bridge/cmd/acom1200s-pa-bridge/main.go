@@ -70,7 +70,7 @@ func run(ctx context.Context, cfg config.Config, debug bool, log *slog.Logger) e
 	// Construct the publisher and bridge before connecting MQTT so the /cmd
 	// handler is wired before OnConnect fires. pub.Client is assigned once the
 	// paho client exists; bridge.New only needs the Publisher interface.
-	pub := &bridge.PahoPublisher{}
+	pub := &sharedmqtt.PahoPublisher{}
 
 	dev := acom.New(cfg.Serial.Port, cfg.Serial.AvgTimeMs, debug, adapter)
 
@@ -135,46 +135,35 @@ func run(ctx context.Context, cfg config.Config, debug bool, log *slog.Logger) e
 // connectMQTT's signature independent of bridge construction order.
 var cmdHandler = func(payload []byte) {}
 
+// subTimeout bounds each OnConnect subscribe Wait (review S1f).
+const subTimeout = 10 * time.Second
+
 // connectMQTT establishes the MQTT connection with a Last Will that marks the
 // bridge offline, and subscribes to the /cmd topic on (re)connect. The initial
 // Connect is ctx-aware: paho's Connect()/Wait() blocks ignoring our context, so
 // without this a SIGTERM while the broker is unreachable (or auth is failing)
 // can't interrupt the connect and systemd must SIGKILL after TimeoutStopSec.
 func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (pahomqtt.Client, error) {
-	opts := pahomqtt.NewClientOptions()
-	opts.AddBroker(cfg.MQTT.Broker)
 	clientID := cfg.MQTT.ClientID
 	if clientID == "" {
-		slot := cfg.MQTT.Slot
-		if slot == "" {
-			slot = "pa"
-		}
-		clientID = cfg.MQTT.Site + "-" + cfg.MQTT.Station + "-" + slot
+		// Derived from the slot address (model §8), so a duplicate connection
+		// is diagnosable on the broker.
+		clientID = cfg.MQTT.Site + "-" + cfg.MQTT.Station + "-" + slotName(cfg)
 	}
-	opts.SetClientID(clientID)
+	avail := availabilityTopic(cfg)
+	cmd := cmdTopic(cfg)
+	opts := sharedmqtt.Options(cfg.MQTT.Broker, clientID, avail, 5*time.Second, log)
 	if cfg.MQTT.User != "" {
 		opts.SetUsername(cfg.MQTT.User)
 		opts.SetPassword(cfg.MQTT.Password)
 	}
-	opts.SetAutoReconnect(true)
-	opts.SetConnectRetry(true)
-	opts.SetConnectRetryInterval(5 * time.Second)
-
-	avail := availabilityTopic(cfg)
-	cmd := cmdTopic(cfg)
-	opts.SetWill(avail, "offline", 1, true)
 	opts.OnConnect = func(c pahomqtt.Client) {
-		c.Publish(avail, 1, true, []byte("online"))
+		sharedmqtt.PublishOnline(c, avail)
 		log.Info("MQTT (re)connected, published online LWT")
-		// /cmd is not retained; resubscribe on every reconnect. Bounded Wait
-		// (review S1f): a stalled SUBACK must not park paho's OnConnect
-		// goroutine forever.
-		if tok := c.Subscribe(cmd, 1, cmdMessageHandler(log, func(p []byte) { cmdHandler(p) })); !tok.WaitTimeout(10*time.Second) || tok.Error() != nil {
-			log.Warn("subscribe cmd failed", "err", tok.Error())
-		}
-	}
-	opts.OnConnectionLost = func(_ pahomqtt.Client, err error) {
-		log.Warn("MQTT connection lost", "err", err)
+		// /cmd is not retained; resubscribe on every reconnect. A retained
+		// set_mode standby once dropped the PA out of operate at a restart:
+		// CmdHandler drops retained deliveries.
+		sharedmqtt.Subscribe(c, cmd, 1, sharedmqtt.CmdHandler(log, func(p []byte) { cmdHandler(p) }), subTimeout, log)
 	}
 
 	client := pahomqtt.NewClient(opts)
@@ -187,27 +176,6 @@ func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (paho
 		return nil, err
 	}
 	return client, nil
-}
-
-// cmdMessageHandler wraps dispatch as the /cmd subscription callback. /cmd is
-// intent, not state: a retained message is a stale command that the broker
-// replays on every (re)subscribe, so acting on it would re-fire it on each
-// bridge restart or reconnect (a retained set_mode standby once dropped the PA
-// out of operate at a restart). Retained deliveries are dropped. An empty
-// payload is the clear-retained echo, not a command, and is ignored silently.
-func cmdMessageHandler(log *slog.Logger, dispatch func([]byte)) pahomqtt.MessageHandler {
-	return func(_ pahomqtt.Client, m pahomqtt.Message) {
-		if m.Retained() {
-			log.Warn("ignoring retained /cmd (stale intent; /cmd must not be retained)", "topic", m.Topic())
-			return
-		}
-		if len(m.Payload()) == 0 {
-			return
-		}
-		// Runs in paho's goroutine; the bridge only touches serial via the
-		// Commander (acom.Device), which guards all writes under its mutex.
-		dispatch(m.Payload())
-	}
 }
 
 // serialLoop opens the serial port, runs the telemetry loop, and restarts on
@@ -297,21 +265,21 @@ func runOnce(ctx context.Context, cfg config.Config, b *bridge.Bridge, dev *acom
 }
 
 // availabilityTopic returns the LWT topic: <site>/<station>/<slot>/status.
-func availabilityTopic(cfg config.Config) string {
-	slot := cfg.MQTT.Slot
-	if slot == "" {
-		slot = "pa"
+// slotName returns the configured slot, default "pa".
+func slotName(cfg config.Config) string {
+	if cfg.MQTT.Slot == "" {
+		return "pa"
 	}
-	return schema.StatusTopic(cfg.MQTT.Site, cfg.MQTT.Station, slot)
+	return cfg.MQTT.Slot
+}
+
+func availabilityTopic(cfg config.Config) string {
+	return schema.StatusTopic(cfg.MQTT.Site, cfg.MQTT.Station, slotName(cfg))
 }
 
 // cmdTopic returns the /cmd topic: <site>/<station>/<slot>/cmd.
 func cmdTopic(cfg config.Config) string {
-	slot := cfg.MQTT.Slot
-	if slot == "" {
-		slot = "pa"
-	}
-	return schema.CmdTopic(cfg.MQTT.Site, cfg.MQTT.Station, slot)
+	return schema.CmdTopic(cfg.MQTT.Site, cfg.MQTT.Station, slotName(cfg))
 }
 
 func scaleBackoff(cur, max time.Duration) time.Duration {

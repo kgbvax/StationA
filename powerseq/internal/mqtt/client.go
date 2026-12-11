@@ -188,10 +188,7 @@ func (c *Client) Close() {
 	if c == nil || c.client == nil {
 		return
 	}
-	if c.client.IsConnectionOpen() {
-		c.client.Publish(c.seq.SelfBase()+"/status", 1, true, []byte("offline"))
-		c.client.Disconnect(250)
-	}
+	sharedmqtt.DisconnectOffline(c.client, c.seq.SelfBase()+"/status", 250)
 }
 
 func (c *Client) setConnected(v bool) {

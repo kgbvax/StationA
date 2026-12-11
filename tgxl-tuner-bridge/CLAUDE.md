@@ -51,7 +51,7 @@ silence ends the run (dead link) and the loop reconnects; `/status` stays `onlin
   tablets with an old APK).
 - `fwd`/`swr` are converted from the API's dBm / return-loss-in-dB (`protocol.go`). **Units are from
   the PDF only; verify live with a known carrier** (`printf 'C1|info\nC2|status\n' | nc 192.168.1.145 9010`).
-- `/cmd` is not retained.
+- `/cmd` is not retained. The bridge drops a retained `/cmd` delivery (Warn) and an empty payload (`shared/mqtt` `CmdHandler`).
 
 ## HAZARD: tune and the PA
 

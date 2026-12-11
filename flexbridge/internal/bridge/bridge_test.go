@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"codeberg.org/kgbvax/stationa/shared/mqtt/memopub"
 	"flexbridge/internal/flexradio"
 	"flexbridge/internal/ha"
 )
@@ -25,9 +26,9 @@ func (l *testLogger) Debugf(f string, a ...any) {}
 
 const testStateTopic = "test/hf/radio/state"
 
-func newTestBridge(t *testing.T) (*Bridge, *MemoPublisher) {
+func newTestBridge(t *testing.T) (*Bridge, *memopub.Recorder) {
 	t.Helper()
-	pub := NewMemoPublisher()
+	pub := memopub.New()
 	cfg := Config{
 		Site:               "test",
 		Station:            "hf",
@@ -42,7 +43,7 @@ func newTestBridge(t *testing.T) (*Bridge, *MemoPublisher) {
 }
 
 // lastState finds the last published state snapshot at the given topic.
-func lastState(msgs []MemoMsg, topic string) (statePayload, bool) {
+func lastState(msgs []memopub.Msg, topic string) (statePayload, bool) {
 	var snap statePayload
 	found := false
 	for _, m := range msgs {
@@ -257,7 +258,7 @@ func TestBridge_DriveStatus(t *testing.T) {
 // publish a /state snapshot with device_online=true so the bus sees the radio
 // link come up — /status is MQTT/LWT bridge liveness, not the radio link.
 func TestBridge_DeviceOnlineOnSetDevice(t *testing.T) {
-	pub := NewMemoPublisher()
+	pub := memopub.New()
 	cfg := Config{Site: "test", Station: "hf", Slot: "radio", DiscoveryPrefix: "homeassistant", AvailTopic: "test/hf/radio/status"}
 	b := New(cfg, pub, &testLogger{t})
 
@@ -309,7 +310,7 @@ func TestBridge_DeviceOfflineOnReset(t *testing.T) {
 // advertise device_online so hadiscovery/testui render a radio-link pill.
 func TestBridge_MetaExposesDeviceOnline(t *testing.T) {
 	_, pub := newTestBridge(t)
-	var metaMsg *MemoMsg
+	var metaMsg *memopub.Msg
 	for i := range pub.Messages() {
 		m := pub.Messages()[i]
 		if m.Topic == "test/hf/radio/meta" {
@@ -392,7 +393,7 @@ func TestBridge_Discovery_UsesValueTemplate(t *testing.T) {
 
 func TestBridge_MetaTopic(t *testing.T) {
 	_, pub := newTestBridge(t)
-	var metaMsg *MemoMsg
+	var metaMsg *memopub.Msg
 	for i := range pub.Messages() {
 		m := pub.Messages()[i]
 		if m.Topic == "test/hf/radio/meta" {
@@ -490,7 +491,7 @@ func TestBridge_StateTopicAddress(t *testing.T) {
 	t.Errorf("expected state publish at %q, got topics: %v", testStateTopic, topicList(pub.Messages()))
 }
 
-func topicList(msgs []MemoMsg) []string {
+func topicList(msgs []memopub.Msg) []string {
 	var out []string
 	for _, m := range msgs {
 		out = append(out, m.Topic)
@@ -1152,7 +1153,7 @@ func TestHandleDVK_Memories(t *testing.T) {
 // state fields are advertised.
 func TestBridge_MetaExposesDVK(t *testing.T) {
 	_, pub := newTestBridge(t)
-	var metaMsg *MemoMsg
+	var metaMsg *memopub.Msg
 	for i := range pub.Messages() {
 		m := pub.Messages()[i]
 		if m.Topic == "test/hf/radio/meta" {
@@ -1410,7 +1411,7 @@ func TestBridge_StateHeartbeat(t *testing.T) {
 }
 
 // countFrom counts state-topic publishes in the memo publisher.
-func countFrom(msgs []MemoMsg) int {
+func countFrom(msgs []memopub.Msg) int {
 	n := 0
 	for _, m := range msgs {
 		if m.Topic == testStateTopic {

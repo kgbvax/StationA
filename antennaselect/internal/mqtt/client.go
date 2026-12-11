@@ -274,10 +274,7 @@ func (c *Client) Close() {
 	}
 	// Stop the worker first so no reconcile/publish work races with shutdown.
 	c.cancel()
-	if c.client.IsConnectionOpen() {
-		c.publishString(c.selfTopic("status"), "offline", 1, true)
-		c.client.Disconnect(250)
-	}
+	sharedmqtt.DisconnectOffline(c.client, c.selfTopic("status"), 250)
 }
 
 // idleLoop periodically re-checks the idle timeout so the antenna grounds even when the

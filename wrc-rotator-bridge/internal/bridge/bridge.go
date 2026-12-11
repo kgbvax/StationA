@@ -14,6 +14,7 @@ import (
 
 	schema "codeberg.org/kgbvax/stationa/shared/schema"
 
+	sharedmqtt "codeberg.org/kgbvax/stationa/shared/mqtt"
 	"wrc-rotator-bridge/internal/rotor"
 )
 
@@ -55,7 +56,7 @@ type Logger interface {
 // Bridge owns the canonical rotator state and publishes it to MQTT.
 type Bridge struct {
 	cfg Config
-	pub Publisher
+	pub sharedmqtt.Publisher
 	log Logger
 
 	// pubMu serializes "snapshot + publish" for /state. HandleTelemetry (WRC
@@ -150,7 +151,7 @@ type cmdPayload struct {
 }
 
 // New constructs a Bridge.
-func New(cfg Config, pub Publisher, log Logger) *Bridge {
+func New(cfg Config, pub sharedmqtt.Publisher, log Logger) *Bridge {
 	return &Bridge{cfg: cfg, pub: pub, log: log}
 }
 
@@ -165,12 +166,12 @@ func (b *Bridge) PublishMeta() {
 // PahoPublisher.Client has not yet been assigned — OnConnect fires during the
 // initial Connect(), before connectMQTT returns and wires pub.Client.
 func (b *Bridge) PublishMetaVia(c pahomqtt.Client) {
-	b.publishMetaWith(&PahoPublisher{Client: c})
+	b.publishMetaWith(&sharedmqtt.PahoPublisher{Client: c})
 }
 
 // publishMetaWith builds and publishes the retained /meta birth certificate
 // through pub. Called on (re)connect so the certificate is always fresh.
-func (b *Bridge) publishMetaWith(pub Publisher) {
+func (b *Bridge) publishMetaWith(pub sharedmqtt.Publisher) {
 	b.mu.RLock()
 	loc := b.cfg.Location
 	host := b.cfg.Host

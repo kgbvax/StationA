@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"codeberg.org/kgbvax/stationa/shared/mqtt/memopub"
 	"tgxl-tuner-bridge/internal/tgxl"
 )
 
@@ -42,8 +43,8 @@ func (f *fakeCmd) SetOperate(v bool) error {
 func (f *fakeCmd) SetAntenna(n int) error { return f.add("ant:" + string(rune('0'+n))) }
 func (f *fakeCmd) Tune() error            { return f.add("tune") }
 
-func newBridge(c Commander) (*Bridge, *MemoPublisher) {
-	p := NewMemoPublisher()
+func newBridge(c Commander) (*Bridge, *memopub.Recorder) {
+	p := memopub.New()
 	return New(Config{Site: "muehle", Station: "hf", Slot: "tuner", DeviceModel: "Tuner Genius XL",
 		DeviceLink: "ethernet", Commander: c}, p, nopLog{}), p
 }

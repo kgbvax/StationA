@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"codeberg.org/kgbvax/stationa/shared/mqtt/memopub"
 	"flexbridge/internal/flexradio"
 )
 
@@ -195,7 +196,7 @@ func TestBridge_NoSplitWithoutTxFlag(t *testing.T) {
 // and the split slice is removed (collapseSplit), unless the configuration
 // allows a cross-band split.
 
-func newSplitBridge(t *testing.T, allowCross bool) (*Bridge, *MemoPublisher, *fakeCommander) {
+func newSplitBridge(t *testing.T, allowCross bool) (*Bridge, *memopub.Recorder, *fakeCommander) {
 	t.Helper()
 	b, pub := newTestBridge(t)
 	b.cfg.AllowCrossBandSplit = allowCross

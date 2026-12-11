@@ -219,10 +219,7 @@ func (c *Client) Close() {
 	// Stop the worker first so no cmd/HA-birth work (which does serial I/O + publishes)
 	// races with shutdown.
 	c.cancel()
-	if c.client.IsConnectionOpen() {
-		c.publishString(c.statusTopic(), "offline", 1, true)
-		c.client.Disconnect(250)
-	}
+	sharedmqtt.DisconnectOffline(c.client, c.statusTopic(), 250)
 }
 
 // onConnect is the connect ritual, run by paho on its own goroutine on every

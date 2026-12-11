@@ -244,7 +244,7 @@ All components follow these shared conventions:
    `<devtag>` is the device family/control interface (e.g. `tgxl-tuner-bridge`)
    (see `docs/conventions/naming.md`)
 9. **Shared module for cross-cutting plumbing** — the paho connect / background
-   job-queue (`shared/mqtt`) and topic helpers + `/cmd` `value`-key convention
+   job-queue, connect options, `/cmd` retained-drop guard and publisher (`shared/mqtt`) and topic helpers + `/cmd` `value`-key convention
    (`shared/schema`), the slog root handler + `Streak` (`shared/logging`), the PstRotator
    UDP listener (`shared/pstrotator`), the GS-232B TCP server (`shared/gs232`) and the ant-mode lock parser (`shared/antmode`) live in
    `codeberg.org/kgbvax/stationa/shared`, not duplicated

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"acom1200s-pa-bridge/internal/acom"
+	"codeberg.org/kgbvax/stationa/shared/mqtt/memopub"
 )
 
 // testLogger satisfies Logger by routing to the test log.
@@ -28,9 +29,9 @@ type fakeCommander struct {
 func (f *fakeCommander) SetMode(m string) error { f.modes = append(f.modes, m); return f.err }
 func (f *fakeCommander) SetBand(b string) error { f.bands = append(f.bands, b); return f.err }
 
-func newTestBridge(t *testing.T, cmd Commander, publishHA bool) (*Bridge, *MemoPublisher) {
+func newTestBridge(t *testing.T, cmd Commander, publishHA bool) (*Bridge, *memopub.Recorder) {
 	t.Helper()
-	pub := NewMemoPublisher()
+	pub := memopub.New()
 	cfg := Config{
 		Site:               "muehle",
 		Station:            "hf",
@@ -49,8 +50,8 @@ func newTestBridge(t *testing.T, cmd Commander, publishHA bool) (*Bridge, *MemoP
 }
 
 // lastMsg returns the last message published to topic.
-func lastMsg(msgs []MemoMsg, topic string) (MemoMsg, bool) {
-	var found MemoMsg
+func lastMsg(msgs []memopub.Msg, topic string) (memopub.Msg, bool) {
+	var found memopub.Msg
 	ok := false
 	for _, m := range msgs {
 		if m.Topic == topic {

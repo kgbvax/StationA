@@ -12,6 +12,7 @@ import (
 
 	"tgxl-tuner-bridge/internal/tgxl"
 
+	sharedmqtt "codeberg.org/kgbvax/stationa/shared/mqtt"
 	schema "codeberg.org/kgbvax/stationa/shared/schema"
 )
 
@@ -45,7 +46,7 @@ type Logger interface {
 // Bridge owns the canonical tuner state and publishes it to MQTT.
 type Bridge struct {
 	cfg Config
-	pub Publisher
+	pub sharedmqtt.Publisher
 	log Logger
 
 	mu       sync.RWMutex
@@ -154,7 +155,7 @@ type cmdPayload struct {
 }
 
 // New constructs a Bridge.
-func New(cfg Config, pub Publisher, log Logger) *Bridge {
+func New(cfg Config, pub sharedmqtt.Publisher, log Logger) *Bridge {
 	return &Bridge{cfg: cfg, pub: pub, log: log}
 }
 

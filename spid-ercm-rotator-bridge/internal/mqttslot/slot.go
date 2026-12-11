@@ -268,10 +268,7 @@ func (s *Slot) Close() {
 	if s.cancel != nil {
 		s.cancel()
 	}
-	if s.client != nil && s.client.IsConnectionOpen() {
-		s.publishStringVia(s.client, s.statusTopic, "offline", 1, true)
-		s.client.Disconnect(250)
-	}
+	sharedmqtt.DisconnectOffline(s.client, s.statusTopic, 250)
 }
 
 // ---------------------------------------------------------------------------

@@ -474,6 +474,18 @@ and no telemetry**. And `RunJobs` invokes each closure with a bare `f()` and **n
 `recover()`**: a job that panics still kills the worker goroutine. Both items are
 still open against the "must not do worse" bar.
 
+## [decision] Connection-lifecycle helpers in shared/mqtt (2026-12-11)
+
+`shared/mqtt` gained the connection-lifecycle pieces that were copied into each bridge:
+`Options` (broker, client ID, auto-reconnect, connect retry, the retained "offline" will,
+a Warn on a lost connection), `PublishOnline`, `Subscribe` (bounded Wait, Warn on
+failure), `CmdHandler` (drops a retained `/cmd` delivery and an empty payload), the
+`Publisher` interface with `PahoPublisher` (retained at QoS 1, optional bounded Wait),
+and the test recorder `shared/mqtt/memopub`. They follow the scope rules above:
+`Options` sets no credentials (the caller sets them from its own configuration), and
+the retry interval and the subscribe timeout are arguments from the component.
+`DisconnectOffline` keeps its fixed 2 s publish bound.
+
 ## [unique] Reference-implementation shape (non-normative, for design lineage)
 
 The deployed system centralizes these in a ~90-line shared package (`shared/mqtt`; the

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"codeberg.org/kgbvax/stationa/shared/mqtt/memopub"
 	"wrc-rotator-bridge/internal/rotor"
 )
 
@@ -23,9 +24,9 @@ func (f *fakeCommander) SetAz(az float64) error { f.sets = append(f.sets, az); r
 func (f *fakeCommander) Stop() error            { f.stops++; return f.err }
 func (f *fakeCommander) Jog(dir string) error   { f.jogs = append(f.jogs, dir); return f.err }
 
-func newTestBridge(t *testing.T) (*Bridge, *MemoPublisher, *fakeCommander) {
+func newTestBridge(t *testing.T) (*Bridge, *memopub.Recorder, *fakeCommander) {
 	t.Helper()
-	pub := NewMemoPublisher()
+	pub := memopub.New()
 	cmd := &fakeCommander{}
 	b := New(Config{
 		Site:        "muehle",
@@ -168,7 +169,7 @@ func TestHandleCommandSetAzMissingValue(t *testing.T) {
 }
 
 func TestHandleCommandNoCommander(t *testing.T) {
-	pub := NewMemoPublisher()
+	pub := memopub.New()
 	b := New(Config{Site: "muehle", Station: "hf", Slot: "rotator"}, pub, &testLogger{t})
 	// No commander configured: must not panic.
 	b.HandleCommand([]byte(`{"action":"stop"}`))
@@ -267,7 +268,7 @@ func (l *recLogger) Warnf(format string, args ...any) {
 	l.warns = append(l.warns, fmt.Sprintf(format, args...))
 }
 
-func lastState(t *testing.T, pub *MemoPublisher) map[string]any {
+func lastState(t *testing.T, pub *memopub.Recorder) map[string]any {
 	t.Helper()
 	msgs := pub.Messages()
 	if len(msgs) == 0 {
@@ -350,7 +351,7 @@ func TestHandleTelemetryDedupIncludesLock(t *testing.T) {
 func TestSetAzOverrideRouting(t *testing.T) {
 	newBridge := func(c Commander) *Bridge {
 		return New(Config{Site: "muehle", Station: "hf", Slot: "rotator", Commander: c},
-			NewMemoPublisher(), &testLogger{t})
+			memopub.New(), &testLogger{t})
 	}
 
 	oc := &overrideCommander{}
@@ -376,7 +377,7 @@ func TestLockRefusalNotLoggedAtWarn(t *testing.T) {
 	log := &recLogger{testLogger: testLogger{t}}
 	cmd := &fakeCommander{err: fmt.Errorf("gate: %w", rotor.ErrLocked)}
 	b := New(Config{Site: "muehle", Station: "hf", Slot: "rotator", Commander: cmd},
-		NewMemoPublisher(), log)
+		memopub.New(), log)
 	for _, p := range []string{
 		`{"action":"set_az","az":10}`, `{"action":"fwd"}`, `{"action":"rev"}`,
 	} {
@@ -396,7 +397,7 @@ func TestLockRefusalNotLoggedAtWarn(t *testing.T) {
 
 // blockingPublisher holds the first Publish until release is closed.
 type blockingPublisher struct {
-	*MemoPublisher
+	*memopub.Recorder
 	once             sync.Once
 	entered, release chan struct{}
 }
@@ -408,13 +409,13 @@ func (p *blockingPublisher) Publish(topic string, retained bool, payload []byte)
 		close(p.entered)
 		<-p.release
 	}
-	return p.MemoPublisher.Publish(topic, retained, payload)
+	return p.Recorder.Publish(topic, retained, payload)
 }
 
 // The lock loop (SetLock) and the WRC read loop (HandleTelemetry) publish on
 // different goroutines; the newer snapshot must be the one left retained.
 func TestConcurrentPublishesStayOrdered(t *testing.T) {
-	pub := &blockingPublisher{MemoPublisher: NewMemoPublisher(),
+	pub := &blockingPublisher{Recorder: memopub.New(),
 		entered: make(chan struct{}), release: make(chan struct{})}
 	b := New(Config{Site: "muehle", Station: "hf", Slot: "rotator"}, pub, &testLogger{t})
 
@@ -431,7 +432,7 @@ func TestConcurrentPublishesStayOrdered(t *testing.T) {
 	<-telDone
 	<-lockDone
 
-	if got := lastState(t, pub.MemoPublisher)["lock"]; got != "storm" {
+	if got := lastState(t, pub.Recorder)["lock"]; got != "storm" {
 		t.Fatalf("retained /state lock = %v, want storm (stale snapshot published last)", got)
 	}
 }

@@ -35,7 +35,7 @@ func (c *recClient) publish(topic string, _ byte, retain bool, payload []byte) {
 }
 func (c *recClient) subscribe(_ string, _ byte, h func(payload []byte)) { c.h = h }
 func (c *recClient) isConnected() bool                                  { return true }
-func (c *recClient) disconnect(_ uint)                                  {}
+func (c *recClient) disconnectOffline(string)                           {}
 
 func (c *recClient) sendCmd(payload []byte) {
 	if c.h != nil {

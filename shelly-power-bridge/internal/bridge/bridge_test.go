@@ -1,27 +1,10 @@
 package bridge
 
 import (
+	"codeberg.org/kgbvax/stationa/shared/mqtt/memopub"
 	"encoding/json"
 	"testing"
 )
-
-// MemoMsg is one captured publish.
-type MemoMsg struct {
-	Topic    string
-	Retained bool
-	Payload  []byte
-}
-
-// MemoPublisher records every publish; implements Publisher for tests.
-type MemoPublisher struct {
-	Msgs []MemoMsg
-}
-
-func (m *MemoPublisher) Publish(topic string, retained bool, payload []byte) error {
-	m.Msgs = append(m.Msgs, MemoMsg{Topic: topic, Retained: retained, Payload: payload})
-	return nil
-}
-func (m *MemoPublisher) IsConnected() bool { return true }
 
 // fakeCommander records /cmd dispatches without touching a Shelly.
 type fakeCommander struct {
@@ -40,9 +23,9 @@ func (l *testLogger) Infof(f string, a ...any) { l.t.Logf("INFO: "+f, a...) }
 func (l *testLogger) Warnf(f string, a ...any) { l.t.Logf("WARN: "+f, a...) }
 func (l *testLogger) Debugf(string, ...any)    {}
 
-func newTestBridge(t *testing.T, cmd Commander) (*SlotBridge, *MemoPublisher) {
+func newTestBridge(t *testing.T, cmd Commander) (*SlotBridge, *memopub.Recorder) {
 	t.Helper()
-	pub := &MemoPublisher{}
+	pub := memopub.New()
 	cfg := Config{
 		Site:            "muehle",
 		Station:         "power",
@@ -61,8 +44,8 @@ func newTestBridge(t *testing.T, cmd Commander) (*SlotBridge, *MemoPublisher) {
 	return b, pub
 }
 
-func lastMsg(msgs []MemoMsg, topic string) (MemoMsg, bool) {
-	var found MemoMsg
+func lastMsg(msgs []memopub.Msg, topic string) (memopub.Msg, bool) {
+	var found memopub.Msg
 	ok := false
 	for _, m := range msgs {
 		if m.Topic == topic {
@@ -76,7 +59,7 @@ func lastMsg(msgs []MemoMsg, topic string) (MemoMsg, bool) {
 func TestPublishMeta(t *testing.T) {
 	b, pub := newTestBridge(t, &fakeCommander{})
 	b.PublishMeta()
-	msg, ok := lastMsg(pub.Msgs, "muehle/power/master/meta")
+	msg, ok := lastMsg(pub.Messages(), "muehle/power/master/meta")
 	if !ok {
 		t.Fatal("no /meta published")
 	}
@@ -112,7 +95,7 @@ func TestPublishMeta(t *testing.T) {
 func TestHandleTelemetryStateSnapshot(t *testing.T) {
 	b, pub := newTestBridge(t, &fakeCommander{})
 	b.HandleTelemetry("on")
-	msg, ok := lastMsg(pub.Msgs, "muehle/power/master/state")
+	msg, ok := lastMsg(pub.Messages(), "muehle/power/master/state")
 	if !ok {
 		t.Fatal("no /state published")
 	}
@@ -137,7 +120,7 @@ func TestHandleTelemetryDedup(t *testing.T) {
 	b.HandleTelemetry("on")
 	b.HandleTelemetry("on") // unchanged → must not re-publish
 	stateCount := 0
-	for _, m := range pub.Msgs {
+	for _, m := range pub.Messages() {
 		if m.Topic == "muehle/power/master/state" {
 			stateCount++
 		}
@@ -154,7 +137,7 @@ func TestMarkDeviceOnlineKeepsPower(t *testing.T) {
 	b.HandleTelemetry("off")
 	b.MarkDeviceOffline("shelly online=false")
 	b.MarkDeviceOnline()
-	msg, ok := lastMsg(pub.Msgs, "muehle/power/master/state")
+	msg, ok := lastMsg(pub.Messages(), "muehle/power/master/state")
 	if !ok {
 		t.Fatal("no /state published")
 	}
@@ -210,7 +193,7 @@ func TestDisconnectedDoesNotPublishState(t *testing.T) {
 	b, pub := newTestBridge(t, &fakeCommander{})
 	b.SetConnected(false)
 	b.HandleTelemetry("on")
-	for _, m := range pub.Msgs {
+	for _, m := range pub.Messages() {
 		if m.Topic == "muehle/power/master/state" {
 			t.Error("must not publish /state while disconnected (LWT covers liveness)")
 		}

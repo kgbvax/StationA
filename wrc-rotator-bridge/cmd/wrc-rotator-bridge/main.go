@@ -72,7 +72,7 @@ func run(ctx context.Context, cfg config.Config, debug bool, log *slog.Logger) e
 	// Construct the publisher and bridge before connecting MQTT so the /cmd
 	// handler is wired before OnConnect fires. pub.Client is assigned once the
 	// paho client exists; bridge.New only needs the Publisher interface.
-	pub := &bridge.PahoPublisher{}
+	pub := &sharedmqtt.PahoPublisher{}
 
 	dev := rotor.New(cfg.Rotor.URL, debug, adapter)
 
@@ -238,36 +238,30 @@ var antModeHandler = func(payload []byte) {}
 // OnConnect callback calls it before subscribing to the ant-mode state.
 var antModeConnected = func() {}
 
+// subTimeout bounds each OnConnect subscribe Wait (review S1f).
+const subTimeout = 10 * time.Second
+
 // connectMQTT establishes the MQTT connection with a Last Will that marks the
 // bridge offline, and subscribes to the /cmd topic on (re)connect. The initial
 // Connect is ctx-aware: paho's Connect()/Wait() blocks ignoring our context, so
 // without this a SIGTERM while the broker is unreachable (or auth is failing)
 // can't interrupt the connect and systemd must SIGKILL after TimeoutStopSec.
 func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (pahomqtt.Client, error) {
-	opts := pahomqtt.NewClientOptions()
-	opts.AddBroker(cfg.MQTT.Broker)
 	clientID := cfg.MQTT.ClientID
 	if clientID == "" {
-		slot := cfg.MQTT.Slot
-		if slot == "" {
-			slot = "rotator"
-		}
-		clientID = cfg.MQTT.Site + "-" + cfg.MQTT.Station + "-" + slot
+		// Derived from the slot address (model §8), so a duplicate connection
+		// is diagnosable on the broker.
+		clientID = cfg.MQTT.Site + "-" + cfg.MQTT.Station + "-" + slotName(cfg)
 	}
-	opts.SetClientID(clientID)
+	avail := availabilityTopic(cfg)
+	cmd := cmdTopic(cfg)
+	opts := sharedmqtt.Options(cfg.MQTT.Broker, clientID, avail, 5*time.Second, log)
 	if cfg.MQTT.User != "" {
 		opts.SetUsername(cfg.MQTT.User)
 		opts.SetPassword(cfg.MQTT.Password)
 	}
-	opts.SetAutoReconnect(true)
-	opts.SetConnectRetry(true)
-	opts.SetConnectRetryInterval(5 * time.Second)
-
-	avail := availabilityTopic(cfg)
-	cmd := cmdTopic(cfg)
-	opts.SetWill(avail, "offline", 1, true)
 	opts.OnConnect = func(c pahomqtt.Client) {
-		c.Publish(avail, 1, true, []byte("online"))
+		sharedmqtt.PublishOnline(c, avail)
 		log.Info("MQTT (re)connected, published online LWT")
 		// Publish the retained /meta birth certificate on every (re)connect so
 		// hadiscovery (and any consumer) always sees a fresh certificate.
@@ -276,33 +270,16 @@ func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (paho
 		// any /cmd can (the gate also holds motion for a few seconds).
 		if am := antModeTopic(cfg); am != "" {
 			antModeConnected()
-			if tok := c.Subscribe(am, 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
+			sharedmqtt.Subscribe(c, am, 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
 				antModeHandler(m.Payload())
-			}); tok.Wait() && tok.Error() != nil {
-				log.Warn("subscribe ant-mode failed", "err", tok.Error())
-			}
+			}, subTimeout, log)
 		}
-		// /cmd is not retained; resubscribe on every reconnect.
-		if tok := c.Subscribe(cmd, 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
-			// A retained delivery is a replay of an old intent (e.g. a HA az
-			// write, which hadiscovery publishes retained): drop it so a
-			// reconnect never turns the rotator unattended (model §8 rule 1).
-			// Live publishes always arrive unretained.
-			if m.Retained() {
-				if len(m.Payload()) > 0 {
-					log.Warn("ignoring retained /cmd (stale intent; /cmd is one-shot)", "topic", m.Topic())
-				}
-				return
-			}
-			// Runs in paho's goroutine; cmdHandler only enqueues for the /cmd
-			// worker, which reaches the WRC through the lock gate.
-			cmdHandler(m.Payload())
-		}); tok.Wait() && tok.Error() != nil {
-			log.Warn("subscribe cmd failed", "err", tok.Error())
-		}
-	}
-	opts.OnConnectionLost = func(_ pahomqtt.Client, err error) {
-		log.Warn("MQTT connection lost", "err", err)
+		// /cmd is not retained; resubscribe on every reconnect. CmdHandler drops
+		// a retained replay (e.g. a HA az write, which hadiscovery publishes
+		// retained), so a reconnect never turns the rotator unattended (model
+		// §8 rule 1). cmdHandler runs in paho's goroutine and only enqueues for
+		// the /cmd worker, which reaches the WRC through the lock gate.
+		sharedmqtt.Subscribe(c, cmd, 1, sharedmqtt.CmdHandler(log, func(p []byte) { cmdHandler(p) }), subTimeout, log)
 	}
 
 	client := pahomqtt.NewClient(opts)
@@ -344,12 +321,16 @@ func wsLoop(ctx context.Context, cfg config.Config, b *bridge.Bridge, dev *rotor
 }
 
 // availabilityTopic returns the LWT topic: <site>/<station>/<slot>/status.
-func availabilityTopic(cfg config.Config) string {
-	slot := cfg.MQTT.Slot
-	if slot == "" {
-		slot = "rotator"
+// slotName returns the configured slot, default "rotator".
+func slotName(cfg config.Config) string {
+	if cfg.MQTT.Slot == "" {
+		return "rotator"
 	}
-	return schema.StatusTopic(cfg.MQTT.Site, cfg.MQTT.Station, slot)
+	return cfg.MQTT.Slot
+}
+
+func availabilityTopic(cfg config.Config) string {
+	return schema.StatusTopic(cfg.MQTT.Site, cfg.MQTT.Station, slotName(cfg))
 }
 
 // antModeTopic returns the antenna-mode slot's /state topic, or "" when the
@@ -363,11 +344,7 @@ func antModeTopic(cfg config.Config) string {
 
 // cmdTopic returns the /cmd topic: <site>/<station>/<slot>/cmd.
 func cmdTopic(cfg config.Config) string {
-	slot := cfg.MQTT.Slot
-	if slot == "" {
-		slot = "rotator"
-	}
-	return schema.CmdTopic(cfg.MQTT.Site, cfg.MQTT.Station, slot)
+	return schema.CmdTopic(cfg.MQTT.Site, cfg.MQTT.Station, slotName(cfg))
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) bool {

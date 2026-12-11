@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"codeberg.org/kgbvax/stationa/shared/mqtt/memopub"
 	"flexbridge/internal/flexradio"
 )
 
@@ -32,7 +33,7 @@ func (l *recLogger) Debugf(string, ...any)     {}
 // radio's code, so `journalctl -p warning` shows why the radio did not move.
 func TestHandleReply_RefusedTuneWarns(t *testing.T) {
 	log := &recLogger{}
-	b := New(Config{}, &MemoPublisher{}, log)
+	b := New(Config{}, memopub.New(), log)
 
 	b.HandleReply(flexradio.Reply{Seq: 9, Code: 0x50000016, Message: "not owner", Command: "slice tune 0 21.108300 autopan=1"})
 	if len(log.warns) != 1 {

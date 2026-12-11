@@ -12,6 +12,7 @@ import (
 	"flexbridge/internal/flexradio"
 	"flexbridge/internal/ha"
 
+	sharedmqtt "codeberg.org/kgbvax/stationa/shared/mqtt"
 	schema "codeberg.org/kgbvax/stationa/shared/schema"
 )
 
@@ -40,7 +41,7 @@ const DefaultStateHeartbeat = 5 * time.Second
 // All shared state is guarded by mu.
 type Bridge struct {
 	cfg Config
-	pub Publisher
+	pub sharedmqtt.Publisher
 	log Logger
 
 	mu          sync.RWMutex
@@ -265,7 +266,7 @@ type Logger interface {
 }
 
 // New constructs a Bridge.
-func New(cfg Config, pub Publisher, log Logger) *Bridge {
+func New(cfg Config, pub sharedmqtt.Publisher, log Logger) *Bridge {
 	if cfg.PowerLimitMechanism == "" {
 		cfg.PowerLimitMechanism = MechanismClamp
 	}

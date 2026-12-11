@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"codeberg.org/kgbvax/stationa/shared/mqtt/memopub"
 	"flexbridge/internal/flexradio"
 )
 
@@ -46,7 +47,7 @@ func TestPlanLimit(t *testing.T) {
 	}
 }
 
-func newLimitBridge(t *testing.T, mech string) (*Bridge, *MemoPublisher, *fakeCommander) {
+func newLimitBridge(t *testing.T, mech string) (*Bridge, *memopub.Recorder, *fakeCommander) {
 	t.Helper()
 	b, pub := newTestBridge(t)
 	b.cfg.PowerLimitMechanism = mech
