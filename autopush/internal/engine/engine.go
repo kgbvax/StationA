@@ -8,10 +8,10 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
-	"reflect"
 	"time"
 
 	schema "codeberg.org/kgbvax/stationa/shared/schema"
@@ -64,7 +64,7 @@ type Engine struct {
 	machine   *summary.Machine
 	tokens    tokens.Store
 	lastStart time.Time
-	saved     Persisted
+	saved     []byte
 
 	pushReady bool
 	jobs      chan job
@@ -92,9 +92,10 @@ func New(cfg config.Config, pub mqtt.Publisher, saver Saver, loaded *Persisted, 
 		e.machine = summary.NewMachine(&rec)
 		e.tokens = loaded.Tokens
 		e.lastStart = loaded.LastStart
-		e.saved = e.persisted()
+		e.saved, _ = json.Marshal(e.persisted())
 	} else {
 		e.machine = summary.NewMachine(nil)
+		e.saved, _ = json.Marshal(Persisted{})
 	}
 	return e
 }
@@ -124,9 +125,6 @@ func (e *Engine) RunSender(ctx context.Context, s Sender, do func(func())) {
 		}
 	}()
 }
-
-// SetConnected records the broker link.
-func (e *Engine) SetConnected(bool) {}
 
 // AutoOpStatus takes the 75auto /status payload.
 func (e *Engine) AutoOpStatus(p []byte) {
@@ -171,6 +169,7 @@ func (e *Engine) queue(a summary.Action) {
 		err     error
 		toks    []string
 	)
+	content := withUpdated(a.Content, now)
 	switch a.Kind {
 	case summary.Start:
 		toks = e.tokens.StartTokens()
@@ -180,22 +179,21 @@ func (e *Engine) queue(a summary.Action) {
 			e.machine.StartResult(false, now)
 			return
 		}
-		payload, err = apns.StartPayload(now, withUpdated(a.Content, now), a.StaleAt,
+		payload, err = apns.StartPayload(now, content, a.StaleAt,
 			map[string]string{"station": a.Station}, "75AUTO", startBody(a.Content))
 	case summary.Update:
 		toks = e.tokens.UpdateTokens()
 		if len(toks) == 0 {
 			return // no card on the phone that we can reach
 		}
-		payload, err = apns.UpdatePayload(now, withUpdated(a.Content, now), a.StaleAt)
+		payload, err = apns.UpdatePayload(now, content, a.StaleAt)
 	case summary.End:
 		toks = e.tokens.UpdateTokens()
-		// The update tokens belong to the ended card.
 		e.tokens.ClearUpdateTokens()
 		if len(toks) == 0 {
 			return
 		}
-		payload, err = apns.EndPayload(now, withUpdated(a.Content, now), a.DismissAt)
+		payload, err = apns.EndPayload(now, content, a.DismissAt)
 	}
 	if err != nil {
 		e.log.Error("card payload", "kind", a.Kind, "err", err)
@@ -282,28 +280,15 @@ func (e *Engine) persisted() Persisted {
 // persist writes the state file when the card or the tokens changed.
 func (e *Engine) persist() {
 	p := e.persisted()
-	if reflect.DeepEqual(p, e.saved) {
+	b, err := json.Marshal(p)
+	if err == nil && bytes.Equal(b, e.saved) {
 		return
 	}
 	if err := e.saver.Save(p); err != nil {
 		e.log.Error("state file not written", "err", err)
 		return
 	}
-	e.saved = clone(p)
-}
-
-// clone deep-copies p through JSON, so later changes to the tokens do not
-// alias the saved copy.
-func clone(p Persisted) Persisted {
-	b, err := json.Marshal(p)
-	if err != nil {
-		return p
-	}
-	var out Persisted
-	if json.Unmarshal(b, &out) != nil {
-		return p
-	}
-	return out
+	e.saved = b
 }
 
 // slotState is the own /state of the slot.

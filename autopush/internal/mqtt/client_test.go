@@ -13,7 +13,6 @@ import (
 
 type nopHandler struct{}
 
-func (nopHandler) SetConnected(bool)   {}
 func (nopHandler) AutoOpStatus([]byte) {}
 func (nopHandler) AutoOpState([]byte)  {}
 func (nopHandler) AutoOpBeat([]byte)   {}

@@ -105,21 +105,6 @@ const (
 	Backoff
 )
 
-// String names the outcome for logs.
-func (o Outcome) String() string {
-	switch o {
-	case OK:
-		return "ok"
-	case TokenGone:
-		return "token-gone"
-	case Drop:
-		return "drop"
-	case Backoff:
-		return "backoff"
-	}
-	return "outcome(" + strconv.Itoa(int(o)) + ")"
-}
-
 // Result is the answer to one send.
 type Result struct {
 	// Status is the HTTP status; 0 after a transport error.

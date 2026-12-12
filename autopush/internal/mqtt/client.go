@@ -31,7 +31,6 @@ const tickInterval = time.Second
 
 // Handler is what the jobs worker drives. Every method runs on the worker.
 type Handler interface {
-	SetConnected(up bool)
 	AutoOpStatus(payload []byte)
 	AutoOpState(payload []byte)
 	AutoOpBeat(payload []byte)
@@ -142,7 +141,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	return nil
 }
 
-// buildOptions is the paho configuration (separate so a test pins it).
+// buildOptions is the paho configuration.
 func (c *Client) buildOptions() *paho.ClientOptions {
 	log, pub, h, m := c.log, c.pub, c.h, c.cfg.MQTT
 	opts := paho.NewClientOptions()
@@ -160,8 +159,6 @@ func (c *Client) buildOptions() *paho.ClientOptions {
 	}
 	opts.SetAutoReconnect(true)
 	opts.SetConnectRetry(true)
-	// Clean session: every input is a retained snapshot or a live beat;
-	// nothing queued while we were away is worth replaying.
 	opts.SetCleanSession(true)
 	statusTopic := schema.StatusTopic(m.Site, m.Station, m.Slot)
 	opts.SetWill(statusTopic, "offline", 1, true)
@@ -170,13 +167,11 @@ func (c *Client) buildOptions() *paho.ClientOptions {
 		log.Info("MQTT (re)connected", "broker", m.Broker)
 		cl.Publish(statusTopic, 1, true, []byte("online")) // fire-and-forget: OnConnect must not block on it
 		pub.set(cl)
-		sharedmqtt.Enqueue(c.jobs, func() { h.SetConnected(true) })
 		c.subscribeAll(cl)
 		sharedmqtt.Enqueue(c.jobs, h.Republish)
 	}
 	opts.OnConnectionLost = func(_ paho.Client, err error) {
 		log.Warn("MQTT connection lost", "err", err)
-		sharedmqtt.Enqueue(c.jobs, func() { h.SetConnected(false) })
 	}
 	return opts
 }
