@@ -46,6 +46,7 @@ extension StationFixtures on BusStore {
     _logic('muehle/hf/discovery', {});
     _logic('muehle/hf/chase', {});
     _logic('muehle/hf/station-log', {});
+    _logic('muehle/hf/autopush', {});
     applyStatus('muehle/uhf/radio', 'online');
     applyState('muehle/uhf/radio', {
       'device_online': false, 'session_state': 'idle', 'freq_hz': 145212500, 'mode': 'fm',

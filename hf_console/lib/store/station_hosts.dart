@@ -38,6 +38,7 @@ const slotHosts = <String, SlotHost>{
   'muehle/hf/power-seq': SlotHost('powerseq', 'scmino'),
   'muehle/hf/discovery': SlotHost('hadiscovery', 'scmino'),
   'muehle/hf/chase': SlotHost('chase-queue', 'scmino'),
+  'muehle/hf/autopush': SlotHost('autopush', 'scmino'),
   'muehle/hf/station-log': SlotHost('station-log', 'scmino'),
   'muehle/uhf/radio': SlotHost('icom9700-radio-bridge', 'scmino'),
   'muehle/uhf/sat-track': SlotHost('oscarwatch-sattrack-bridge', 'scmino'),

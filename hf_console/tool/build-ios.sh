@@ -3,11 +3,11 @@ set -euo pipefail
 
 # Build a self-signed sideload IPA for hf_console on iPhone.
 #
-# Prerequisites (one-time, interactive — not scriptable):
-#   1. Open ios/Runner.xcworkspace in Xcode.
-#   2. Runner target → Signing & Capabilities → "Automatically manage signing"
-#      → pick your Apple ID as Team. (Free Apple ID = 7-day expiry; paid = 1 yr.)
-#   Do NOT commit your account-specific DEVELOPMENT_TEAM to a shared repo file.
+# Signing: the project commits the team ID (DEVELOPMENT_TEAM 8SXNY6X74V) of the
+# Runner and LiveActivityExtension targets, with automatic signing. A team ID is
+# not a secret. The push entitlement of the 75AUTO card needs a paid account.
+# To sign with another team, change DEVELOPMENT_TEAM of both targets in Xcode
+# and do not commit that change.
 #
 # Produces: build/ios/ipa/hf_console.ipa
 

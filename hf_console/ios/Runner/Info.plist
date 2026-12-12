@@ -8,6 +8,17 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Mühle HF</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>codeberg.kgbvax.hfConsole</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hfconsole</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -24,6 +35,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- A tap on the 75AUTO card opens hfconsole://75auto. LiveActivityPlugin
+	     hands it to Dart; the Flutter navigator must not handle it too. -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<!-- Direct unicast TCP to a LAN IP does not trigger the iOS 14+
@@ -32,6 +47,27 @@
 	     local-network access and costs nothing. -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Hf Console connects to your station's MQTT broker on the local network.</string>
+	<!-- The token upload to the relay autopush on scmino is plain HTTP, like
+	     MQTT. Local networking covers a LAN address, a Tailscale address and
+	     an unqualified Tailscale name; ts.net covers a full MagicDNS name.
+	     Tailscale encrypts that traffic. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>ts.net</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
