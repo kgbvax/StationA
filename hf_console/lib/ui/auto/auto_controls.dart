@@ -60,7 +60,10 @@ const autoControlsHeight = autoRowCardHeight + 4 + autoStopHeight;
 class AutoControls extends StatelessWidget {
   final bool targetMode;
 
-  const AutoControls({super.key, this.targetMode = true});
+  /// STOP TX as a solid red button in every state. For the phone.
+  final bool solidStop;
+
+  const AutoControls({super.key, this.targetMode = true, this.solidStop = false});
 
   @override
   Widget build(BuildContext context) {
@@ -69,13 +72,14 @@ class AutoControls extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (targetMode) ...const [AutoTargetMode(), SizedBox(height: 4)],
-        const SizedBox(
+        SizedBox(
           height: autoStopHeight,
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            // Arm CQ and Stop TX share the row in equal halves.
-            Expanded(child: _ArmCq()),
-            SizedBox(width: 4),
-            Expanded(child: _StopTx()),
+            // Arm CQ and Stop TX share the row in equal halves, or two fifths
+            // and three fifths with a solid Stop TX.
+            Expanded(flex: solidStop ? 2 : 1, child: const _ArmCq()),
+            const SizedBox(width: 4),
+            Expanded(flex: solidStop ? 3 : 1, child: _StopTx(solid: solidStop)),
           ]),
         ),
       ],
@@ -344,7 +348,9 @@ class _ArmCq extends StatelessWidget {
 
 /// Stop TX, always in view at the bottom of the column.
 class _StopTx extends StatelessWidget {
-  const _StopTx();
+  final bool solid;
+
+  const _StopTx({this.solid = false});
 
   @override
   Widget build(BuildContext context) {
@@ -358,9 +364,10 @@ class _StopTx extends StatelessWidget {
       // While 75auto transmits, the button has the enabled colors and a red
       // frame, no red fill. Else it has the disabled colors, but it still
       // takes a tap while on.
-      final Color label = hot ? AppTheme.txt : AppTheme.txtFaint;
+      final Color label = solid ? Colors.white : (hot ? AppTheme.txt : AppTheme.txtFaint);
       final style = AppTheme.actionButton().copyWith(
-        side: WidgetStatePropertyAll(BorderSide(width: hot ? 2 : 1.4, color: hot ? AppTheme.red : AppTheme.cardLine)),
+        backgroundColor: solid ? WidgetStatePropertyAll(on ? AppTheme.red : AppTheme.blend(AppTheme.red, 0.5)) : null,
+        side: WidgetStatePropertyAll(BorderSide(width: hot ? 2 : 1.4, color: solid || hot ? AppTheme.red : AppTheme.cardLine)),
         minimumSize: const WidgetStatePropertyAll(Size(48, autoStopHeight)),
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8, vertical: 2)),
       );

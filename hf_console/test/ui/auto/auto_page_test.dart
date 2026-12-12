@@ -167,7 +167,7 @@ void main() {
       expect(find.byKey(const ValueKey('auto-follow')), findsOneWidget);
       expect(find.byKey(const ValueKey('auto-stop-tx')), findsOneWidget);
       // The fixture has a proposal that waits, so NOW is marked.
-      expect(find.text('NOW !'), findsOneWidget);
+      expect(find.text('Now !'), findsOneWidget);
     });
 
     testWidgets('portrait phone: a tap on the busy map shows the other periods', (tester) async {
@@ -285,6 +285,13 @@ void main() {
       expect(_text(tester, 'auto-age'), isNot(contains('STALE')));
       await tester.pump(const Duration(milliseconds: 1000));
       expect(_text(tester, 'auto-age'), startsWith('DATA STALE · 6'));
+    });
+
+    testWidgets('portrait phone: the status block says what the station does', (tester) async {
+      await _pumpAuto(tester, device: _phonePortrait);
+      expect(_text(tester, 'auto-status-head'), 'Transmitting');
+      expect(find.byKey(const ValueKey('auto-transmit')), findsNothing);
+      expect(find.byKey(const ValueKey('auto-rate-value')), findsNothing);
     });
 
     testWidgets('portrait phone: the age shows only when the data is late', (tester) async {
