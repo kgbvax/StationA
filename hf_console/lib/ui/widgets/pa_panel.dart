@@ -377,12 +377,27 @@ class _Meter extends StatelessWidget {
                     left: 0,
                     width: fraction * w,
                     height: _barHeight,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: hotEnd ? [fillColor, fillColor, AppTheme.orange] : [fillColor, fillColor],
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      // The colors belong to the scale, not to the filled
+                      // part: the gradient spans the full bar width and the
+                      // fill only reveals it, so 1000 W is always orange.
+                      child: OverflowBox(
+                        alignment: Alignment.centerLeft,
+                        minWidth: w,
+                        maxWidth: w,
+                        child: Container(
+                          key: const ValueKey('pa-meter-fill'),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: hotEnd
+                                  ? [fillColor, fillColor, AppTheme.orange, AppTheme.red]
+                                  : [fillColor, fillColor],
+                              // 0..1200 W: neutral to 500 W, orange at 1000 W, red at 1200 W.
+                              stops: hotEnd ? const [0.0, 500 / 1200, 1000 / 1200, 1.0] : const [0.0, 1.0],
+                            ),
+                          ),
                         ),
-                        borderRadius: BorderRadius.circular(4),
                       ),
                     ),
                   ),
