@@ -7,7 +7,8 @@
 #   shared/deploy/dryrun.sh <component-dir> <capture-dir> [deploy.sh args...]
 #
 # The script puts fake `ssh`, `scp`, `rsync` and `go` commands first in PATH:
-#   - `go build -o X` writes a placeholder file X (nothing is compiled);
+#   - `go build -o X` writes a placeholder file X (nothing is compiled; the
+#     placeholder is removed again after the run);
 #     every go call is logged to <capture>/local.log.
 #   - `scp SRC... HOST:DEST` copies each SRC into <capture>/files/<basename of DEST>
 #     (or <basename of SRC> when DEST is a directory) and logs the call.
@@ -50,7 +51,12 @@ for a in "$@"; do
   [[ "$prev" == "-o" ]] && out="$a"
   prev="$a"
 done
-if [[ -n "$out" ]]; then mkdir -p "$(dirname "$out")"; echo "placeholder binary" > "$out"; fi
+if [[ -n "$out" ]]; then
+  mkdir -p "$(dirname "$out")"; echo "placeholder binary" > "$out"
+  # Recorded so that dryrun.sh removes it after the run: a placeholder left in
+  # dist/ breaks the next real `go build -o` with "not an object file".
+  case "$out" in /*) echo "$out" ;; *) echo "$PWD/$out" ;; esac >> "$DRYRUN_CAP/.placeholders"
+fi
 exit 0
 EOF
 
@@ -155,6 +161,13 @@ rc=$?
 set -e
 echo "deploy.sh exit $rc" >> "$CAP/local.log"
 rm -f "$CAP/.ssh-count"
+# Remove the placeholder binaries that the fake go wrote into the component.
+if [[ -f "$CAP/.placeholders" ]]; then
+  while IFS= read -r ph; do
+    [[ "$(cat "$ph" 2>/dev/null)" == "placeholder binary" ]] && rm -f "$ph"
+  done < "$CAP/.placeholders"
+  rm -f "$CAP/.placeholders"
+fi
 # Temp file names differ per run: normalize mktemp paths in the logs.
 for f in "$CAP/local.log" "$CAP/remote.log" "$CAP/remote.out"; do
   [[ -f "$f" ]] && sed -E -i '' "s#/(private/)?var/folders/[^ ]+/tmp\.[A-Za-z0-9]+#<TMP>#g; s#/tmp/tmp\.[A-Za-z0-9]+#<TMP>#g; s#$CAP/root##g; s#[0-9]{8}-[0-9]{6}#<TS>#g" "$f"
