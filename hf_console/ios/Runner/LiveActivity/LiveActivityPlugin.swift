@@ -37,10 +37,11 @@ final class LiveActivityPlugin: NSObject, FlutterSceneLifeCycleDelegate {
     switch call.method {
     case "setRelay":
       let url = call.arguments as? String ?? ""
+      let defaults = UserDefaults.standard
       if url.isEmpty {
-        UserDefaults.standard.removeObject(forKey: TokenUploader.relayURLKey)
-      } else {
-        UserDefaults.standard.set(url, forKey: TokenUploader.relayURLKey)
+        defaults.removeObject(forKey: TokenUploader.relayURLKey)
+      } else if url != defaults.string(forKey: TokenUploader.relayURLKey) {
+        defaults.set(url, forKey: TokenUploader.relayURLKey)
         if #available(iOS 17.2, *) {
           Task { @MainActor in TokenObserver.shared.relayChanged() }
         }

@@ -17,16 +17,12 @@ final class TokenUploader {
   static let deviceIdKey = "flutter.console_device_id"
 
   private let defaults: UserDefaults
-  private let environment: String
   private let session: URLSession
+  /// Read from the profile only when an upload goes out.
+  private lazy var environment = TokenUploader.apsEnvironment()
 
-  init(
-    defaults: UserDefaults = .standard,
-    environment: String = TokenUploader.apsEnvironment(),
-    session: URLSession = .shared
-  ) {
+  init(defaults: UserDefaults = .standard, session: URLSession = .shared) {
     self.defaults = defaults
-    self.environment = environment
     self.session = session
   }
 
@@ -38,7 +34,7 @@ final class TokenUploader {
     }
     var bytes = [UInt8](repeating: 0, count: 8)
     for i in bytes.indices { bytes[i] = UInt8.random(in: 0...255) }
-    let id = "hf-console-" + hex(Data(bytes))
+    let id = "hf-console-" + Data(bytes).hexString
     defaults.set(id, forKey: deviceIdKey)
     return id
   }
@@ -127,7 +123,9 @@ final class TokenUploader {
   }
 }
 
-/// The lowercase hex text of a token, as the relay expects it.
-func hex(_ data: Data) -> String {
-  data.map { String(format: "%02x", $0) }.joined()
+extension Data {
+  /// The lowercase hex text of a token, as the relay expects it.
+  var hexString: String {
+    map { String(format: "%02x", $0) }.joined()
+  }
 }

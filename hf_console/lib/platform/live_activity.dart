@@ -26,10 +26,6 @@ import 'presence_reminder.dart' show consolePageRequest;
 /// The port of the token endpoint of autopush (`autopush/deploy.sh`).
 const autopushPort = 8097;
 
-/// The host of the relay, the computer of autopush, when no broker host is
-/// stored.
-const autopushHost = 'scmino';
-
 /// The pages that a card URL may open: `hfconsole://<page>`.
 const _cardPages = {'75auto'};
 
@@ -39,8 +35,7 @@ bool get liveActivitySupported => !kIsWeb && defaultTargetPlatform == TargetPlat
 /// The base URL of the relay for the stored broker [brokerHost].
 String relayUrlFor(String? brokerHost) {
   final host = (brokerHost ?? '').trim();
-  final h = host.isEmpty ? stationHosts[autopushHost]!.address : host;
-  // An IPv6 address needs brackets in a URL.
+  final h = host.isEmpty ? stationHosts[slotHosts['muehle/hf/autopush']!.host]!.address : host;
   final bracketed = h.contains(':') && !h.startsWith('[') ? '[$h]' : h;
   return 'http://$bracketed:$autopushPort';
 }

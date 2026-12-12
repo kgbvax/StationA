@@ -66,8 +66,6 @@ struct AutoOpAttributes: ActivityAttributes {
       self.updated = updated
     }
 
-    // A missing key decodes to its empty value, so an older or newer relay
-    // never makes the card fail to decode.
     init(from decoder: Decoder) throws {
       let c = try decoder.container(keyedBy: CodingKeys.self)
       state = try c.decodeIfPresent(String.self, forKey: .state) ?? ""
@@ -83,16 +81,12 @@ struct AutoOpAttributes: ActivityAttributes {
       updated = try c.decodeIfPresent(Int64.self, forKey: .updated) ?? 0
     }
 
-    var presenceEndDate: Date? {
-      presenceEnd > 0 ? Date(timeIntervalSince1970: TimeInterval(presenceEnd)) : nil
-    }
+    var presenceEndDate: Date? { unixDate(presenceEnd) }
+    var offlineSinceDate: Date? { unixDate(offlineSince) }
+    var updatedDate: Date? { unixDate(updated) }
 
-    var offlineSinceDate: Date? {
-      offlineSince > 0 ? Date(timeIntervalSince1970: TimeInterval(offlineSince)) : nil
-    }
-
-    var updatedDate: Date? {
-      updated > 0 ? Date(timeIntervalSince1970: TimeInterval(updated)) : nil
+    private func unixDate(_ seconds: Int64) -> Date? {
+      seconds > 0 ? Date(timeIntervalSince1970: TimeInterval(seconds)) : nil
     }
   }
 

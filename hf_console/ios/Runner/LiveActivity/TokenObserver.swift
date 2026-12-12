@@ -23,7 +23,7 @@ final class TokenObserver {
     started = true
     Task {
       for await token in Activity<AutoOpAttributes>.pushToStartTokenUpdates {
-        self.startToken = hex(token)
+        self.startToken = token.hexString
         self.scheduleUpload()
       }
     }
@@ -41,19 +41,18 @@ final class TokenObserver {
     readCurrent()
   }
 
-  /// Dart gave a relay address; upload the current set to it.
   func relayChanged() {
     scheduleUpload()
   }
 
   private func readCurrent() {
     if let token = Activity<AutoOpAttributes>.pushToStartToken {
-      startToken = hex(token)
+      startToken = token.hexString
     }
     for activity in Activity<AutoOpAttributes>.activities {
       watch(activity)
       if let token = activity.pushToken {
-        updateTokens[activity.id] = hex(token)
+        updateTokens[activity.id] = token.hexString
       }
     }
     scheduleUpload()
@@ -63,12 +62,12 @@ final class TokenObserver {
     guard watched.insert(activity.id).inserted else { return }
     let id = activity.id
     if let token = activity.pushToken {
-      updateTokens[id] = hex(token)
+      updateTokens[id] = token.hexString
       scheduleUpload()
     }
     Task {
       for await token in activity.pushTokenUpdates {
-        self.updateTokens[id] = hex(token)
+        self.updateTokens[id] = token.hexString
         self.scheduleUpload()
       }
     }
@@ -81,13 +80,16 @@ final class TokenObserver {
     }
   }
 
-  /// Several tokens often arrive together; upload once for them.
+  /// Waits briefly, so tokens that arrive together give one upload. A new
+  /// token cancels only the wait, never a request that already started.
   private func scheduleUpload() {
     pendingUpload?.cancel()
     pendingUpload = Task {
       try? await Task.sleep(for: .milliseconds(500))
       if Task.isCancelled { return }
-      await uploader.upload(startToken: startToken, updateTokens: Array(updateTokens.values))
+      let start = startToken
+      let updates = Array(updateTokens.values)
+      Task { await uploader.upload(startToken: start, updateTokens: updates) }
     }
   }
 }

@@ -92,7 +92,6 @@ struct CardModel {
     busyPct = s.busyPct
     presenceEnd = s.presenceEndDate
     offline = s.offlineSince > 0
-    // One notice line, the most important first.
     if s.state == "ended" {
       notice = .ended
     } else if s.offlineSince > 0 {
@@ -236,7 +235,6 @@ private struct Readouts: View {
   }
 }
 
-/// Counts down on the phone between pushes (R2), so it needs no pushes.
 private struct Countdown: View {
   let end: Date
 
