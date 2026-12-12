@@ -87,6 +87,7 @@ can be built and run day to day.
 | working-station (opsotter `operating/working-station/`, not in this repo) | Working-station feed `hf/station-log/working`: the call keyed in DXLog or Log4OM, QRZ.com for a bare call. It took over this feed from station-log (retired 2026-11-13). The QSO record is now the opsotter log database | `muehle/hf/station-log` | logic slot (DXLog/Log4OM UDP) |
 | [beamsteer](beamsteer/) | Smart rotation: emulates PstRotator for the contest logger; flips the Ultrabeam 180° or rotates to the cheaper lobe | `muehle/hf/beam-steer` | logic slot (PstRotator UDP :12050) |
 | [antmode](antmode/) | Antenna-mode lock (normal/storm/maintenance) for the Ultrabeam and the HF rotator; polls NINA/DWD | `muehle/hf/ant-mode` | logic slot |
+| [autopush](autopush/) | Live Activity push relay: reads the 75auto slot and drives the 75AUTO card on the iPhone lock screen through APNs | `muehle/hf/autopush` | logic slot (APNs, token upload HTTP :8097) |
 | [icom9700-radio-bridge](icom9700-radio-bridge/) | IC-9700 UHF radio bridge (demand-driven RX audio capture; `park_radio` retune via rigctld-ic9700; read-only serial CI-V telemetry supported but disabled on scmino; no remote TX) | `muehle/uhf/radio` | LAN (RS-BA1, audio); CI-V via rigctld-ic9700 (park only) |
 | [spid-ercm-rotator-bridge](spid-ercm-rotator-bridge/) | Sat-ops az/el rotator bridge (SPID azimuth, GS-500 elevation via ERC-M); rotctld :4534, PstRotator UDP :12041, GS-232B TCP :4533 | `muehle/uhf/az-rotator`, `muehle/uhf/el-rotator` | Serial (Rot1Prog, GS-232B) |
 | [m5stamp-pol-ctrl](m5stamp-pol-ctrl/) | M5 Stamp PLC #2 firmware (X-Quad polarization; not yet flashed per `docs/known-issues.md`) | `muehle/uhf/pol-ctrl` | wifi (ESPHome) |
@@ -154,6 +155,7 @@ muehle/
     station-log/     ← working-station, in opsotter (working-station feed at station-log/working)
     beam-steer/      ← beamsteer        (smart rotation - PstRotator UDP emulator)
     ant-mode/        ← antmode          (antenna-mode lock: normal/storm/maintenance)
+    autopush/        ← autopush         (Live Activity push relay for 75auto)
     vhfcam/          ← vhfcam-restream  (VHF cam restreamer - minimal /status + /state)
   uhf/
     radio/           ← icom9700-radio-bridge (IC-9700 - RX audio; serial CI-V telemetry off on scmino)
