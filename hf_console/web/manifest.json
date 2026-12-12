@@ -1,6 +1,6 @@
 {
-    "name": "Mühle HF Console",
-    "short_name": "HF Console",
+    "name": "Bauwagen",
+    "short_name": "Bauwagen",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#121212",

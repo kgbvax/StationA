@@ -5,7 +5,8 @@ import '../theme.dart';
 /// A card of the 75AUTO page: a title strip on the pane color, with an
 /// optional item on the right, and the content below. In a fixed-height
 /// parent the content fills the rest. With [shrink] the card takes the
-/// height of its content.
+/// height of its content. An empty [title] without [trailing] draws no
+/// title strip.
 class AutoCard extends StatelessWidget {
   final String title;
   final Widget? trailing;
@@ -58,7 +59,10 @@ class AutoCard extends StatelessWidget {
       child: Column(
         mainAxisSize: shrink ? MainAxisSize.min : MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [head, if (shrink) child else Expanded(child: child)],
+        children: [
+          if (title.isNotEmpty || trailing != null) head,
+          if (shrink) child else Expanded(child: child),
+        ],
       ),
     );
   }

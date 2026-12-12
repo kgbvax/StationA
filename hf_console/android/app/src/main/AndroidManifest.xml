@@ -5,7 +5,7 @@
          same permission as a no-op for clarity. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="hf_console"
+        android:label="Bauwagen"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">

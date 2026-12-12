@@ -91,7 +91,7 @@ class _StartupSplashState extends State<StartupSplash> {
               ),
             ),
             const SizedBox(height: 20),
-            Text('Mühle HF', style: AppTheme.display(26)),
+            Text('Bauwagen', style: AppTheme.display(26)),
             const SizedBox(height: 10),
             Text(
               _connecting ? 'connecting to ${widget.host}:${widget.port}' : 'starting',

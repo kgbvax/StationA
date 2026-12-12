@@ -87,15 +87,27 @@ class BandSelector extends StatelessWidget {
         ),
     ];
     if (horizontal) {
+      // More than 6 pills go in two lines, so each pill on a phone is wide
+      // enough for the band name, the value, and the beam sector.
+      final perLine = rows.length > 6 ? (rows.length / 2).ceil() : rows.length;
+      final lines = [
+        for (var i = 0; i < rows.length; i += perLine) rows.sublist(i, (i + perLine).clamp(0, rows.length)),
+      ];
       return AutoCard(
         title: 'Band',
         shrink: true,
-        child: SizedBox(
-          height: 40,
-          child: Row(children: [
-            for (final r in rows) Expanded(child: Padding(padding: const EdgeInsets.all(2), child: r)),
-          ]),
-        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final line in lines)
+            SizedBox(
+              height: 40,
+              child: Row(children: [
+                for (var i = 0; i < perLine; i++)
+                  Expanded(
+                    child: i < line.length ? Padding(padding: const EdgeInsets.all(2), child: line[i]) : const SizedBox.shrink(),
+                  ),
+              ]),
+            ),
+        ]),
       );
     }
     return AutoCard(

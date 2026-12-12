@@ -6,13 +6,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'auto_op.dart' show parseAutoOpKey;
 
 /// The storage key of the 75auto command key (64 hex digits, contract §7.2).
-/// It is never in the APK. The operator enters it once in the gear sheet.
+/// The operator enters it once in the gear sheet, or a private build seeds
+/// it (see [buildSeed]).
 const autoOpKeyStorageKey = 'auto_op_key';
 
 /// Counts up after each write or removal of the 75auto command key, so an
 /// open 75AUTO page reads again whether a key is stored. It never carries
 /// the key.
 final autoOpKeyChanges = ValueNotifier<int>(0);
+
+/// Settings that a private build carries, from
+/// `--dart-define-from-file=provision.local.json` (git ignores that file).
+/// A normal build has none of them. The keys match the storage keys.
+const buildSeed = <String, String>{
+  'mqtt_host': String.fromEnvironment('mqtt_host'),
+  'mqtt_port': String.fromEnvironment('mqtt_port'),
+  'mqtt_user': String.fromEnvironment('mqtt_user'),
+  'mqtt_password': String.fromEnvironment('mqtt_password'),
+  autoOpKeyStorageKey: String.fromEnvironment(autoOpKeyStorageKey),
+};
+
+/// The storage key of the check value of the last applied [buildSeed].
+const seedMarkStorageKey = 'build_seed_mark';
 
 class CredentialStore {
   final _secure = const FlutterSecureStorage();
@@ -38,6 +53,7 @@ class CredentialStore {
       'station_callsign': prefs.getString('station_callsign'),
       'vhfcam_base_url': prefs.getString('vhfcam_base_url'),
       'presence_reminder_min': prefs.getString('presence_reminder_min'),
+      seedMarkStorageKey: prefs.getString(seedMarkStorageKey),
     };
   }
 
@@ -83,6 +99,31 @@ class CredentialStore {
       await prefs.remove(autoOpKeyStorageKey);
     }
     autoOpKeyChanges.value++;
+  }
+
+  /// Stores the values of [seed] once per seed. A private build carries the
+  /// station login, so it replaces stored values, also an old broker host
+  /// that the keychain kept from an earlier install. After that, a value that
+  /// the operator enters in the gear sheet stays until the seed changes.
+  /// Empty seed values are skipped.
+  Future<void> seedFromBuild([Map<String, String> seed = buildSeed]) async {
+    final present = {for (final e in seed.entries) if (e.value.isNotEmpty) e.key: e.value};
+    if (present.isEmpty) return;
+    final mark = _seedMark(present);
+    if ((await readAll())[seedMarkStorageKey] == mark) return;
+    final key = present.remove(autoOpKeyStorageKey);
+    if (key != null) await writeAutoOpKey(key);
+    await writeAll({...present, seedMarkStorageKey: mark});
+  }
+
+  /// A short check value of the seed, so the stored mark holds no secret.
+  static String _seedMark(Map<String, String> seed) {
+    final keys = seed.keys.toList()..sort();
+    var h = 0x811c9dc5;
+    for (final c in keys.map((k) => '$k=${seed[k]};').join().codeUnits) {
+      h = ((h ^ c) * 0x01000193) & 0xffffffff;
+    }
+    return h.toRadixString(16);
   }
 
   Future<void> writeAll(Map<String, String> values) async {

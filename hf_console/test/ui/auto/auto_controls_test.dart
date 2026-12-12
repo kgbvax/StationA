@@ -650,8 +650,13 @@ void main() {
   });
 
   group('phone END SESSION', () {
-    testWidgets('shows during a session, asks first, and sends end_session after yes', (tester) async {
+    testWidgets('shows in CONTROL during a session, asks first, and sends end_session after yes', (tester) async {
       final (_, mqtt) = await _pump(tester, phonePortrait: true);
+      // Not above the pinned buttons while there is nothing to say.
+      expect(_k('auto-phone-end-session'), findsNothing);
+      expect(_k('auto-phone-session-line'), findsNothing);
+      await tester.tap(_k('auto-phone-seg-control'));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(_k('auto-phone-end-session'), findsOneWidget);
       await tester.tap(_k('auto-phone-end-session'));
       await tester.pump(const Duration(milliseconds: 100));
@@ -673,11 +678,14 @@ void main() {
       doc['session'] = {...(doc['session'] as Map<String, dynamic>), 'state': 'ended'};
       await _pump(tester, doc: doc, phonePortrait: true);
       expect(_k('auto-phone-end-session'), findsNothing);
+      expect(_k('auto-phone-end-session-latched'), findsNothing);
     });
 
     testWidgets('a latched stop names the way on', (tester) async {
       await _pump(tester, doc: {...busyAutoOpDoc(), 'latched': true, 'stop_reason': 'operator stop'}, phonePortrait: true);
       expect(_line(tester, 'auto-phone-session-line'), 'STOPPED · operator stop · END SESSION, then Start to go on.');
+      // The next step sits next to the line.
+      expect(_k('auto-phone-end-session-latched'), findsOneWidget);
     });
   });
 }

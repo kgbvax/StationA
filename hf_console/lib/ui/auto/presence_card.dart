@@ -60,7 +60,11 @@ Color presenceColor(int leftMs, AutoLive live) {
 }
 
 class PresenceCard extends StatelessWidget {
-  const PresenceCard({super.key});
+  /// A lower row with smaller text and no title, for the phone. The title
+  /// strip still shows the result of the last touch.
+  final bool compact;
+
+  const PresenceCard({super.key, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +124,7 @@ class PresenceCard extends StatelessWidget {
 
         return AutoCard(
           key: const ValueKey('auto-presence-card'),
-          title: 'Auto · presence',
+          title: compact ? '' : 'Auto · presence',
           shrink: true,
           trailing: feedback == null
               ? null
@@ -137,7 +141,7 @@ class PresenceCard extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(4),
             child: SizedBox(
-              height: presenceButtonHeight,
+              height: compact ? 48 : presenceButtonHeight,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -150,7 +154,7 @@ class PresenceCard extends StatelessWidget {
                           value,
                           key: const ValueKey('auto-presence-left'),
                           maxLines: 1,
-                          style: AppTheme.mono(34, color: color, weight: FontWeight.w700).copyWith(height: 1.0),
+                          style: AppTheme.mono(compact ? 24 : 34, color: color, weight: FontWeight.w700).copyWith(height: 1.0),
                         ),
                       ),
                     ),
@@ -169,7 +173,7 @@ class PresenceCard extends StatelessWidget {
                               }
                             : null,
                         style: AppTheme.actionButton().copyWith(
-                          minimumSize: const WidgetStatePropertyAll(Size(48, presenceButtonHeight)),
+                          minimumSize: WidgetStatePropertyAll(Size(48, compact ? 48 : presenceButtonHeight)),
                           padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
                           side: WidgetStatePropertyAll(
                             BorderSide(
@@ -186,7 +190,7 @@ class PresenceCard extends StatelessWidget {
                           child: Text(
                             'RENEW PRESENCE',
                             style: AppTheme.display(
-                              17,
+                              compact ? 14 : 17,
                               color: on ? AppTheme.blend(AppTheme.accent, 0.9) : AppTheme.txtFaint,
                               weight: FontWeight.w700,
                               letterSpacing: 0.06,

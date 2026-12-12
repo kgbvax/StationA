@@ -53,3 +53,6 @@ app.*.map.json
 # Per-developer macOS signing overrides (see macos/Runner/Configs/Developer.xcconfig.example;
 # the Apple team ID must not be committed — see CLAUDE.md)
 /macos/Runner/Configs/Developer.xcconfig
+
+# Private build settings with the broker login and the 75auto command key.
+provision.local.json
