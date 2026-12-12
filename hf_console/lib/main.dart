@@ -116,6 +116,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   }
 
   Future<void> _tryAutoConnect() async {
+    await _storage.seedFromBuild();
     final values = await _storage.readAll();
     final host = values['mqtt_host'];
     final port = int.tryParse(values['mqtt_port'] ?? '');
@@ -199,7 +200,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
           return MaterialApp(
             navigatorKey: _navigatorKey,
             debugShowCheckedModeBanner: false,
-            title: 'Mühle HF',
+            title: 'Bauwagen',
             theme: ThemeData.dark().copyWith(
               scaffoldBackgroundColor: AppTheme.page,
               textTheme: ThemeData.dark().textTheme.apply(

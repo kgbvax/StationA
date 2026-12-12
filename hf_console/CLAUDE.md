@@ -26,7 +26,10 @@ See `../sas/tablet_console_hybrid_preview.html` for the approved high-fidelity r
   repository): `AutoOpView` parsed from /state, /beat and /meta, and `autoOpCmd`, which signs each command with
   HMAC-SHA256. `BusStore.stateFresh` / `stateAge` give the freshness: a retained /state at the subscribe is not fresh
   until a /beat or a live /state with a new `seq` arrives. The command key (64 hex digits) is in the secure storage,
-  entered in the settings sheet, and never in the APK.
+  entered in the settings sheet. A normal build carries no key and no broker login. A private phone build (Bauwagen)
+  can carry both: `flutter build ios --release --dart-define-from-file=provision.local.json`. Git ignores that file.
+  `CredentialStore.seedFromBuild` stores its values once per seed, and later entries in the settings sheet stay.
+  Never share such a build, because anyone with the app file can read the password and the key out of it.
 - `lib/ui/auto/auto_start_panel.dart`: the Start of the 75AUTO page, shown while no session is open. The tap
   publishes `auto_start` (requester = the device id from `lib/store/device_id.dart`) to `hf/power-seq`, outside the
   page gate; the rows follow `/state.chain` of powerseq. When the chain of this device is `ready` within 30 min of the

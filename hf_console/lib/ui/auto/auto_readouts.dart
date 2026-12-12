@@ -120,8 +120,8 @@ class AutoReadouts extends StatelessWidget {
       value: st?.band ?? '?',
       sub: st?.mode ?? '?',
     );
-    final dial = _Readout(
-      label: 'Dial',
+    final frequency = _Readout(
+      label: 'Frequency',
       value: st?.dialHz == null ? '?' : dialText(st!.dialHz!),
       sub: 'TX DF ${st?.txDf ?? '?'}',
     );
@@ -135,7 +135,7 @@ class AutoReadouts extends StatelessWidget {
             child: Row(children: [
               Expanded(flex: 2, child: band),
               gap,
-              Expanded(flex: 4, child: dial),
+              Expanded(flex: 4, child: frequency),
             ]),
           ),
           const SizedBox(height: 4),
@@ -155,7 +155,7 @@ class AutoReadouts extends StatelessWidget {
       children: [
         SizedBox(width: 92, child: band),
         gap,
-        SizedBox(width: 196, child: dial),
+        SizedBox(width: 196, child: frequency),
         gap,
         SizedBox(width: 150, child: busy),
         gap,

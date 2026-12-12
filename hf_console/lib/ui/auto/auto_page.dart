@@ -351,12 +351,17 @@ class _PhoneSegmentsState extends State<_PhoneSegments> {
     const gap = SizedBox(width: autoGap, height: autoGap);
     final pending = context.select<BusStore, bool>((s) => s.autoOp?.pending != null);
     final Widget body = switch (_seg) {
-      PhoneSegment.now => const SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [PresenceCard(), gap, DxSummary(), gap, ActionLogStrip(vertical: true, maxLines: 3)],
+      // The log fills the height that the cards leave, so no empty space
+      // stays above the pinned buttons. On a short screen it scrolls.
+      PhoneSegment.now => const CustomScrollView(slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [PresenceCard(), gap, DxSummary(), gap],
+            ),
           ),
-        ),
+          SliverFillRemaining(hasScrollBody: false, child: ActionLogStrip(vertical: true)),
+        ]),
       PhoneSegment.decodes => const DecodeList(),
       PhoneSegment.rx => const RxList(),
       PhoneSegment.log => const SingleChildScrollView(child: ActionLogStrip(vertical: true)),
@@ -373,7 +378,7 @@ class _PhoneSegmentsState extends State<_PhoneSegments> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: 40,
+            height: 44,
             child: Row(children: [
               for (final seg in PhoneSegment.values) ...[
                 if (seg.index > 0) const SizedBox(width: 3),
@@ -405,7 +410,7 @@ class _PhoneSegmentsState extends State<_PhoneSegments> {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(alert ? '${seg.label} !' : seg.label,
-                style: AppTheme.display(12,
+                style: AppTheme.display(16,
                     color: alert ? AppTheme.amber : (on ? AppTheme.txt : AppTheme.txtMute), weight: FontWeight.w600)),
           ),
         ),

@@ -150,6 +150,10 @@ class BusyMapPainter extends CustomPainter {
     final h = size.height;
     final p = Paint()..style = PaintingStyle.fill;
 
+    // The whole range gets a faint ground, so the plot spans the full width
+    // under the threshold line. The pick window gets the full shade.
+    p.color = AppTheme.blend(shade, 0.45);
+    canvas.drawRect(Rect.fromLTRB(0, 0, size.width, h), p);
     final pl = map.pickLowHz, ph = map.pickHighHz;
     if (pl != null && ph != null && ph > pl) {
       p.color = shade;
