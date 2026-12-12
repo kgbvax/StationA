@@ -1,9 +1,12 @@
 // Package mqtt connects testui to the station bus as a passive consumer and proxies
 // browser publish requests back onto it.
 //
-// It subscribes to <site>/# at QoS 1 with a persistent session (CleanSession=false) so
-// retained /meta, /state, /status replay on every reconnect. Each inbound message is
-// handed to a Store (the in-memory slot tree) and fanned out to SSE subscribers.
+// It subscribes to <site>/# at QoS 1 with a clean session (CleanSession=true): the broker
+// replays every retained /meta, /state, /status on each (re)subscribe, and a persistent
+// session would only add a queue of old messages that overflows the broker's per-client
+// limit ("Outgoing messages are being dropped") and hides slots from the tree.
+// Each inbound message is handed to a Store (the in-memory slot tree) and fanned out to
+// SSE subscribers.
 //
 // Publish requests from the HTTP layer (/api/publish, /api/clear) are executed here too,
 // but — critically — never inline in a paho message handler. paho delivers handlers
@@ -92,7 +95,7 @@ func New(broker, clientID, site, user, password string, store Store) (*Client, e
 		AddBroker(broker).
 		SetClientID(clientID).
 		SetAutoReconnect(true).
-		SetCleanSession(false).
+		SetCleanSession(true). // retained planes replay on every subscribe; no queue
 		SetConnectionLostHandler(func(_ paho.Client, err error) {
 			slog.Warn("[mqtt] connection lost", "err", err)
 		}).

@@ -90,7 +90,7 @@ docs/cmd-convention-audit.md cross-bridge /cmd + expose audit (ground truth)
 
 Mirrors the stationa bridges: `module testui`; pelletier `go-toml/v2` config with
 `Default()`/`Load()` preserving `fs.ErrNotExist` and flag>file>default precedence; paho
-with `SetAutoReconnect(true)` + `SetCleanSession(false)` and re-subscribe on reconnect;
+with `SetAutoReconnect(true)` + `SetCleanSession(true)` and re-subscribe on reconnect;
 the `jobs chan func()` worker so no `Publish` runs inside a paho message handler (the
 documented deadlock — see `hadiscovery/internal/mqtt/client.go`). `deploy.sh` installs it
 on scmino as a hardened systemd service (network-service sandbox: `PrivateDevices=true`,
