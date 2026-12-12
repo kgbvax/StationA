@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'platform/live_activity.dart';
 import 'platform/presence_reminder.dart';
 import 'store/bus_store.dart';
 import 'store/credential_store.dart';
@@ -56,6 +57,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   final _vhfcam = VhfcamService();
   // The presence reminder of 75auto: iOS only, null elsewhere.
   PresenceReminder? _reminder;
+  // The 75AUTO card on the lock screen: iOS only, null elsewhere.
+  final LiveActivityLink? _liveActivity = liveActivitySupported ? LiveActivityLink() : null;
   bool _ready = false;
   // The navigator of the MaterialApp, so the boot can open the settings sheet
   // over the console when no broker login is stored.
@@ -91,6 +94,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.resumed:
         _mqtt.onAppResumed();
+        _liveActivity?.takeLaunchUrl();
       case AppLifecycleState.paused:
         _mqtt.onAppPaused();
       case AppLifecycleState.inactive:
@@ -135,6 +139,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     _vhfcam.configure(baseUrl: values['vhfcam_base_url'] ?? '');
     _vhfcam.start();
     _reminder?.setLead(presenceReminderLeadOf(values[presenceReminderStorageKey]));
+    // The relay of the card runs on the broker computer.
+    _liveActivity?.start(host);
     final hasLogin = host != null && port != null && user != null && pass != null && pass.isNotEmpty;
     if (hasLogin) {
       _bootHost = host;

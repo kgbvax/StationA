@@ -133,7 +133,10 @@ const expectedSlots = [
 /// `hf/auto-op` is 75auto on bwpc. It is off by default, and bwpc sleeps, so
 /// its silence is a normal state. The faults bar also hides its bridge-down
 /// row while the shack PC is asleep.
-const optionalSlots = {'muehle/uhf/sat-track', 'muehle/hf/auto-op'};
+///
+/// `hf/autopush` is the push relay of the 75AUTO card on the iPhone. The
+/// console works without it, so its absence is no station fault.
+const optionalSlots = {'muehle/uhf/sat-track', 'muehle/hf/auto-op', 'muehle/hf/autopush'};
 
 String cmdPayload(String action, dynamic value) =>
     jsonEncode({'action': action, 'value': value});

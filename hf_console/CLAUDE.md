@@ -38,6 +38,8 @@ See `../sas/tablet_console_hybrid_preview.html` for the approved high-fidelity r
   `touch` under the page gate.
 - `lib/platform/presence_reminder.dart`: the iOS presence reminder, one local notification (flutter_local_notifications)
   a set time before `/state.presence_end_ms` in auto mode (see the iPhone section).
+- `lib/platform/live_activity.dart`, `ios/LiveActivityExtension/`, `ios/Runner/LiveActivity/`: the 75AUTO card, an
+  iOS Live Activity that the relay autopush on scmino drives by push (see the iPhone section).
 - `lib/ui/widgets/ant_mode_panel.dart` — the antenna-mode strip under the antenna switch (HF page)
 - `lib/store/station_hosts.dart` — slot → component/host map for the schematic's hosts row; mirrors the stationportal
   inventory `[[software]]` table (`test/store/station_hosts_test.dart` cross-checks it)
@@ -342,17 +344,34 @@ the notification-center delegate for the plugin. The plugin is pinned to 19.x: 2
 needs Android Gradle plugin 9.1. Android builds with core library desugaring for it, but the Android app schedules no
 reminder (the tablet keeps the console in front in kiosk mode).
 
+The 75AUTO card is an iOS Live Activity (iOS 17.2 and later) on the lock screen and in the Dynamic Island. It
+shows data only: the session state, mode, band, DX call and QSO stage, BUSY, the presence countdown, and one notice
+line (ended, offline, stale data, stopped with the reason, or a waiting proposal). The relay `autopush` on scmino
+starts, updates and ends it by APNs push, also while the app is closed, because iOS closes MQTT in the background.
+The card is Swift: the widget extension `ios/LiveActivityExtension/` draws it, and `ios/Runner/LiveActivity/` holds
+the type `AutoOpAttributes` (in both targets; its JSON keys are the contract of autopush), the token observers
+(started in `AppDelegate.swift` at each launch) and the token upload (`POST /tokens` on port 8097). The upload reads
+the device id from the shared_preferences key `console_device_id` and finds the build's APNs environment in the
+embedded profile. Dart (`lib/platform/live_activity.dart`) only gives Swift the relay address (the broker host of
+the settings, so it works over Tailscale) and takes the tap URL `hfconsole://75auto` over the channel
+`hf_console/live_activity`. `FlutterDeepLinkingEnabled` is false, so the Flutter navigator ignores that URL. The
+operator turns the card off in the iOS settings of the app. Swift tests: `RunnerTests` (`xcodebuild test`).
+
 Raw-TCP MQTT bypasses iOS App Transport Security (ATS governs only
 NSURLSession/HTTP/WS), so **no `NSAllowsArbitraryLoads` is set** — adding it
-would be an App-Review red flag and is unnecessary. The DX-spot HTTPS feed is
+would be an App-Review red flag and is unnecessary. The one plain-HTTP call is the
+token upload of the 75AUTO card to autopush: `NSAllowsLocalNetworking` covers a LAN or
+Tailscale address and an unqualified name, and an exception for `ts.net` covers a full
+MagicDNS name. The DX-spot HTTPS feed is
 ATS-safe. Credentials go to the iOS Keychain (`flutter_secure_storage`); no
 Keychain Sharing entitlement is needed for a single-app install.
 
-One-time signing setup (interactive, in Xcode — do NOT commit your Apple team
-ID to the repo): open `ios/Runner.xcworkspace` → Runner target → Signing &
-Capabilities → "Automatically manage signing" → pick your Apple ID. A free
-Apple ID yields a 7-day-expiring profile (and 3-apps/week limit); a paid
-account gives 1 year.
+Signing: the project commits the Apple team ID `8SXNY6X74V` (`DEVELOPMENT_TEAM` of the
+Runner and LiveActivityExtension targets). A team ID is not a secret, because every signed
+app carries it. Signing is automatic. The push entitlement of the 75AUTO card
+(`Runner/Runner.entitlements`, `aps-environment`) needs a paid developer account; a free
+Apple ID cannot sign it. To build with another team, change `DEVELOPMENT_TEAM` of both
+targets in Xcode and do not commit that change.
 
 ```bash
 cd hf_console

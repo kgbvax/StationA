@@ -16,6 +16,15 @@ For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
 
+## 75AUTO card on the iPhone
+
+On iOS 17.2 and later, a live 75auto session shows as a card on the lock screen and in the
+Dynamic Island. The relay `autopush` on scmino starts and updates the card by push, also
+while the app is closed. The app uploads its push tokens to `http://<broker host>:8097`, so
+the broker host of the settings must be scmino. A changed broker host reaches the relay at
+the next start of the app. To turn the card off, open the iOS settings of the app and turn
+off Live Activities.
+
 ## License
 
 Copyright © 2026 Ingomar Otter.
