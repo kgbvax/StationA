@@ -122,32 +122,71 @@ void main() {
       expect(tester.getSize(find.widgetWithText(ElevatedButton, 'APPROVE')).height, greaterThanOrEqualTo(48));
     });
 
-    testWidgets('portrait phone: the essentials fit, Stop TX pinned at the bottom, the rest scrolls', (tester) async {
+    testWidgets('portrait phone: the essentials fit, Stop TX pinned at the bottom, the segments fill the rest',
+        (tester) async {
       await _pumpAuto(tester, device: _phonePortrait);
       final logical = tester.view.physicalSize / tester.view.devicePixelRatio;
       expect(find.byKey(const ValueKey('auto-portrait-scroll')), findsNothing);
+      final map = tester.getRect(find.byKey(const ValueKey('auto-busy-map')));
+      final seg = tester.getRect(find.byKey(const ValueKey('auto-phone-seg-now')));
+      final now = tester.getRect(find.byKey(const ValueKey('auto-phone-now')));
       final presence = tester.getRect(find.byKey(const ValueKey('auto-presence-card')));
       final dx = tester.getRect(find.byKey(const ValueKey('auto-dx-summary')));
-      final scroll = tester.getRect(find.byKey(const ValueKey('auto-phone-scroll')));
+      final end = tester.getRect(find.byKey(const ValueKey('auto-phone-end-session')));
       final stop = tester.getRect(find.byKey(const ValueKey('auto-stop-tx')));
+      expect(map.bottom, lessThanOrEqualTo(seg.top));
+      expect(seg.bottom, lessThanOrEqualTo(now.top));
+      // NOW opens first, with the presence card and the DX station.
+      expect(presence.top, greaterThanOrEqualTo(now.top));
       expect(presence.bottom, lessThanOrEqualTo(dx.top));
-      expect(dx.bottom, lessThanOrEqualTo(scroll.top));
-      expect(scroll.bottom, lessThanOrEqualTo(stop.top));
+      expect(now.bottom, lessThanOrEqualTo(end.top));
+      expect(end.bottom, lessThanOrEqualTo(stop.top));
       expect(stop.bottom, lessThanOrEqualTo(logical.height));
-      // Room is left for the scroll area.
-      expect(scroll.height, greaterThanOrEqualTo(48));
-      // The strip has no mode chip: the presence card shows the mode.
-      expect(find.byKey(const ValueKey('auto-presence-chip')), findsNothing);
+      // The segments get real room.
+      expect(now.height, greaterThanOrEqualTo(300));
+      expect(end.height, greaterThanOrEqualTo(48));
+      // The strip shows the presence chip, so the time left shows on every
+      // segment.
+      expect(find.byKey(const ValueKey('auto-presence-chip')), findsOneWidget);
       expect(find.byKey(const ValueKey('auto-dx-image')), findsNothing);
     });
 
-    testWidgets('portrait phone: MORE opens Target, Mode and the lists', (tester) async {
+    testWidgets('small portrait phone (360 x 640): no overflow, Stop TX in view', (tester) async {
+      await _pumpAuto(tester, device: (const Size(1080, 1920), 3.0));
+      _expectStopInView(tester, tester.view.physicalSize / tester.view.devicePixelRatio);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('portrait phone: the segments switch between the lists, Target and Mode', (tester) async {
       await _pumpAuto(tester, device: _phonePortrait);
+      expect(find.byKey(const ValueKey('auto-phone-now')), findsOneWidget);
       expect(find.byKey(const ValueKey('auto-follow')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('auto-phone-more')));
-      await tester.pump(const Duration(milliseconds: 100));
+      for (final (seg, body) in [('decodes', 'auto-phone-decodes'), ('rx', 'auto-phone-rx'), ('log', 'auto-phone-log'), ('control', 'auto-phone-control')]) {
+        await tester.tap(find.byKey(ValueKey('auto-phone-seg-$seg')));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byKey(ValueKey(body)), findsOneWidget, reason: seg);
+      }
       expect(find.byKey(const ValueKey('auto-follow')), findsOneWidget);
       expect(find.byKey(const ValueKey('auto-stop-tx')), findsOneWidget);
+      // The fixture has a proposal that waits, so NOW is marked.
+      expect(find.text('NOW !'), findsOneWidget);
+    });
+
+    testWidgets('portrait phone: a tap on the busy map shows the other periods', (tester) async {
+      await _pumpAuto(tester, device: _phonePortrait);
+      expect(find.byKey(const ValueKey('auto-busy-map-next')), findsOneWidget);
+      expect(find.byKey(const ValueKey('auto-busy-map-other')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('auto-busy-map')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const ValueKey('auto-busy-map-other')), findsOneWidget);
+    });
+
+    testWidgets('portrait phone: no busy map from an older 75auto', (tester) async {
+      final doc = busyAutoOpDoc();
+      (doc['station'] as Map<String, dynamic>).remove('busy_maps');
+      await _pumpAuto(tester, device: _phonePortrait, doc: doc);
+      expect(find.byKey(const ValueKey('auto-busy-map')), findsNothing);
+      expect(find.byKey(const ValueKey('auto-dx-summary')), findsOneWidget);
     });
 
     testWidgets('portrait tablet keeps the portrait layout', (tester) async {

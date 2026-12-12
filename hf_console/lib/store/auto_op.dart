@@ -194,6 +194,26 @@ class AutoOpStation {
   /// older 75auto; empty while the mode is unknown.
   final List<AutoOpCongestion>? congestion;
 
+  /// The occupancy of the passband per slice, in the order of [congestion].
+  /// Null in a document of an older 75auto or one trimmed for size.
+  final List<AutoOpBusyMap>? busyMaps;
+
+  /// The busy map of the periods of the next reply (`next` true), or null.
+  AutoOpBusyMap? get nextBusyMap {
+    for (final m in busyMaps ?? const <AutoOpBusyMap>[]) {
+      if (m.next == true) return m;
+    }
+    return null;
+  }
+
+  /// The busy map of the other periods (`next` false), or null.
+  AutoOpBusyMap? get otherBusyMap {
+    for (final m in busyMaps ?? const <AutoOpBusyMap>[]) {
+      if (m.next == false) return m;
+    }
+    return null;
+  }
+
   /// The congestion of the periods of the next reply (`next` true), or null.
   AutoOpCongestion? get nextCongestion {
     for (final c in congestion ?? const <AutoOpCongestion>[]) {
@@ -234,6 +254,7 @@ class AutoOpStation {
     this.repeatCount,
     this.targetChoice,
     this.congestion,
+    this.busyMaps,
   });
 
   factory AutoOpStation._parse(Map<String, dynamic> m) {
@@ -262,6 +283,7 @@ class AutoOpStation {
       repeatCount: _int(m['repeat_count']),
       targetChoice: _str(m['target_choice']),
       congestion: _list(m['congestion'], AutoOpCongestion._parse),
+      busyMaps: _list(m['busy_maps'], AutoOpBusyMap._parse),
     );
   }
 }
@@ -320,6 +342,78 @@ class AutoOpCongestion {
         bestClearanceHz: _int(m['best_clearance_hz']),
         bestInBandPlan: _bool(m['best_in_band_plan']),
       );
+}
+
+/// One entry of `station.busy_maps`: the occupancy of the passband in the
+/// even or the odd periods. Slice i covers lowHz + i*binHz to
+/// lowHz + (i+1)*binHz above the dial frequency.
+class AutoOpBusyMap {
+  /// `even` or `odd`.
+  final String? periods;
+
+  /// True for the periods in which a reply goes out next.
+  final bool? next;
+  final int? lowHz;
+  final int? binHz;
+
+  /// The width of the own signal.
+  final int? widthHz;
+
+  /// The limits of the best offset.
+  final int? pickLowHz;
+  final int? pickHighHz;
+
+  /// The occupancy from which a slice counts as occupied.
+  final int? occupiedPct;
+
+  /// The own occupancy of each slice, 0 to 100. Null when malformed.
+  final List<int>? occPct;
+
+  /// The occupancy of the remote layer, what receivers around the station
+  /// heard. Null when 75auto left it out.
+  final List<int>? remoteOccPct;
+
+  const AutoOpBusyMap({
+    this.periods,
+    this.next,
+    this.lowHz,
+    this.binHz,
+    this.widthHz,
+    this.pickLowHz,
+    this.pickHighHz,
+    this.occupiedPct,
+    this.occPct,
+    this.remoteOccPct,
+  });
+
+  /// True when the map has the values to draw it.
+  bool get drawable => (binHz ?? 0) > 0 && lowHz != null && (occPct?.isNotEmpty ?? false);
+
+  factory AutoOpBusyMap._parse(Map<String, dynamic> m) => AutoOpBusyMap(
+        periods: _str(m['periods']),
+        next: _bool(m['next']),
+        lowHz: _int(m['low_hz']),
+        binHz: _int(m['bin_hz']),
+        widthHz: _int(m['width_hz']),
+        pickLowHz: _int(m['pick_low_hz']),
+        pickHighHz: _int(m['pick_high_hz']),
+        occupiedPct: _int(m['occupied_pct']),
+        occPct: _ints(m['occ_pct']),
+        remoteOccPct: _ints(m['remote_occ_pct']),
+      );
+}
+
+/// A list of integers, or null when [v] is not a list of integers. A wrong
+/// value drops the list, not the whole document.
+List<int>? _ints(dynamic v) {
+  if (v is! List) return null;
+  final out = <int>[];
+  for (final e in v) {
+    final i = _int(e);
+    if (i == null) return null;
+    out.add(i);
+  }
+  return out;
 }
 
 /// `pending`: the proposal that waits for Approve or Reject.

@@ -47,6 +47,15 @@ Map<String, dynamic> busyAutoOpDoc({int seq = 2000}) => {
            'tx_cost_pct': 0, 'tx_clearance_hz': 60, 'best_hz': 1490, 'best_cost_pct': 0, 'best_clearance_hz': 200,
            'best_in_band_plan': true},
         ],
+        'busy_maps': [
+          {'periods': 'even', 'next': true, 'low_hz': 200, 'bin_hz': 50, 'width_hz': 50, 'pick_low_hz': 300,
+           'pick_high_hz': 2900, 'occupied_pct': 20,
+           'occ_pct': [for (var i = 0; i < 56; i++) (i * 37) % 101],
+           'remote_occ_pct': [for (var i = 0; i < 56; i++) (i * 53) % 101]},
+          {'periods': 'odd', 'next': false, 'low_hz': 200, 'bin_hz': 50, 'width_hz': 50, 'pick_low_hz': 300,
+           'pick_high_hz': 2900, 'occupied_pct': 20,
+           'occ_pct': [for (var i = 0; i < 56; i++) (i * 19) % 101]},
+        ],
       },
       'presence_end_ms': busyNowMs + 492000,
       'pending': {

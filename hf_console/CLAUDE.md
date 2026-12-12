@@ -324,10 +324,14 @@ listened-on `rx_band` in split — pulses amber like the Ultrabeam 180°) and mi
 in the right rail / scroll column.
 
 The 75AUTO page has its own phone layout in portrait (`AutoPage._phone`, shortest side under 600 dp): the
-status strip without the mode chip, the presence card with RENEW PRESENCE, the readouts, the DX card in short
-(`DxSummary`, no QRZ picture), the newest action-log line, and Arm CQ and Stop TX pinned at the bottom. Between them
-a scroll area holds the Start while no session is open, and MORE (closed by default) with Target and Mode, the band
-pills, the band activity, the RX list and the whole action log. Tablet portrait keeps the old portrait layout.
+status strip with the presence chip, the readouts, and the busy map (`BusyMapStrip`, `lib/ui/auto/busy_map.dart`,
+from `/state.station.busy_maps`; a tap shows the other periods) on top. Under them segments fill the height that is
+left: NOW (default: the presence card with RENEW PRESENCE, the DX card in short, `DxSummary`, no QRZ picture, and the
+newest log lines; marked amber while a proposal waits), DECODES, RX, LOG, and CONTROL (Target, Mode, band pills).
+While no session is open, the Start panel takes the place of the segments. Pinned at the bottom: the session line
+(`AutoPhoneSessionBar`: END SESSION with a confirmation dialog, and the stop latch with its reason) and Arm CQ and
+Stop TX. Tablet portrait keeps the old portrait layout, with the busy map under the readouts. The console stores the
+page it shows (`console_page` in shared preferences) and opens on it again; a presence notification still wins.
 
 The presence reminder (`lib/platform/presence_reminder.dart`, iOS only) schedules one local notification before the
 presence time of 75auto ends: set in the settings sheet to off, 2, 5 (default) or 10 min, key

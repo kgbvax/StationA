@@ -189,7 +189,7 @@ const busyTxWarnPct = 50;
 /// The tooltip of the BUSY box for [st].
 String busyTip(AutoOpStation? st) {
   const head = 'BUSY: how much of 200 to 3000 Hz stations occupied in the last 6 minutes, '
-      'from the decodes of 75auto. Newer periods weigh more. 75auto only measures this; it does not move on it yet.';
+      'from the decodes of 75auto. Newer periods weigh more. The rules can move the Tx offset of a CQ to a clearer offset.';
   final c = st?.nextCongestion;
   if (c == null) return '$head No data: 75auto sends no congestion while the mode is unknown, and an older 75auto sends none.';
   final o = st?.otherCongestion;

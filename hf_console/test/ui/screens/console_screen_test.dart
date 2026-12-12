@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hf_console/dxspot/dxspot_service.dart';
 import 'package:hf_console/store/bus_store.dart';
 import 'package:hf_console/ui/auto/auto_page.dart';
@@ -15,6 +16,40 @@ import '../../support/fixtures.dart';
 import '../../support/test_harness.dart';
 
 void main() {
+  // The console stores the page it shows. Each test starts with no stored
+  // page, so it opens on HF.
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('last page', () {
+    Future<void> pump(WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(3600, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = BusStore()..setRadio()..setPaHealthy();
+      await tester.pumpWidget(TestHarness(store: store, mqtt: FakeMqttService(store), child: const ConsoleScreen()));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('the console opens on the page that it showed last', (tester) async {
+      SharedPreferences.setMockInitialValues({consolePageKey: '75auto'});
+      await pump(tester);
+      expect(find.byType(AutoPage), findsOneWidget);
+    });
+
+    testWidgets('an unknown page keeps the HF page', (tester) async {
+      SharedPreferences.setMockInitialValues({consolePageKey: 'nope'});
+      await pump(tester);
+      expect(find.byType(AutoPage), findsNothing);
+    });
+
+    testWidgets('a tap on a page tab stores the page', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await pump(tester);
+      await tester.tap(find.widgetWithText(InkWell, '75AUTO'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect((await SharedPreferences.getInstance()).getString(consolePageKey), '75auto');
+    });
+  });
+
   group('RF annunciator', () {
     Future<void> pumpWith(WidgetTester tester, BusStore store) async {
       await tester.binding.setSurfaceSize(const Size(3600, 2400));
