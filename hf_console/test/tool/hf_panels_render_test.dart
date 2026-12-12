@@ -36,6 +36,7 @@ void main() {
       },
       'running': (s) {},
       'tx': (s) => s.seedScenario(StationScenario.tx),
+      'pa-1100w': (s) => s.applyState('muehle/hf/pa', {'fwd_power_w': 1100, 'keyed': 'tx', 'mode': 'operate'}),
     };
     for (final MapEntry(key: name, value: bend) in cases.entries) {
       final store = BusStore()..seedScenario(StationScenario.running);
