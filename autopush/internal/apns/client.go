@@ -13,8 +13,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -146,6 +148,10 @@ func (c *Client) send(ctx context.Context, token string, priority int, payload [
 
 	resp, err := c.http.Do(req)
 	if err != nil {
+		// The *url.Error text holds the URL, and the URL holds the token.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = fmt.Errorf("%s: %w", ue.Op, ue.Err)
+		}
 		return Result{Outcome: Backoff, Err: err}
 	}
 	defer resp.Body.Close()

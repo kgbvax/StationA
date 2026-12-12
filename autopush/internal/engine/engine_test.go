@@ -15,7 +15,6 @@ import (
 
 	"autopush/internal/apns"
 	"autopush/internal/config"
-	"autopush/internal/summary"
 	"autopush/internal/tokens"
 )
 
@@ -302,5 +301,74 @@ func TestStartWithoutTokenIsRetriedAfterUpload(t *testing.T) {
 	if len(got) != 1 || got[0].event != "start" {
 		t.Fatalf("pushes = %+v, want one start after the upload", got)
 	}
-	_ = summary.Start
+}
+
+func TestUpdateBeforeTheUpdateTokenReachesTheCardAfterTheUpload(t *testing.T) {
+	f := &fakeAPNs{}
+	h := newHarness(t, nil, f)
+	h.upload("phone", tok('a'))
+	startCard(t, h)
+	h.clk.add(15 * time.Second)
+	h.e.AutoOpState(state(2, "running", "ZL7X")) // no update token yet: reaches no card
+	h.upload("phone", tok('a'), tok('c'))
+	h.clk.add(time.Second)
+	h.e.AutoOpBeat(beat) // nothing changed since, but the card missed ZL7X
+	h.settle(t)
+	got := f.events()
+	if last := got[len(got)-1]; last.event != "update" || last.token != tok('c') {
+		t.Fatalf("pushes = %+v, want an update to the new token", got)
+	}
+}
+
+func TestEndThatAPNsDidNotTakeIsSentAgain(t *testing.T) {
+	var fail sync.Mutex
+	failing := false
+	f := &fakeAPNs{reply: func(string) apns.Result {
+		fail.Lock()
+		defer fail.Unlock()
+		if failing {
+			return apns.Result{Status: 503, Outcome: apns.Backoff}
+		}
+		return apns.Result{Status: 200, Outcome: apns.OK}
+	}}
+	h := newHarness(t, nil, f)
+	h.upload("phone", tok('a'), tok('c'))
+	startCard(t, h)
+	fail.Lock()
+	failing = true
+	fail.Unlock()
+	h.clk.add(15 * time.Second)
+	h.e.AutoOpState(state(2, "ended", "")) // the end gets a 503
+	h.settle(t)
+	if _, _, u := h.e.tokens.Counts(); u != 0 {
+		t.Fatalf("update tokens = %d after the end", u)
+	}
+	fail.Lock()
+	failing = false
+	fail.Unlock()
+	h.clk.add(endRetryWait)
+	h.e.Tick()
+	h.settle(t)
+	got := f.events()
+	ends := 0
+	for _, p := range got {
+		if p.event == "end" && p.token == tok('c') {
+			ends++
+		}
+	}
+	if ends != 2 || h.e.endRetry != nil {
+		t.Fatalf("pushes = %+v, want the end twice to the update token", got)
+	}
+}
+
+func TestSlotStateCarriesATimeStamp(t *testing.T) {
+	h := newHarness(t, nil, &fakeAPNs{})
+	h.e.Republish()
+	var st slotState
+	if err := json.Unmarshal(h.pub.get("muehle/hf/autopush/state"), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.TS != t0.Format(time.RFC3339) {
+		t.Fatalf("ts = %q", st.TS)
+	}
 }

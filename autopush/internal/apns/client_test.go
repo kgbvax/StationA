@@ -266,6 +266,9 @@ func TestTransportErrorBacksOff(t *testing.T) {
 	if r.Outcome != Backoff || r.Err == nil {
 		t.Errorf("result %+v, want Backoff with an error", r)
 	}
+	if strings.Contains(r.Err.Error(), testToken) {
+		t.Errorf("error text holds the device token: %v", r.Err)
+	}
 }
 
 func TestExpiredProviderTokenRetriesOnceWithNewJWT(t *testing.T) {

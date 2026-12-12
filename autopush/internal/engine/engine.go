@@ -27,6 +27,13 @@ import (
 // the push: the next update or keepalive carries newer content.
 const sendQueue = 64
 
+// An end that APNs did not take (transport error, 429, 5xx) is sent again
+// to the tokens it missed: endRetries times, after endRetryWait that doubles.
+const (
+	endRetries   = 3
+	endRetryWait = 30 * time.Second
+)
+
 // Sender sends one push to one token (apns.Client in production).
 type Sender interface {
 	Send(ctx context.Context, token string, priority int, payload []byte) apns.Result
@@ -50,6 +57,8 @@ type job struct {
 	priority int
 	payload  []byte
 	tokens   []string
+	// tries counts the earlier sends of an end.
+	tries int
 }
 
 // Engine holds the relay state.
@@ -68,6 +77,11 @@ type Engine struct {
 
 	pushReady bool
 	jobs      chan job
+
+	// endRetry is an end that waits for its next try at endRetryAt. The
+	// update tokens of the ended card live only here.
+	endRetry   *job
+	endRetryAt time.Time
 
 	lastErr   string
 	lastErrAt time.Time
@@ -138,11 +152,22 @@ func (e *Engine) AutoOpState(p []byte) { e.handle(e.machine.State(p, e.now())) }
 func (e *Engine) AutoOpBeat(p []byte) { e.handle(e.machine.Beat(p, e.now())) }
 
 // Tick runs once a second: pacing, offline timeout, keepalive, retries.
-func (e *Engine) Tick() { e.handle(e.machine.Tick(e.now())) }
+func (e *Engine) Tick() {
+	if j := e.endRetry; j != nil && !e.now().Before(e.endRetryAt) {
+		e.endRetry = nil
+		e.enqueue(*j)
+	}
+	e.handle(e.machine.Tick(e.now()))
+}
 
-// Upload takes a validated token upload from the phone.
+// Upload takes a validated token upload from the phone. New update tokens
+// get the current content at the next fresh message: an update decided
+// before they arrived reached no card.
 func (e *Engine) Upload(u tokens.Upload) {
 	e.tokens.Apply(u, e.now())
+	if len(u.UpdateTokens) > 0 {
+		e.machine.Resync()
+	}
 	e.persist()
 	e.publishState(false)
 }
@@ -190,6 +215,7 @@ func (e *Engine) queue(a summary.Action) {
 	case summary.End:
 		toks = e.tokens.UpdateTokens()
 		e.tokens.ClearUpdateTokens()
+		e.endRetry = nil
 		if len(toks) == 0 {
 			return
 		}
@@ -203,20 +229,26 @@ func (e *Engine) queue(a summary.Action) {
 		}
 		return
 	}
+	e.enqueue(job{kind: a.Kind, priority: a.Priority, payload: payload, tokens: toks})
+}
+
+// enqueue hands a job to the sender without waiting.
+func (e *Engine) enqueue(j job) {
 	select {
-	case e.jobs <- job{kind: a.Kind, priority: a.Priority, payload: payload, tokens: toks}:
-		e.log.Debug("card push queued", "kind", a.Kind, "priority", a.Priority, "tokens", len(toks))
+	case e.jobs <- j:
+		e.log.Debug("card push queued", "kind", j.kind, "priority", j.priority, "tokens", len(j.tokens))
 	default:
-		e.log.Warn("card push dropped: sender queue full", "kind", a.Kind)
-		if a.Kind == summary.Start {
-			e.machine.StartResult(false, now)
+		e.log.Warn("card push dropped: sender queue full", "kind", j.kind)
+		if j.kind == summary.Start {
+			e.machine.StartResult(false, e.now())
 		}
 	}
 }
 
 // sent takes the results of one job on the jobs worker.
 func (e *Engine) sent(j job, results []apns.Result) {
-	ok, retry := false, false
+	ok := false
+	var retry []string
 	for i, r := range results {
 		switch r.Outcome {
 		case apns.OK:
@@ -227,7 +259,7 @@ func (e *Engine) sent(j job, results []apns.Result) {
 				"environment", e.cfg.APNs.Environment)
 			e.setErr(r.Reason)
 		case apns.Backoff:
-			retry = true
+			retry = append(retry, j.tokens[i])
 			e.log.Warn("push deferred", "kind", j.kind, "status", r.Status, "reason", r.Reason, "err", r.Err)
 			e.setErr(errText(r))
 		case apns.Drop:
@@ -239,9 +271,16 @@ func (e *Engine) sent(j job, results []apns.Result) {
 		// Only a start that reached APNs costs iOS budget; anything else
 		// is retried with the backoff of the lifecycle.
 		e.machine.StartResult(ok, e.now())
-		if !ok && !retry {
+		if !ok && len(retry) == 0 {
 			e.log.Warn("card start refused for every token; retrying later")
 		}
+	}
+	if j.kind == summary.Update && !ok && len(retry) > 0 {
+		e.machine.Resync() // the card missed this content
+	}
+	if j.kind == summary.End && len(retry) > 0 && j.tries < endRetries {
+		e.endRetry = &job{kind: j.kind, priority: j.priority, payload: j.payload, tokens: retry, tries: j.tries + 1}
+		e.endRetryAt = e.now().Add(endRetryWait << j.tries)
 	}
 	e.persist()
 	e.publishState(false)
@@ -293,6 +332,7 @@ func (e *Engine) persist() {
 
 // slotState is the own /state of the slot.
 type slotState struct {
+	TS            string `json:"ts"`
 	Card          string `json:"card"`
 	CardStartedMs int64  `json:"card_started_ms"`
 	LastStartMs   int64  `json:"last_start_ms"`
@@ -331,15 +371,22 @@ func (e *Engine) slotState() slotState {
 }
 
 // publishState publishes the own /state on a change, or always with force.
+// The time stamp ts alone is no change.
 func (e *Engine) publishState(force bool) {
-	b, err := json.Marshal(e.slotState())
+	st := e.slotState()
+	b, err := json.Marshal(st)
 	if err != nil {
 		return
 	}
-	if !force && string(b) == string(e.published) {
+	if !force && bytes.Equal(b, e.published) {
 		return
 	}
-	if err := e.pub.Publish(e.self+"/state", 1, true, b); err != nil {
+	st.TS = e.now().UTC().Format(time.RFC3339)
+	out, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	if err := e.pub.Publish(e.self+"/state", 1, true, out); err != nil {
 		e.log.Debug("state not published", "err", err)
 		return
 	}

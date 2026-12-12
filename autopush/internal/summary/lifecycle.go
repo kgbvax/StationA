@@ -114,8 +114,8 @@ type Machine struct {
 	statusOffline bool
 	// startPending is true while a start push waits for its result.
 	startPending bool
-	// resync forces one update at the first fresh message after a restart
-	// with a card on record.
+	// resync forces one update at the next fresh message: after a restart
+	// with a card on record, or after a push that missed the card.
 	resync bool
 }
 
@@ -203,6 +203,14 @@ func (m *Machine) StartResult(ok bool, now time.Time) {
 		wait *= 2
 	}
 	m.rec.NextStart = now.Add(min(wait, startBackoffMax))
+}
+
+// Resync makes the next fresh message push the current content to an
+// active card, also when nothing changed: the card missed the last push.
+func (m *Machine) Resync() {
+	if m.rec.Active {
+		m.resync = true
+	}
 }
 
 // Tick drives the time rules: offline after silence, renewal, start

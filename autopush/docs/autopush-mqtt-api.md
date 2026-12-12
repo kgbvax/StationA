@@ -69,6 +69,7 @@ Retained JSON, QoS 1, published on a change and on every connect.
 
 ```json
 {
+  "ts": "2026-12-12T18:00:00Z",
   "card": "active",
   "card_started_ms": 1797082396865,
   "last_start_ms": 1797082396865,
@@ -84,6 +85,7 @@ Retained JSON, QoS 1, published on a change and on every connect.
 
 | Field | Type | Notes |
 |-------|------|-------|
+| `ts` | string | RFC 3339 UTC time of the snapshot. A change of `ts` alone does not cause a publish. |
 | `card` | string | `none`, `active`, or `offline` (a card on record while 75auto is offline or not fresh) |
 | `card_started_ms` | int | Unix ms of the first start push of the card, 0 without a card |
 | `last_start_ms` | int | Unix ms of the last start the relay tried. Compare it with the phone when a card did not appear: iOS allows only a few starts by push. |
