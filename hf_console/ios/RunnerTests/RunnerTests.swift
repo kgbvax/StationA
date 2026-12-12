@@ -76,6 +76,17 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(TokenUploader.deviceId(d), id)
   }
 
+  func testTheSameSetIsSentAgainAfterTheRefreshTime() {
+    let now: TimeInterval = 1_800_000_000
+    let hour: TimeInterval = 3600
+    XCTAssertTrue(TokenUploader.isRecent(record: "r", last: "r", lastAt: now - hour, now: now))
+    XCTAssertFalse(TokenUploader.isRecent(record: "r", last: "r", lastAt: now - 7 * hour, now: now))
+    XCTAssertFalse(TokenUploader.isRecent(record: "r", last: "old", lastAt: now, now: now))
+    XCTAssertFalse(TokenUploader.isRecent(record: "r", last: nil, lastAt: 0, now: now))
+    // A clock that went back does not block uploads.
+    XCTAssertFalse(TokenUploader.isRecent(record: "r", last: "r", lastAt: now + hour, now: now))
+  }
+
   func testEnvironmentFromTheProfile() {
     func profile(_ aps: String) -> Data {
       Data(

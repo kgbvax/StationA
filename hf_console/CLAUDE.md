@@ -204,8 +204,8 @@ Two deliberate platform notes:
   (`resolveVhfcamBaseUrl`).
 - `macos/Runner/Info.plist` carries `NSAppTransportSecurity →
   NSAllowsLocalNetworking` — AVPlayer refuses the cleartext LAN URL without
-  it. This is the LAN-scoped exception and deliberately NOT set on iOS
-  (see the iPhone section); the web build gets a placeholder instead of the
+  it. On iOS the same exception exists only for the token upload of the
+  75AUTO card (see the iPhone section); the web build gets a placeholder instead of the
   feed (no HLS/TS decoder in the browser player).
 
 ## Quick reference (docs/quickref/)

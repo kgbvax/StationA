@@ -17,6 +17,8 @@ final class TokenObserver {
   private var updateTokens: [String: String] = [:]
   private var watched = Set<String>()
   private var pendingUpload: Task<Void, Never>?
+  /// The next upload goes out even when the relay has the same set.
+  private var forceNext = false
 
   func start() {
     guard !started else { return }
@@ -38,6 +40,9 @@ final class TokenObserver {
       try? await Task.sleep(for: .seconds(5))
       self.readCurrent()
     }
+    // Once per launch, send the tokens even when they did not change: the
+    // relay may have lost them.
+    forceNext = true
     readCurrent()
   }
 
@@ -89,7 +94,10 @@ final class TokenObserver {
       if Task.isCancelled { return }
       let start = startToken
       let updates = Array(updateTokens.values)
-      Task { await uploader.upload(startToken: start, updateTokens: updates) }
+      if start == nil && updates.isEmpty { return }  // keep forceNext for the first tokens
+      let force = forceNext
+      forceNext = false
+      Task { await uploader.upload(startToken: start, updateTokens: updates, force: force) }
     }
   }
 }

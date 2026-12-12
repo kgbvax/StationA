@@ -94,5 +94,5 @@ struct AutoOpAttributes: ActivityAttributes {
   var station: String
 }
 
-/// The URL that a tap on the card opens. SceneDelegate keeps it for Dart.
+/// The URL that a tap on the card opens. LiveActivityPlugin keeps it for Dart.
 let autoOpCardURL = URL(string: "hfconsole://75auto")!

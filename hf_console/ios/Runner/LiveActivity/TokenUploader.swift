@@ -12,6 +12,11 @@ final class TokenUploader {
   static let relayURLKey = "live_activity.relay_url"
   /// The relay URL and the body of the last upload that the relay accepted.
   static let lastUploadKey = "live_activity.last_upload"
+  /// The time of that upload, in seconds since 1970.
+  static let lastUploadAtKey = "live_activity.last_upload_at"
+  /// The same token set goes to the relay again after this time, so a relay
+  /// that lost its state file gets the tokens back.
+  static let refreshAfter: TimeInterval = 6 * 3600
   /// The key of consoleDeviceId() in lib/store/device_id.dart. The
   /// shared_preferences plugin stores its keys with the prefix "flutter.".
   static let deviceIdKey = "flutter.console_device_id"
@@ -83,11 +88,19 @@ final class TokenUploader {
     return aps == "development" ? "sandbox" : "production"
   }
 
-  /// Uploads the token set, unless the relay already accepted the same set.
-  /// A failed upload is not recorded, so the next token or the next launch
-  /// tries again.
+  /// True when the relay accepted this record less than refreshAfter ago.
+  static func isRecent(
+    record: String, last: String?, lastAt: TimeInterval, now: TimeInterval
+  ) -> Bool {
+    record == last && now - lastAt >= 0 && now - lastAt < refreshAfter
+  }
+
+  /// Uploads the token set, unless the relay accepted the same set recently.
+  /// force sends it anyway; the app does that once per launch. A failed
+  /// upload is not recorded, so the next token or the next launch tries
+  /// again.
   @MainActor
-  func upload(startToken: String?, updateTokens: [String]) async {
+  func upload(startToken: String?, updateTokens: [String], force: Bool = false) async {
     guard let relay = defaults.string(forKey: Self.relayURLKey), !relay.isEmpty,
       let url = URL(string: relay)?.appendingPathComponent("tokens")
     else { return }
@@ -96,7 +109,14 @@ final class TokenUploader {
       deviceId: Self.deviceId(defaults), environment: environment,
       startToken: startToken, updateTokens: updateTokens)
     let record = relay + "\n" + (String(data: body, encoding: .utf8) ?? "")
-    if defaults.string(forKey: Self.lastUploadKey) == record { return }
+    if !force
+      && Self.isRecent(
+        record: record, last: defaults.string(forKey: Self.lastUploadKey),
+        lastAt: defaults.double(forKey: Self.lastUploadAtKey),
+        now: Date().timeIntervalSince1970)
+    {
+      return
+    }
 
     var request = URLRequest(url: url, timeoutInterval: 15)
     request.httpMethod = "POST"
@@ -114,6 +134,7 @@ final class TokenUploader {
       let status = (response as? HTTPURLResponse)?.statusCode ?? 0
       if status == 204 {
         defaults.set(record, forKey: Self.lastUploadKey)
+        defaults.set(Date().timeIntervalSince1970, forKey: Self.lastUploadAtKey)
       } else {
         NSLog("75auto card: token upload answered %d", status)
       }
