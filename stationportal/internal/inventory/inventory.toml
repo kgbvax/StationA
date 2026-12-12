@@ -315,6 +315,13 @@ link      = "none"
 host      = "scmino"
 
 [[slot]]
+address   = "muehle/hf/autopush"
+component = "autopush"
+device    = "logic slot — Live Activity push relay for 75auto"
+link      = "none"
+host      = "scmino"
+
+[[slot]]
 address   = "muehle/hf/power-seq"
 component = "powerseq"
 device    = "logic slot — startup/shutdown sequencer"
@@ -537,6 +544,14 @@ kind  = "logic"
 host  = "scmino"
 unit  = "antmode"
 slots = ["muehle/hf/ant-mode"]
+
+[[software]]
+name  = "autopush"
+path  = "autopush/"
+kind  = "logic"
+host  = "scmino"
+unit  = "autopush"
+slots = ["muehle/hf/autopush"]
 
 [[software]]
 name  = "powerseq"
