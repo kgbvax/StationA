@@ -20,7 +20,8 @@ struct PathMap: View {
         AutoCard(title: pathTitle(st)) {
             if let p = st?.path {
                 let cones = beamCones(az: store.rotatorAz, direction: store.antDirection, band: st?.band,
-                                      rotatorOnline: store.rotatorStatus == "online" && store.linkUp)
+                                      rotatorOnline: store.rotatorStatus == "online" && store.linkUp,
+                                      antenna: store.antSelected)
                 PathMapBody(path: p, call: st?.dxCall ?? "", cones: cones)
                     // A new path frames the map again.
                     .id(p)

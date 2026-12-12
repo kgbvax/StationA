@@ -57,6 +57,9 @@ final class AutoOpStore {
     /// The radiation direction of the beam from `muehle/hf/ant-ctrl/state`
     /// (`direction`): `forward`, `reverse`, or `bidirectional`.
     private(set) var antDirection: String?
+    /// The selected antenna port from `muehle/hf/ant-switch/state`
+    /// (`selected`). The beam is `port4`.
+    private(set) var antSelected: String?
     /// The QSO rate history of the RATE box, fed from each good view.
     private(set) var rate = AutoRateHistory()
 
@@ -70,12 +73,13 @@ final class AutoOpStore {
 
     static let rotatorSlot = "muehle/hf/rotator"
     static let antCtrlSlot = "muehle/hf/ant-ctrl"
+    static let antSwitchSlot = "muehle/hf/ant-switch"
 
     /// The topics of the TV: the auto-op slot, and the HF rotator and
     /// antenna control for the beam cone of the path map (as the compass of
     /// the hf_console HF page).
     static let topics = ["state", "meta", "status", "beat"].map { "\(autoOpSlot)/\($0)" }
-        + ["\(rotatorSlot)/state", "\(rotatorSlot)/status", "\(antCtrlSlot)/state"]
+        + ["\(rotatorSlot)/state", "\(rotatorSlot)/status", "\(antCtrlSlot)/state", "\(antSwitchSlot)/state"]
 
     // --- Link --------------------------------------------------------------------
 
@@ -107,6 +111,9 @@ final class AutoOpStore {
             return
         case "\(Self.antCtrlSlot)/state":
             antDirection = jsonObject(payload).flatMap { jStr($0["direction"]) }
+            return
+        case "\(Self.antSwitchSlot)/state":
+            antSelected = jsonObject(payload).flatMap { jStr($0["selected"]) }
             return
         default:
             break

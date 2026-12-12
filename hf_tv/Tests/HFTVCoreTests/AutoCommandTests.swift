@@ -106,6 +106,8 @@ final class AutoCommandTests: XCTestCase {
         let v = AutoOpView.fromState(jsonObject(Data(#"{"session":{"mode":"auto"},"arm":{"source":"operator","until_ms":100000}}"#.utf8))!)!
         XCTAssertEqual(armCqText(v, AutoLive(data: .fresh, nowMs: 30_000)), ArmCqText(top: "CQ", sub: "1:10", armed: true))
         XCTAssertEqual(armCqText(v, AutoLive(data: .fresh, nowMs: 100_000)).top, "ARM CQ")
+        let p = AutoOpView.fromState(jsonObject(Data(#"{"session":{"mode":"auto"},"arm":{"source":"operator","until_ms":100000,"cq_percent":50}}"#.utf8))!)!
+        XCTAssertEqual(armCqText(p, AutoLive(data: .fresh, nowMs: 30_000)).sub, "1:10 · 50%")
         let observe = AutoOpView.fromState(jsonObject(Data(#"{"session":{"mode":"observe"}}"#.utf8))!)!
         XCTAssertEqual(armCqText(observe, AutoLive(data: .fresh)).sub, "auto only")
     }

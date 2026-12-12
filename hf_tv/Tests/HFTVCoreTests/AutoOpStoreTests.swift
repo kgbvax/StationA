@@ -106,6 +106,9 @@ final class AutoOpStoreTests: XCTestCase {
         XCTAssertEqual(s.rotatorAz, 123.5)
         XCTAssertEqual(s.rotatorStatus, "online")
         XCTAssertEqual(s.antDirection, "reverse")
+        XCTAssertTrue(AutoOpStore.topics.contains("muehle/hf/ant-switch/state"))
+        s.apply(topic: "muehle/hf/ant-switch/state", payload: Data(#"{"selected":"port4"}"#.utf8), retained: true)
+        XCTAssertEqual(s.antSelected, "port4")
         s.apply(topic: "muehle/hf/rotator/state", payload: Data(), retained: true)
         XCTAssertNil(s.rotatorAz)
     }
