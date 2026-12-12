@@ -369,7 +369,8 @@ func armCqText(_ view: AutoOpView?, _ live: AutoLive) -> ArmCqText {
     if arm?.source == "confirm" { return ArmCqText(top: "CQ", sub: "CONFIRM", armed: false) }
     if left > 0 {
         let s = (left + 999) / 1000
-        return ArmCqText(top: "CQ", sub: "\(s / 60):" + (s % 60 < 10 ? "0" : "") + "\(s % 60)", armed: true)
+        let pct = arm?.cqPercent.map { " · \($0)%" } ?? ""
+        return ArmCqText(top: "CQ", sub: "\(s / 60):" + (s % 60 < 10 ? "0" : "") + "\(s % 60)" + pct, armed: true)
     }
     return ArmCqText(top: "ARM CQ", sub: auto ? nil : "auto only", armed: false)
 }

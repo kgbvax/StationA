@@ -180,4 +180,29 @@ final class StageChipTests: XCTestCase {
         for p in poly[10...30] { XCTAssertEqual(geoDistanceKm(50, 8, p.lat, p.lon), 1000, accuracy: 1e-6) }
         XCTAssertEqual(geoDistanceKm(50, 8, poly[1].lat, poly[1].lon), 100, accuracy: 1e-6)
     }
+
+    func testBusyText() {
+        func st(_ json: String) -> AutoOpStation {
+            let v = AutoOpView.fromState(jsonObject(Data(#"{"station":{"tx_df":1500,"congestion":\#(json)}}"#.utf8))!)!
+            return v.station!
+        }
+        XCTAssertEqual(busyText(nil).value, "?")
+        XCTAssertEqual(busyText(st("[]")).sub, "no data")
+        let none = st(#"[{"periods":"even","next":true,"received_periods":0,"weight_pct":0,"occupied_pct":0}]"#)
+        XCTAssertEqual(busyText(none).value, "–")
+        let ok = st(#"[{"periods":"even","next":true,"received_periods":4,"weight_pct":80,"occupied_pct":31,"tx_cost_pct":60,"best_hz":900,"best_cost_pct":5},{"periods":"odd","next":false,"occupied_pct":10}]"#)
+        let t = busyText(ok)
+        XCTAssertEqual(t.value, "31%")
+        XCTAssertEqual(t.sub, "TX 60% → 900")
+        XCTAssertTrue(t.warn)
+        let low = st(#"[{"next":true,"received_periods":4,"weight_pct":80,"occupied_pct":31,"tx_cost_pct":10,"best_hz":1500}]"#)
+        XCTAssertEqual(busyText(low).sub, "TX 10%")
+        XCTAssertFalse(busyText(low).warn)
+    }
+
+    func testBeamConesHiddenForOtherAntenna() {
+        XCTAssertEqual(beamCones(az: 90, direction: "forward", band: "20m", rotatorOnline: true, antenna: "port1"), [])
+        XCTAssertEqual(beamCones(az: 90, direction: "forward", band: "20m", rotatorOnline: true, antenna: "port4").count, 1)
+        XCTAssertEqual(beamCones(az: 90, direction: "forward", band: "20m", rotatorOnline: true, antenna: nil).count, 1)
+    }
 }

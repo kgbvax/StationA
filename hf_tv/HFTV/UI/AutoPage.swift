@@ -44,6 +44,7 @@ struct AutoPage: View {
                     ReadoutBox(label: "Dial", value: st?.dialHz.map(dialText) ?? "?",
                                sub: "TX DF \(st?.txDf.map(String.init) ?? "?")")
                         .frame(width: Self.activityWidth)
+                    BusyBox(station: st).frame(width: 150 * Theme.k)
                     RateBox(store: store)
                 }
                 .frame(height: Self.readoutHeight)

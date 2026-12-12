@@ -109,6 +109,12 @@ struct AutoOpStation: Equatable {
     var tryCount, repeatCount: Int?
     var targetChoice: String?
     var path: AutoOpPath?
+    /// How busy the passband is: one entry for the even and one for the odd
+    /// periods. Nil with an older 75auto.
+    var congestion: [AutoOpCongestion]?
+
+    /// The congestion of the periods of the next reply, or nil.
+    var nextCongestion: AutoOpCongestion? { congestion?.first { $0.next == true } }
 
     init() {}
 
@@ -136,6 +142,33 @@ struct AutoOpStation: Equatable {
         repeatCount = jInt(m["repeat_count"])
         targetChoice = jStr(m["target_choice"])
         path = try jObj(m["path"]).flatMap(AutoOpPath.init)
+        congestion = try jList(m["congestion"], AutoOpCongestion.init)
+    }
+}
+
+/// One entry of `station.congestion`: how busy the passband is in the even
+/// or the odd periods, from the decodes of the last 6 minutes. Percentages
+/// are 0 to 100.
+struct AutoOpCongestion: Equatable {
+    var periods: String?
+    /// True for the periods in which a reply goes out next.
+    var next: Bool?
+    var receivedPeriods, weightPct, occupiedPct, txCostPct: Int?
+    var txClearanceHz, bestHz, bestCostPct, bestClearanceHz: Int?
+    var bestInBandPlan: Bool?
+
+    init(_ m: JSONObject) {
+        periods = jStr(m["periods"])
+        next = jBool(m["next"])
+        receivedPeriods = jInt(m["received_periods"])
+        weightPct = jInt(m["weight_pct"])
+        occupiedPct = jInt(m["occupied_pct"])
+        txCostPct = jInt(m["tx_cost_pct"])
+        txClearanceHz = jInt(m["tx_clearance_hz"])
+        bestHz = jInt(m["best_hz"])
+        bestCostPct = jInt(m["best_cost_pct"])
+        bestClearanceHz = jInt(m["best_clearance_hz"])
+        bestInBandPlan = jBool(m["best_in_band_plan"])
     }
 }
 
@@ -230,7 +263,10 @@ struct AutoOpIdle: Equatable {
 struct AutoOpArm: Equatable {
     var source: String?
     var untilMs: Int?
-    init(_ m: JSONObject) { source = jStr(m["source"]); untilMs = jInt(m["until_ms"]) }
+    /// The share of the cycles in which a CQ wins over the calls to needed
+    /// stations, in percent. Each press on Arm CQ while armed adds 25.
+    var cqPercent: Int?
+    init(_ m: JSONObject) { source = jStr(m["source"]); untilMs = jInt(m["until_ms"]); cqPercent = jInt(m["cq_percent"]) }
 }
 
 /// One decode of `decodes[]`. A missing boolean reads as false.

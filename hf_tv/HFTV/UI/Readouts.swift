@@ -26,6 +26,29 @@ struct ReadoutBox: View {
     }
 }
 
+/// The BUSY box: the occupied share of the passband and the occupancy at the
+/// Tx offset, in the periods of the next reply (`_BusyReadout`).
+struct BusyBox: View {
+    let station: AutoOpStation?
+
+    var body: some View {
+        let t = busyText(station)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: "BUSY").font(Theme.display(11)).foregroundStyle(Theme.txtMute)
+            HStack(alignment: .firstTextBaseline, spacing: 8 * Theme.k) {
+                Text(verbatim: t.value).font(Theme.mono(23, .semibold)).foregroundStyle(Theme.txt)
+                Text(verbatim: t.sub).font(Theme.mono(11)).foregroundStyle(t.warn ? Theme.amber : Theme.txtMute)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+        }
+        .padding(EdgeInsets(top: 3 * Theme.k, leading: 10 * Theme.k, bottom: 4 * Theme.k, trailing: 10 * Theme.k))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Theme.card, ignoresSafeAreaEdges: [])
+        .overlay(Rectangle().strokeBorder(Theme.cardLine, lineWidth: 1))
+    }
+}
+
 struct TransmitBox: View {
     let store: AutoOpStore
     let live: AutoLive

@@ -167,7 +167,7 @@ struct ModeCard: View {
     }
 }
 
-/// Arm CQ: the rules may call CQ for 30 minutes. Only in auto mode.
+/// Arm CQ: the rules may call CQ for 1 hour. Only in auto mode.
 struct ArmCqCard: View {
     let store: AutoOpStore
     let commander: AutoCommander

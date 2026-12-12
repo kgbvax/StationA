@@ -463,8 +463,12 @@ let beamBands: Set<String> = ["6m", "10m", "12m", "15m", "17m", "20m"]
 /// forward and reverse ±30°, bidirectional ±45° both ways. None without an
 /// online rotator with an azimuth, or with the radio off the bands of the
 /// beam. A missing direction counts as forward, as on the compass.
-func beamCones(az: Double?, direction: String?, band: String?, rotatorOnline: Bool) -> [BeamCone] {
+func beamCones(az: Double?, direction: String?, band: String?, rotatorOnline: Bool,
+               antenna: String? = nil) -> [BeamCone] {
     guard rotatorOnline, let az, let band, beamBands.contains(band) else { return [] }
+    // The cones only mean something for the beam (port4). With another
+    // antenna selected they are hidden. An unknown selection keeps them.
+    if let antenna, antenna != "port4" { return [] }
     let back = (az + 180).truncatingRemainder(dividingBy: 360)
     switch direction ?? "forward" {
     case "reverse": return [BeamCone(center: back, half: 30, reverse: true)]
@@ -539,4 +543,24 @@ struct FocusIdle: Equatable {
         if let r = revealedAt, now >= r, now.timeIntervalSince(r) < Self.wakeGuard { return false }
         return true
     }
+}
+
+// --- BUSY -----------------------------------------------------------------------------
+
+/// The occupancy at the Tx offset from which the BUSY box shows the TX value
+/// in amber. It only marks the value: 75auto does not act on it.
+let busyTxWarnPct = 50
+
+/// The text of the BUSY box (`busyText` of hf_console): the occupied share of
+/// the passband in the periods of the next reply, and the small text with the
+/// occupancy at the Tx offset and, when a clearer offset exists, that offset.
+/// "?" without congestion data, "–" before the first received period.
+func busyText(_ st: AutoOpStation?) -> (value: String, sub: String, warn: Bool) {
+    guard let c = st?.nextCongestion, let occupied = c.occupiedPct else { return ("?", "no data", false) }
+    if (c.receivedPeriods ?? 0) == 0 || (c.weightPct ?? 0) == 0 { return ("–", "no RX yet", false) }
+    let tx = c.txCostPct
+    var sub = "TX " + (tx.map { "\($0)%" } ?? "?")
+    let best = c.bestHz ?? 0
+    if let tx, best > 0, best != st?.txDf, (c.bestCostPct ?? 100) < tx { sub += " → \(best)" }
+    return ("\(occupied)%", sub, (tx ?? 0) >= busyTxWarnPct && tx != nil)
 }
