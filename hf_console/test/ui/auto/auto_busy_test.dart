@@ -55,4 +55,35 @@ void main() {
     expect(tip, contains('Clearest offset: 2140 Hz'));
     expect(tip, isNot(contains('parit')));
   });
+
+  group('station.busy_maps', () {
+    AutoOpStation? withMaps(Object? maps) =>
+        AutoOpView.fromState({'seq': 1, 'station': {'busy_maps': maps}})?.station;
+
+    test('parses, and next and other pick the maps', () {
+      final st = withMaps([
+        {'periods': 'odd', 'next': false, 'low_hz': 200, 'bin_hz': 50, 'occ_pct': [1, 2]},
+        {'periods': 'even', 'next': true, 'low_hz': 200, 'bin_hz': 50, 'occupied_pct': 20, 'occ_pct': [0, 90, 40],
+         'remote_occ_pct': [5, 6, 7], 'pick_low_hz': 300, 'pick_high_hz': 2900, 'width_hz': 50},
+      ]);
+      expect(st!.nextBusyMap!.periods, 'even');
+      expect(st.nextBusyMap!.occPct, [0, 90, 40]);
+      expect(st.nextBusyMap!.remoteOccPct, [5, 6, 7]);
+      expect(st.nextBusyMap!.drawable, isTrue);
+      expect(st.otherBusyMap!.remoteOccPct, isNull);
+    });
+
+    test('a missing key gives no maps, and a wrong list drops only that list', () {
+      expect(withMaps(null)!.busyMaps, isNull);
+      final st = withMaps([
+        {'periods': 'even', 'next': true, 'low_hz': 200, 'bin_hz': 50, 'occ_pct': [1, 'x']},
+      ]);
+      expect(st!.nextBusyMap!.occPct, isNull);
+      expect(st.nextBusyMap!.drawable, isFalse);
+    });
+
+    test('a map that is not an object makes the document malformed', () {
+      expect(AutoOpView.fromState({'seq': 1, 'station': {'busy_maps': [1]}}), isNull);
+    });
+  });
 }

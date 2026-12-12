@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 import '../../dxspot/dxspot_service.dart';
 import '../../store/bus_store.dart';
@@ -61,8 +62,19 @@ class ConsoleScreen extends StatefulWidget {
   State<ConsoleScreen> createState() => _ConsoleScreenState();
 }
 
+/// The key of the page that the console showed last. The console opens on
+/// it again.
+const consolePageKey = 'console_page';
+
+/// The pages of the page nav, the values of [consolePageKey].
+const consolePages = {'station', 'hf', 'uhf', 'cam', '75auto'};
+
 class _ConsoleScreenState extends State<ConsoleScreen> {
   String _page = 'hf';
+
+  /// True once a page request or a tap chose the page, so the restore of
+  /// the last page does not override it.
+  bool _pageChosen = false;
 
   @override
   void initState() {
@@ -71,6 +83,7 @@ class _ConsoleScreenState extends State<ConsoleScreen> {
     // that started the app before this screen existed.
     consolePageRequest.addListener(_onPageRequest);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onPageRequest());
+    _restorePage();
     // The feed starts before the console exists; narrow it to the opening
     // page's bands (a no-op re-dial when already narrowed).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -91,7 +104,23 @@ class _ConsoleScreenState extends State<ConsoleScreen> {
     if (page != _page) _setPage(page);
   }
 
-  void _setPage(String page) {
+  /// Opens the page that the console showed last.
+  Future<void> _restorePage() async {
+    String? page;
+    try {
+      page = (await SharedPreferences.getInstance()).getString(consolePageKey);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || _pageChosen || page == null || page == _page || !consolePages.contains(page)) return;
+    _setPage(page, chosen: false);
+  }
+
+  void _setPage(String page, {bool chosen = true}) {
+    if (chosen) {
+      _pageChosen = true;
+      SharedPreferences.getInstance().then((p) => p.setString(consolePageKey, page)).catchError((_) => false);
+    }
     setState(() => _page = page);
     final dx = context.read<DxSpotService>();
     // The SNR gate follows the radio of the page; the band set re-dials.
