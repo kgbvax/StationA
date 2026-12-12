@@ -274,7 +274,10 @@ class _AutoPageState extends State<AutoPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: const [
-              AutoStatusStrip(oneRow: false),
+              // No presence chip and no age of fresh data: the presence card
+              // in NOW shows the time left, and the age shows only as a
+              // warning.
+              AutoStatusStrip(oneRow: false, showMode: false, quietAge: true),
               AutoErrorLine(),
               gap,
               AutoReadouts(twoRows: true),
@@ -324,7 +327,6 @@ enum PhoneSegment {
   now('NOW'),
   decodes('DECODES'),
   rx('RX'),
-  log('LOG'),
   control('CONTROL');
 
   final String label;
@@ -332,8 +334,8 @@ enum PhoneSegment {
 }
 
 /// The segments of the phone page: now (the presence card, the DX station
-/// with Approve and Reject, and the newest log lines), the band activity, the RX list, the
-/// action log, and Target, Mode and the band pills. The chosen list fills
+/// with Approve and Reject, and the whole action log), the band activity,
+/// the RX list, and Target, Mode, the band pills and END SESSION. The chosen list fills
 /// the height that is left. The choice stays while the page shows. While a
 /// proposal waits for Approve or Reject, NOW shows in amber.
 class _PhoneSegments extends StatefulWidget {
@@ -357,18 +359,17 @@ class _PhoneSegmentsState extends State<_PhoneSegments> {
           SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [PresenceCard(), gap, DxSummary(), gap],
+              children: [PresenceCard(compact: true), gap, DxSummary(hideIdle: true), gap],
             ),
           ),
           SliverFillRemaining(hasScrollBody: false, child: ActionLogStrip(vertical: true)),
         ]),
-      PhoneSegment.decodes => const DecodeList(),
+      PhoneSegment.decodes => const DecodeList(showTitle: false),
       PhoneSegment.rx => const RxList(),
-      PhoneSegment.log => const SingleChildScrollView(child: ActionLogStrip(vertical: true)),
       PhoneSegment.control => const SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [AutoTargetMode(), gap, BandSelector(horizontal: true)],
+            children: [AutoTargetMode(), gap, BandSelector(horizontal: true), gap, AutoEndSessionButton()],
           ),
         ),
     };

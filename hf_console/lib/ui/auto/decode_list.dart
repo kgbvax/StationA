@@ -64,14 +64,18 @@ List<AutoRow> bandActivityRows(AutoOpView? view) {
 }
 
 class DecodeList extends StatelessWidget {
-  const DecodeList({super.key});
+  /// The title strip. Off on the phone, where the segment button names the
+  /// list.
+  final bool showTitle;
+
+  const DecodeList({super.key, this.showTitle = true});
 
   @override
   Widget build(BuildContext context) {
     final view = context.select<BusStore, AutoOpView?>((s) => s.autoOp);
     final rows = bandActivityRows(view);
     return AutoCard(
-      title: 'Band activity',
+      title: showTitle ? 'Band activity' : '',
       child: rows.isEmpty
           ? Center(child: Text(view == null ? 'no data' : 'no decodes', style: AppTheme.mono(12, color: AppTheme.txtFaint)))
           : ListView.builder(

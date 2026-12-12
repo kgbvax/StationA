@@ -133,7 +133,11 @@ class DxCard extends StatelessWidget {
 /// chips, and the proposal or latch strip. No QRZ picture. It takes the
 /// height of its content.
 class DxSummary extends StatelessWidget {
-  const DxSummary({super.key});
+  /// Nothing while there is no DX station, no proposal, and no latched stop.
+  /// For the phone, where "no proposal" only takes room.
+  final bool hideIdle;
+
+  const DxSummary({super.key, this.hideIdle = false});
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +154,7 @@ class DxSummary extends StatelessWidget {
       if (hasDx && rpt > 0) 'rpt $rpt' else if (hasDx && tries > 0) 'try $tries',
     ];
     final t = nextActionText(view);
+    if (hideIdle && !hasDx && pending == null && view?.latched != true) return const SizedBox.shrink();
     final km = st?.dxKm;
     final who = [
       if ((st?.dxName ?? '').isNotEmpty) st!.dxName!,

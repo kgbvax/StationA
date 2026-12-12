@@ -39,7 +39,11 @@ class AutoStatusStrip extends StatelessWidget {
   /// presence card shows them.
   final bool showMode;
 
-  const AutoStatusStrip({super.key, this.oneRow = true, this.showMode = true});
+  /// The age of the data only when it is a warning: retained, stale, no
+  /// data, or fresh but 3 s or older. For the phone.
+  final bool quietAge;
+
+  const AutoStatusStrip({super.key, this.oneRow = true, this.showMode = true, this.quietAge = false});
 
   @override
   Widget build(BuildContext context) {
@@ -53,13 +57,20 @@ class AutoStatusStrip extends StatelessWidget {
         }
         final items = _items(store, live, touch);
         if (!oneRow) {
+          // The pills at the left. The age of the data is plain text at the
+          // right edge, on the middle line of the pills: it shows, and a tap
+          // does nothing, so it must not look like a button.
+          final left = [for (final i in items) if (!i.right) i.pill];
+          final right = [for (final i in items) if (i.right) i.asBare().pill];
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [for (final i in items) i.pill],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: Wrap(spacing: 6, runSpacing: 6, children: left)),
+                  for (final r in right) ...[const SizedBox(width: 6), r],
+                ],
               ),
               const SizedBox(height: 6),
               const AutoTransmitBox(),
@@ -163,7 +174,9 @@ class AutoStatusStrip extends StatelessWidget {
         items.add(_Item('age', text, AppTheme.amber, right: true, key: const ValueKey('auto-age')));
       case AutoData.fresh:
         final age = live.age!;
-        final color = age >= const Duration(seconds: 3) ? AppTheme.amber : AppTheme.txtMute;
+        final late = age >= const Duration(seconds: 3);
+        if (quietAge && !late) break;
+        final color = late ? AppTheme.amber : AppTheme.txtMute;
         // A fixed width, so the pill does not change size with each new age.
         final full = _Item('age', '$host · ${ageText(age)}', color,
             right: true, key: const ValueKey('auto-age'), widthOf: '$host · 88.8 min');
@@ -237,6 +250,10 @@ class _Item {
       this.short,
       this.onTap,
       this.widthOf});
+
+  /// The same item as plain text, without a border.
+  _Item asBare() => _Item(id, text, color,
+      dot: dot, right: right, filled: filled, bare: true, size: size, key: key, short: short, onTap: onTap, widthOf: widthOf);
 
   _Item withShort(_Item s) => _Item(id, text, color,
       dot: dot, right: right, filled: filled, bare: bare, size: size, key: key, short: s, onTap: onTap, widthOf: widthOf);

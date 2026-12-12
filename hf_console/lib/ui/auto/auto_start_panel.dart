@@ -650,33 +650,78 @@ class AutoStartSlot extends StatelessWidget {
   }
 }
 
-/// The session line of the phone page while a session is open and the
-/// Start panel is not shown: the stop latch with its reason, and END
-/// SESSION, which asks first. After a Stop TX, the stop latches, so END
-/// SESSION and then Start is the way to go on from the phone.
+/// Asks first, then sends `end_session`.
+Future<void> _confirmEndSession(BuildContext context, AutoStarter st) async {
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('End the session?'),
+      content: const Text('75auto turns transmit off and closes the session. Start begins a new one.'),
+      actions: [
+        TextButton(
+            key: const ValueKey('auto-end-session-cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('CANCEL')),
+        TextButton(
+            key: const ValueKey('auto-end-session-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('END SESSION')),
+      ],
+    ),
+  );
+  if (yes == true) st.endSession();
+}
+
+/// END SESSION of the phone page, in the CONTROL segment: a full-width
+/// button in the style of the other controls. It asks first. Nothing
+/// without an open session or while the Start panel shows.
+class AutoEndSessionButton extends StatelessWidget {
+  /// Amber, for the line of a latched stop.
+  final bool amber;
+
+  const AutoEndSessionButton({super.key, this.amber = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final st = context.watch<AutoStarter>();
+    return AutoTicker(
+      period: const Duration(seconds: 1),
+      builder: (context, _) {
+        final now = clock.now();
+        if (!st.sessionOpen || st.showPanel(now)) return const SizedBox.shrink();
+        final on = st.endBlock(now) == null;
+        return autoTip(
+          AutoControl.endSession.tip,
+          SizedBox(
+            height: 48,
+            child: ElevatedButton(
+              key: ValueKey(amber ? 'auto-phone-end-session-latched' : 'auto-phone-end-session'),
+              onPressed: on ? () => _confirmEndSession(context, st) : null,
+              style: AppTheme.actionButton(amber: amber).copyWith(
+                padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('END SESSION',
+                    style: AppTheme.display(14,
+                        color: on ? (amber ? AppTheme.amber : AppTheme.txt) : AppTheme.txtFaint,
+                        weight: FontWeight.w700,
+                        letterSpacing: 0.06)),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The line above the pinned buttons of the phone page: why a session
+/// cannot end yet, or a latched stop with its way on. A latched stop also
+/// gets END SESSION here, because that is the next step. Nothing when there
+/// is nothing to say; END SESSION is then in the CONTROL segment.
 class AutoPhoneSessionBar extends StatelessWidget {
   const AutoPhoneSessionBar({super.key});
-
-  Future<void> _confirm(BuildContext context, AutoStarter st) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('End the session?'),
-        content: const Text('75auto turns transmit off and closes the session. Start begins a new one.'),
-        actions: [
-          TextButton(
-              key: const ValueKey('auto-end-session-cancel'),
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('CANCEL')),
-          TextButton(
-              key: const ValueKey('auto-end-session-confirm'),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('END SESSION')),
-        ],
-      ),
-    );
-    if (yes == true) st.endSession();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -688,36 +733,26 @@ class AutoPhoneSessionBar extends StatelessWidget {
       builder: (context, _) {
         final now = clock.now();
         if (!st.sessionOpen || st.showPanel(now)) return const SizedBox.shrink();
-        final on = st.endBlock(now) == null;
         final line = st.endLine(now);
         final String? text = latched
             ? 'STOPPED${reason == null || reason.isEmpty ? '' : ' · $reason'} · END SESSION, then Start to go on.'
             : line?.text;
+        if (text == null || text.isEmpty) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.only(bottom: 4),
           child: Row(children: [
             Expanded(
-              child: Text(text ?? '',
+              child: Text(text,
                   key: const ValueKey('auto-phone-session-line'),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppTheme.mono(11,
                       color: latched ? AppTheme.amber : (line?.color ?? AppTheme.txtMute), weight: FontWeight.w600)),
             ),
-            const SizedBox(width: 6),
-            autoTip(
-              AutoControl.endSession.tip,
-              OutlinedButton(
-                key: const ValueKey('auto-phone-end-session'),
-                onPressed: on ? () => _confirm(context, st) : null,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  side: BorderSide(color: latched ? AppTheme.amber : AppTheme.cardLineHi),
-                ),
-                child: Text('END SESSION',
-                    style: AppTheme.display(12, color: on ? AppTheme.txt : AppTheme.txtFaint, letterSpacing: 0.04)),
-              ),
-            ),
+            if (latched) ...[
+              const SizedBox(width: 6),
+              const SizedBox(width: 140, child: AutoEndSessionButton(amber: true)),
+            ],
           ]),
         );
       },
