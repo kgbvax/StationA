@@ -37,6 +37,7 @@ import '../theme.dart';
 import 'auto_card.dart';
 import 'auto_commands.dart';
 import 'auto_live.dart';
+import 'auto_tips.dart';
 
 /// The page sends the session start only within this time after its tap.
 const autoStartWindow = Duration(minutes: 30);
@@ -643,6 +644,81 @@ class AutoStartSlot extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.only(bottom: autoStartGap),
           child: SizedBox(height: h, child: const AutoStartPanel()),
+        );
+      },
+    );
+  }
+}
+
+/// The session line of the phone page while a session is open and the
+/// Start panel is not shown: the stop latch with its reason, and END
+/// SESSION, which asks first. After a Stop TX, the stop latches, so END
+/// SESSION and then Start is the way to go on from the phone.
+class AutoPhoneSessionBar extends StatelessWidget {
+  const AutoPhoneSessionBar({super.key});
+
+  Future<void> _confirm(BuildContext context, AutoStarter st) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('End the session?'),
+        content: const Text('75auto turns transmit off and closes the session. Start begins a new one.'),
+        actions: [
+          TextButton(
+              key: const ValueKey('auto-end-session-cancel'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('CANCEL')),
+          TextButton(
+              key: const ValueKey('auto-end-session-confirm'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('END SESSION')),
+        ],
+      ),
+    );
+    if (yes == true) st.endSession();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = context.watch<AutoStarter>();
+    final latched = context.select<BusStore, bool>((s) => s.autoOp?.latched == true);
+    final reason = context.select<BusStore, String?>((s) => s.autoOp?.stopReason);
+    return AutoTicker(
+      period: const Duration(seconds: 1),
+      builder: (context, _) {
+        final now = clock.now();
+        if (!st.sessionOpen || st.showPanel(now)) return const SizedBox.shrink();
+        final on = st.endBlock(now) == null;
+        final line = st.endLine(now);
+        final String? text = latched
+            ? 'STOPPED${reason == null || reason.isEmpty ? '' : ' · $reason'} · END SESSION, then Start to go on.'
+            : line?.text;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(children: [
+            Expanded(
+              child: Text(text ?? '',
+                  key: const ValueKey('auto-phone-session-line'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.mono(11,
+                      color: latched ? AppTheme.amber : (line?.color ?? AppTheme.txtMute), weight: FontWeight.w600)),
+            ),
+            const SizedBox(width: 6),
+            autoTip(
+              AutoControl.endSession.tip,
+              OutlinedButton(
+                key: const ValueKey('auto-phone-end-session'),
+                onPressed: on ? () => _confirm(context, st) : null,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  side: BorderSide(color: latched ? AppTheme.amber : AppTheme.cardLineHi),
+                ),
+                child: Text('END SESSION',
+                    style: AppTheme.display(12, color: on ? AppTheme.txt : AppTheme.txtFaint, letterSpacing: 0.04)),
+              ),
+            ),
+          ]),
         );
       },
     );

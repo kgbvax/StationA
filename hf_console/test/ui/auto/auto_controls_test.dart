@@ -648,4 +648,36 @@ void main() {
     await _pump(tester, doc: {...busyAutoOpDoc(), 'error': 'rule cycle failed'});
     expect(find.text('75AUTO ERROR · rule cycle failed'), findsOneWidget);
   });
+
+  group('phone END SESSION', () {
+    testWidgets('shows during a session, asks first, and sends end_session after yes', (tester) async {
+      final (_, mqtt) = await _pump(tester, phonePortrait: true);
+      expect(_k('auto-phone-end-session'), findsOneWidget);
+      await tester.tap(_k('auto-phone-end-session'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('End the session?'), findsOneWidget);
+      await tester.tap(_k('auto-end-session-cancel'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(mqtt.publishes, isEmpty);
+
+      await tester.tap(_k('auto-phone-end-session'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await _tap(tester, 'auto-end-session-confirm');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(mqtt.publishes, hasLength(1));
+      expect(_cmd(mqtt.publishes.single)['action'], 'end_session');
+    });
+
+    testWidgets('hides without a session, where the Start panel shows', (tester) async {
+      final doc = busyAutoOpDoc();
+      doc['session'] = {...(doc['session'] as Map<String, dynamic>), 'state': 'ended'};
+      await _pump(tester, doc: doc, phonePortrait: true);
+      expect(_k('auto-phone-end-session'), findsNothing);
+    });
+
+    testWidgets('a latched stop names the way on', (tester) async {
+      await _pump(tester, doc: {...busyAutoOpDoc(), 'latched': true, 'stop_reason': 'operator stop'}, phonePortrait: true);
+      expect(_line(tester, 'auto-phone-session-line'), 'STOPPED · operator stop · END SESSION, then Start to go on.');
+    });
+  });
 }

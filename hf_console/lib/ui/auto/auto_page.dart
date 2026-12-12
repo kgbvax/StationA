@@ -30,6 +30,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -40,10 +41,12 @@ import '../theme.dart';
 import 'action_log_strip.dart';
 import 'auto_commands.dart';
 import 'auto_controls.dart';
+import 'auto_live.dart';
 import 'auto_readouts.dart';
 import 'auto_start_panel.dart';
 import 'auto_top_bar.dart';
 import 'band_selector.dart';
+import 'busy_map.dart';
 import 'decode_list.dart';
 import 'dx_card.dart';
 import 'input_faults.dart';
@@ -229,6 +232,8 @@ class _AutoPageState extends State<AutoPage> {
               gap,
               AutoReadouts(twoRows: true),
               gap,
+              BusyMapStrip(),
+              gap,
               SizedBox(height: 208, child: DxCard()),
               gap,
               AutoControls(),
@@ -269,98 +274,142 @@ class _AutoPageState extends State<AutoPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: const [
-              AutoStatusStrip(oneRow: false, showMode: false),
+              AutoStatusStrip(oneRow: false),
               AutoErrorLine(),
-              gap,
-              PresenceCard(),
               gap,
               AutoReadouts(twoRows: true),
               gap,
-              DxSummary(),
-              gap,
-              ActionLogStrip(vertical: true, maxLines: 1),
+              BusyMapStrip(),
             ],
           ),
         ),
-        const Expanded(
-          child: SingleChildScrollView(
-            key: ValueKey('auto-phone-scroll'),
-            padding: EdgeInsets.all(autoGap),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AutoStartSlot(orElse: SizedBox.shrink(), panelHeight: 420),
-                _PhoneMore(),
-              ],
-            ),
-          ),
-        ),
+        const Expanded(child: _PhoneLower()),
         const Padding(
           padding: EdgeInsets.fromLTRB(autoGap, 0, autoGap, autoGap),
-          child: AutoControls(targetMode: false),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [AutoPhoneSessionBar(), AutoControls(targetMode: false)],
+          ),
         ),
       ],
     );
   }
 }
 
-/// MORE on the phone page: a header that opens and closes the rest of the
-/// page. Closed by default.
-class _PhoneMore extends StatefulWidget {
-  const _PhoneMore();
+/// The lower part of the phone page: the Start panel while it shows, else
+/// the segments of the page.
+class _PhoneLower extends StatelessWidget {
+  const _PhoneLower();
 
   @override
-  State<_PhoneMore> createState() => _PhoneMoreState();
+  Widget build(BuildContext context) {
+    final st = context.watch<AutoStarter>();
+    return AutoTicker(
+      period: const Duration(seconds: 1),
+      builder: (context, _) {
+        if (!st.showPanel(clock.now())) return const _PhoneSegments();
+        return const SingleChildScrollView(
+          key: ValueKey('auto-phone-scroll'),
+          padding: EdgeInsets.all(autoGap),
+          child: AutoStartSlot(orElse: SizedBox.shrink(), panelHeight: 420),
+        );
+      },
+    );
+  }
 }
 
-class _PhoneMoreState extends State<_PhoneMore> {
-  bool _open = false;
+/// The segments of the phone page.
+enum PhoneSegment {
+  now('NOW'),
+  decodes('DECODES'),
+  rx('RX'),
+  log('LOG'),
+  control('CONTROL');
+
+  final String label;
+  const PhoneSegment(this.label);
+}
+
+/// The segments of the phone page: now (the presence card, the DX station
+/// with Approve and Reject, and the newest log lines), the band activity, the RX list, the
+/// action log, and Target, Mode and the band pills. The chosen list fills
+/// the height that is left. The choice stays while the page shows. While a
+/// proposal waits for Approve or Reject, NOW shows in amber.
+class _PhoneSegments extends StatefulWidget {
+  const _PhoneSegments();
+
+  @override
+  State<_PhoneSegments> createState() => _PhoneSegmentsState();
+}
+
+class _PhoneSegmentsState extends State<_PhoneSegments> {
+  PhoneSegment _seg = PhoneSegment.now;
 
   @override
   Widget build(BuildContext context) {
     const gap = SizedBox(width: autoGap, height: autoGap);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            key: const ValueKey('auto-phone-more'),
-            onTap: () => setState(() => _open = !_open),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: AppTheme.cardDecoration(),
-              child: Row(
-                children: [
-                  Icon(_open ? Icons.expand_less : Icons.expand_more, size: 20, color: AppTheme.txtMute),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _open ? 'LESS' : 'MORE · target, mode, bands, decodes',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTheme.display(13, color: AppTheme.txtMute, weight: FontWeight.w600, letterSpacing: 0.06),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    final pending = context.select<BusStore, bool>((s) => s.autoOp?.pending != null);
+    final Widget body = switch (_seg) {
+      PhoneSegment.now => const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [PresenceCard(), gap, DxSummary(), gap, ActionLogStrip(vertical: true, maxLines: 3)],
           ),
         ),
-        if (_open) ...const [
+      PhoneSegment.decodes => const DecodeList(),
+      PhoneSegment.rx => const RxList(),
+      PhoneSegment.log => const SingleChildScrollView(child: ActionLogStrip(vertical: true)),
+      PhoneSegment.control => const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [AutoTargetMode(), gap, BandSelector(horizontal: true)],
+          ),
+        ),
+    };
+    return Padding(
+      padding: const EdgeInsets.all(autoGap),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 40,
+            child: Row(children: [
+              for (final seg in PhoneSegment.values) ...[
+                if (seg.index > 0) const SizedBox(width: 3),
+                Expanded(child: _segButton(seg, pending)),
+              ],
+            ]),
+          ),
           gap,
-          AutoTargetMode(),
-          gap,
-          BandSelector(horizontal: true),
-          gap,
-          SizedBox(height: 300, child: DecodeList()),
-          gap,
-          SizedBox(height: 200, child: RxList()),
-          gap,
-          ActionLogStrip(vertical: true),
+          Expanded(child: KeyedSubtree(key: ValueKey('auto-phone-${_seg.name}'), child: body)),
         ],
-      ],
+      ),
+    );
+  }
+
+  Widget _segButton(PhoneSegment seg, bool pending) {
+    final on = seg == _seg;
+    final alert = pending && seg == PhoneSegment.now && !on;
+    return Material(
+      color: on ? AppTheme.accentDim : AppTheme.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(4),
+        side: BorderSide(color: on ? AppTheme.accent : AppTheme.cardLine),
+      ),
+      child: InkWell(
+        key: ValueKey('auto-phone-seg-${seg.name}'),
+        borderRadius: BorderRadius.circular(4),
+        onTap: () => setState(() => _seg = seg),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(alert ? '${seg.label} !' : seg.label,
+                style: AppTheme.display(12,
+                    color: alert ? AppTheme.amber : (on ? AppTheme.txt : AppTheme.txtMute), weight: FontWeight.w600)),
+          ),
+        ),
+      ),
     );
   }
 }
