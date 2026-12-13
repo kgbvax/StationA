@@ -320,7 +320,7 @@ Accepted actions:
 
 | Action | `value` | Effect |
 |---|---|---|
-| `set_band` | `"<band>"` (e.g. `"20m"`) | **Native band-stacking.** Changes the band on the active slice's panadapter (`display pan s <handle> band=<wavelength>`, where the wavelength is the band number — `20m`→`20`, `160m`→`160`, `6m`→`6`) and the radio restores the last-used frequency/mode for that band. Only the FLEX-8400's regular bands (`160m`–`6m`) are supported; VHF/UHF XVTR bands and `gen`/`unknown` are rejected. Requires a panadapter to be open; if none is tracked the command is a logged no-op. During split, the bridge first collapses the split (slice A takes TX, the split slice is removed) and changes the band on slice A's panadapter, unless `[split] allow_cross_band = true` |
+| `set_band` | `"<band>"` (e.g. `"20m"`) | **Native band-stacking.** Changes the band on the active slice's panadapter (`display pan s <handle> band=<wavelength>`, where the wavelength is the band number — `20m`→`20`, `160m`→`160`, `6m`→`6`) and the radio restores the last-used frequency/mode for that band. Only the FLEX-8400's regular bands (`160m`–`6m`) are supported; VHF/UHF XVTR bands and `gen`/`unknown` are rejected. Requires a panadapter of the target GUI client (config `band_target_station`, see below) to be open; otherwise, or when the target client is ambiguous, the command is a logged no-op. During split, the bridge first collapses the split (slice A takes TX, the split slice is removed) and changes the band on slice A's panadapter, unless `[split] allow_cross_band = true` |
 | `set_freq` | `"<Hz>"` (integer, 1 800 000–54 000 000) | **Tune.** Sends `slice tune <idx> <MHz>` to the slice CAT calls VFO A (the TX slice, slice A while split) so a logger following CAT follows the tune. The caller sets the mode with `set_mode` (which targets the TX slice). Out-of-range or non-numeric values and no tracked slice are logged no-ops; confirm on `/state.freq_hz` (`rx_freq_hz` in split). The radio sends no slice status to the commanding client, so the bridge moves `/state` itself when the radio accepts the tune (reply code 0). A refused tune is a Warn with the radio's code |
 | `set_mode` | `"cw"` / `"usb"` / `"lsb"` | **Slice mode.** Sends `slice set <idx> mode=<CW\|USB\|LSB>` to the slice `/state` reports (the TX slice, else the active one). Only these three are accepted; the caller picks the sideband (hf_console: LSB below 10 MHz, USB above). With no slice tracked the command is a logged no-op |
 | `select_rx` | `"ant1"` / `"ant2"` / `"rx_a"` | **Receive antenna.** Sends `slice set <idx> rxant=<ANT1\|ANT2\|RX_A>` to the slice `rx_input` reports (the active slice; slice A while `split`). Receive path only — `txant` is never changed. A port missing from that slice's reported `ant_list` is dropped with a warn log; with no slice tracked the command is a logged no-op. Confirmed live on the FLEX-8400 (2026-10-30) |
@@ -386,12 +386,24 @@ ceiling is not lifted on its own.
 
 ### Band-stacking notes
 
-- The band command goes to the **panadapter handle**, not the slice. Panadapters are
-  tracked from `sub pan all` status; `set_band` targets the active slice's panadapter,
-  falling back to the single tracked pan (the common one-panadapter case), then the
-  lowest handle for determinism. The pan-handle field in slice status (slice→pan
-  correlation) is confirmed live; until then a single-pan station works via the
-  single-pan fallback.
+- The band command goes to the **panadapter handle**, not the slice, and only to a pan of
+  **one SmartSDR GUI client**. Several GUI clients can be connected at once (SmartSDR for
+  Windows on the shack PC, the Maestro-C), each with its own pans and slices, and
+  `sub pan all` / `sub slice all` show the bridge all of them. Changing the band on another
+  client's pan makes the radio restore band-stack slices there, and that client loses its
+  slice. The bridge therefore tracks clients from `sub client all` (handle →
+  `program=`/`station=`) and the owner of each pan/slice from `client_handle=`, and picks
+  the target like this:
+  1. The client: config `band_target_station` matched case-insensitively on `station=`,
+     else on `program=`. With no target configured, the single client that owns pans;
+     two or more owners is ambiguous → logged Warn, no-op. A configured client that is not
+     connected or owns no pan → logged Warn, no-op.
+  2. Among that client's pans: the pan of its TX slice, else of its active slice (lowest
+     index), else its lowest pan handle.
+
+  There is never a fallback to another client's pan. Pans without `client_handle` (firmware
+  that does not send it) are used only when there is exactly one pan. The band-transition
+  hold is released only when the commanded pan reports the target band.
 - The wire command (`display pan s <handle> band=<wavelength>`) and the
   wavelength-in-meters band-number form are from the SmartSDR TCPIP display-pan wiki
   and the FlexRadio community, confirmed live in 2026-08 (flexbridge then ran on shari)

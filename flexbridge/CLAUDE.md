@@ -74,7 +74,7 @@ go test ./internal/bridge/... -run TestGate
 1. **UDP discovery** (`flexradio.Discover`) — broadcast to `255.255.255.255:4992`,
    receives the radio's IP, serial, and model.
 2. **TCP connection** (`flexradio.Client`) — port 4992 (SmartSDR TCP/IP API). On connect
-   runs a handshake: sends `version`, subscribes to `slice/radio/interlock/atu/pan/tx all`,
+   runs a handshake: sends `version`, subscribes to `slice/radio/interlock/atu/pan/tx/client all`,
    queries `info` (model/serial/firmware), then sends best-effort `sub dvk all` (SmartSDR
    v4+) and `profile mic info` (fire-and-forget so a v3/unlicensed radio rejecting them
    cannot break the handshake). After that, `Client.Run` blocks reading async status lines
@@ -236,9 +236,14 @@ It is not a general radio-control channel (no `set_drive`; `set_mode` takes
 only `cw`/`usb`/`lsb`, and `mode` is not writable in `expose`; `select_rx` changes only the
 receive antenna, never `txant`; `set_rf_power_limit` is a ceiling that can only lower output,
 and `set_rf_power` is the one setpoint, always under that ceiling).
-Panadapters are tracked via `sub pan all`; `set_band` targets the active slice's panadapter,
-falling back to the single/lowest tracked pan. If no panadapter is open, `set_band` is a
-logged no-op.
+Panadapters are tracked via `sub pan all` and SmartSDR clients via `sub client all`.
+`set_band` changes the band **only on a pan of one GUI client**: the one named by config
+`band_target_station` (matched on `station=`, then `program=`), or — when that is empty —
+the single client that owns pans. Within that client it prefers the pan of its TX slice,
+then its active slice. Two or more GUI clients with no target configured, a target that is
+not connected, or no pan open → logged Warn, no-op. It never falls back to another client's
+pan: the bridge sees every client's pans, and a band change on the Maestro-C's pan made the
+radio restore band-stack slices there, so the Maestro lost its slice (2026-10-22).
 
 See `docs/radio2mqtt-schema.md` for the full on-the-wire contract.
 

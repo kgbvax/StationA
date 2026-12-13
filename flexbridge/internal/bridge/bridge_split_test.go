@@ -286,10 +286,10 @@ func TestBridge_SplitAllowCrossBandKeepsSplit(t *testing.T) {
 
 func TestHandleCommand_SetBandWhileSplitCollapsesFirst(t *testing.T) {
 	b, _, fc := newSplitBridge(t, false)
-	handleLine(t, b, "S0|display pan 0x40000000 band=20 center=14.175 in_use=1")
-	handleLine(t, b, "S0|display pan 0x40000001 band=20 center=14.175 in_use=1")
-	handleLine(t, b, "S0|slice 0 0 RF_frequency=14.100000 mode=USB active=1 tx=0 index_letter=A pan=0x40000001")
-	handleLine(t, b, "S0|slice 1 0 RF_frequency=14.105000 mode=USB active=0 tx=1 index_letter=B pan=0x40000000")
+	handleLine(t, b, "S0|display pan 0x40000000 client_handle=0x5A1C3F2B band=20 center=14.175 in_use=1")
+	handleLine(t, b, "S0|display pan 0x40000001 client_handle=0x5A1C3F2B band=20 center=14.175 in_use=1")
+	handleLine(t, b, "S0|slice 0 0 RF_frequency=14.100000 mode=USB active=1 tx=0 index_letter=A client_handle=0x5A1C3F2B pan=0x40000001")
+	handleLine(t, b, "S0|slice 1 0 RF_frequency=14.105000 mode=USB active=0 tx=1 index_letter=B client_handle=0x5A1C3F2B pan=0x40000000")
 
 	b.HandleCommand(cmdJSON("set_band", "17m"))
 	if got, want := fc.sliceCmds(), []string{"tx 0", "remove 1"}; !reflect.DeepEqual(got, want) {
@@ -311,5 +311,26 @@ func TestHandleCommand_SetBandWithoutSplitSendsNoCollapse(t *testing.T) {
 	}
 	if got := fc.bands(); len(got) != 1 {
 		t.Errorf("set_band = %v, want one call", got)
+	}
+}
+
+// Split with two GUI clients: slice A's pan belongs to the Maestro, the target
+// client is BWPC. The band change must stay on BWPC's pan.
+func TestHandleCommand_SetBandWhileSplit_NeverUsesOtherClientsPan(t *testing.T) {
+	b, _, fc := newSplitBridge(t, false)
+	b.cfg.BandTargetStation = "BWPC"
+	for _, line := range []string{
+		"S0|client 0x5A1C3F2B connected program=SmartSDR-Win station=BWPC",
+		"S0|client 0x2B3C4D5E connected program=SmartSDR-Maestro station=Maestro",
+		"S0|display pan 0x40000000 client_handle=0x5A1C3F2B band=20 center=14.175",
+		"S0|display pan 0x40000001 client_handle=0x2B3C4D5E band=20 center=14.175",
+		"S0|slice 0 0 RF_frequency=14.100000 mode=USB active=1 tx=0 index_letter=A client_handle=0x2B3C4D5E pan=0x40000001",
+		"S0|slice 1 0 RF_frequency=14.105000 mode=USB active=0 tx=1 index_letter=B client_handle=0x5A1C3F2B pan=0x40000000",
+	} {
+		handleLine(t, b, line)
+	}
+	b.HandleCommand(cmdJSON("set_band", "17m"))
+	if got := fc.bands(); len(got) != 1 || got[0].Handle != "0x40000000" {
+		t.Errorf("set_band = %v, want only BWPC's pan 0x40000000", got)
 	}
 }

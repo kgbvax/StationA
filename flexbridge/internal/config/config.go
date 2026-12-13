@@ -22,6 +22,11 @@ type Config struct {
 	// RadioSerial, when non-empty, selects a specific discovered radio by
 	// serial number. Empty -> first discovered radio.
 	RadioSerial string `toml:"radio_serial"`
+	// BandTargetStation selects the SmartSDR GUI client whose panadapters
+	// set_band may change. Matched case-insensitively against the client's
+	// station= name, then against program=. Empty -> set_band acts only when
+	// exactly one GUI client owns panadapters (ambiguous = logged no-op).
+	BandTargetStation string `toml:"band_target_station"`
 
 	MQTT       MQTTConfig       `toml:"mqtt"`
 	Log        LogConfig        `toml:"log"`
@@ -173,6 +178,9 @@ func applyEnv(cfg *Config) {
 	}
 	if v := os.Getenv("FLEXBRIDGE_RADIO_SERIAL"); v != "" {
 		cfg.RadioSerial = v
+	}
+	if v := os.Getenv("FLEXBRIDGE_BAND_TARGET_STATION"); v != "" {
+		cfg.BandTargetStation = v
 	}
 	if v := os.Getenv("FLEXBRIDGE_SITE"); v != "" {
 		cfg.MQTT.Site = v

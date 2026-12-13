@@ -81,6 +81,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		PublishHADiscovery:  cfg.MQTT.PublishHADiscovery,
 		PowerLimitMechanism: cfg.PowerLimit.Mechanism,
 		AllowCrossBandSplit: cfg.Split.AllowCrossBand,
+		BandTargetStation:   cfg.BandTargetStation,
 	}, pub, &slogAdapter{log})
 
 	// /cmd dispatch: paho runs message handlers on its own goroutine, and a DVK

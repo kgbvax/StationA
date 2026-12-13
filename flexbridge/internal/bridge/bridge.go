@@ -3,6 +3,8 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,7 +30,8 @@ var bandTransitionHold = 750 * time.Millisecond
 type bandTransition struct {
 	target    string    // canonical band label we are waiting for, e.g. "15m"
 	deadline  time.Time // hold expires here even if the pan never confirms
-	confirmed bool      // true once a tracked pan reports band==target
+	pan       string    // pan handle the band change was sent to
+	confirmed bool      // true once that pan reports band==target
 }
 
 // DefaultStateHeartbeat is how often the /state snapshot is republished while the
@@ -49,9 +52,10 @@ type Bridge struct {
 	commander   Commander // current radio command surface (nil while radio offline)
 	interlock   flexradio.InterlockStatus
 	slices      map[int]flexradio.SliceStatus
-	sliceBand   map[int]string                 // per-slice last-derived band, used as the hysteresis prev for that slice
-	pans        map[string]flexradio.PanStatus // panadapters tracked via `sub pan all`, keyed by stream-id handle
-	micProfiles map[string]struct{}            // mic profile names from `profile mic info` → `profile mic list=` status frames
+	sliceBand   map[int]string                    // per-slice last-derived band, used as the hysteresis prev for that slice
+	pans        map[string]flexradio.PanStatus    // panadapters tracked via `sub pan all`, keyed by stream-id handle
+	clients     map[string]flexradio.ClientStatus // SmartSDR clients tracked via `sub client all`, keyed by normalized handle
+	micProfiles map[string]struct{}               // mic profile names from `profile mic info` → `profile mic list=` status frames
 	tuStatus    flexradio.ATUStatus
 	state       radioState
 	bandTx      *bandTransition // nil when no band transition is in progress
@@ -253,6 +257,11 @@ type Config struct {
 	// default (false) collapses it: slice A takes the TX flag and the split
 	// slice is removed, so RX and TX never end up on two bands by accident.
 	AllowCrossBandSplit bool
+
+	// BandTargetStation names the SmartSDR GUI client (station=, else program=)
+	// whose panadapters set_band may change. Empty = the single GUI client that
+	// owns pans; ambiguous (two or more) = no-op. See targetPanHandle.
+	BandTargetStation string
 }
 
 // Logger is the minimal logging surface the bridge uses. Errorf is for
@@ -277,6 +286,7 @@ func New(cfg Config, pub sharedmqtt.Publisher, log Logger) *Bridge {
 		slices:      make(map[int]flexradio.SliceStatus),
 		sliceBand:   make(map[int]string),
 		pans:        make(map[string]flexradio.PanStatus),
+		clients:     make(map[string]flexradio.ClientStatus),
 		micProfiles: make(map[string]struct{}),
 		limitKick:   make(chan struct{}, 1),
 		limSent:     make(map[txCmd]time.Time),
@@ -327,6 +337,7 @@ func (b *Bridge) Reset() {
 	b.slices = make(map[int]flexradio.SliceStatus)
 	b.sliceBand = make(map[int]string)
 	b.pans = make(map[string]flexradio.PanStatus)
+	b.clients = make(map[string]flexradio.ClientStatus)
 	b.micProfiles = make(map[string]struct{})
 	b.interlock = flexradio.InterlockStatus{}
 	b.tuStatus = flexradio.ATUStatus{}
@@ -390,6 +401,8 @@ func (b *Bridge) HandleStatus(f flexradio.Frame) {
 		b.handleSlice(f)
 	case "display": // SmartSDR panadapter status topic is the two-word "display pan"
 		b.handlePan(f)
+	case "client":
+		b.handleClient(f)
 	case "atu":
 		b.handleATU(f)
 	case "radio":
@@ -829,17 +842,21 @@ func (b *Bridge) handlePan(f flexradio.Frame) {
 		}
 		return
 	}
-	p := flexradio.ParsePan(f.TopicArgs, fieldsString(f))
+	handle := panHandleArg(f)
+	b.mu.Lock()
+	prev, existed := b.pans[handle]
+	p := flexradio.ParsePan(f.TopicArgs, fieldsString(f), prev)
 	if p.Handle == "" {
+		b.mu.Unlock()
 		return
 	}
-	b.mu.Lock()
-	_, existed := b.pans[p.Handle]
 	b.pans[p.Handle] = p
-	// A tracked panadapter reporting the target band confirms a commanded band
+	// The commanded panadapter reporting the target band confirms the band
 	// change and releases the transition hold early. This prevents the hold from
-	// suppressing legitimate retunes once the new band is reached.
-	if b.bandTx != nil && p.Band != 0 {
+	// suppressing legitimate retunes once the new band is reached. Only the pan
+	// the command went to counts: another GUI client's pan already on that band
+	// must not release the hold.
+	if b.bandTx != nil && p.Band != 0 && p.Handle == b.bandTx.pan {
 		if bandLabel, ok := flexradio.BandLabelForNumber(p.Band); ok && bandLabel == b.bandTx.target {
 			b.bandTx.confirmed = true
 		}
@@ -848,9 +865,40 @@ func (b *Bridge) handlePan(f flexradio.Frame) {
 	if !existed {
 		// Info-level so a default (info) log confirms the pan subscription is
 		// delivering without bumping log.level to debug.
-		b.log.Infof("panadapter tracked handle=%s center_hz=%d", p.Handle, p.CenterHz)
+		b.log.Infof("panadapter tracked handle=%s client=%s center_hz=%d", p.Handle, p.ClientHandle, p.CenterHz)
 	} else {
 		b.log.Debugf("pan update handle=%s center_hz=%d band=%d", p.Handle, p.CenterHz, p.Band)
+	}
+}
+
+// handleClient tracks SmartSDR clients from "client" status frames (subscribed
+// via `sub client all`): handle → program/station. set_band uses this to find
+// the configured GUI client's panadapters. A "disconnected" frame removes the
+// client; the radio tears down its pans/slices with their own removal frames.
+func (b *Bridge) handleClient(f flexradio.Frame) {
+	args := strings.Fields(f.TopicArgs)
+	if len(args) == 0 {
+		return
+	}
+	handle := flexradio.NormalizeClientHandle(args[0])
+	b.mu.Lock()
+	prev, existed := b.clients[handle]
+	c, ok := flexradio.ParseClient(f.TopicArgs, fieldsString(f), prev)
+	if !ok {
+		b.mu.Unlock()
+		return
+	}
+	if !c.Connected {
+		delete(b.clients, c.Handle)
+	} else {
+		b.clients[c.Handle] = c
+	}
+	b.mu.Unlock()
+	switch {
+	case !c.Connected && existed:
+		b.log.Infof("smartsdr client disconnected handle=%s program=%q station=%q", c.Handle, c.Program, c.Station)
+	case c.Connected && !existed:
+		b.log.Infof("smartsdr client connected handle=%s program=%q station=%q", c.Handle, c.Program, c.Station)
 	}
 }
 
@@ -1214,26 +1262,29 @@ func (b *Bridge) HandleCommand(payload []byte) {
 			return
 		}
 		b.mu.RLock()
-		handle, hasPan := b.targetPanHandle()
+		target, err := b.targetPanHandle()
 		rx, tx, split := b.splitSlices()
-		if split && !b.cfg.AllowCrossBandSplit {
+		collapse := split && !b.cfg.AllowCrossBandSplit
+		if err == nil && collapse {
 			// Band change while split: slice A goes to the new band with the
 			// TX flag, the split slice is removed (collapseSplit). So the band
-			// change targets slice A's panadapter, not the TX slice's.
-			if h, ok := b.slicePanHandle(rx); ok {
-				handle, hasPan = h, true
+			// change targets slice A's panadapter, not the TX slice's, but
+			// only when that pan belongs to the target client.
+			if h, ok := b.slicePanHandle(rx); ok && b.pans[h].ClientHandle == b.pans[target.pan].ClientHandle {
+				target.pan = h
 			}
 		}
 		b.mu.RUnlock()
-		if !hasPan {
-			b.log.Warnf("cmd set_band: no panadapter tracked (open a panadapter first)")
+		if err != nil {
+			b.log.Warnf("cmd set_band %s: %v", bandLabel, err)
 			return
 		}
-		if split && !b.cfg.AllowCrossBandSplit {
+		if collapse {
 			b.log.Infof("cmd set_band: split (rx slice %d, tx slice %d): collapsing split before the band change", rx, tx)
 			b.collapseSplit(cmd, rx, tx)
 		}
-		b.log.Infof("cmd set_band: band=%s (n=%d) pan=%s", bandLabel, bandNum, handle)
+		handle := target.pan
+		b.log.Infof("cmd set_band: band=%s (n=%d) pan=%s client=%s", bandLabel, bandNum, handle, target.client)
 		if err := cmd.SetBand(handle, bandNum); err != nil {
 			b.log.Warnf("cmd set_band: %v", err)
 			return
@@ -1244,7 +1295,7 @@ func (b *Bridge) HandleCommand(payload []byte) {
 		// when a tracked panadapter reports the requested band, or when the
 		// deadline expires (whichever comes first).
 		b.mu.Lock()
-		b.bandTx = &bandTransition{target: bandLabel, deadline: time.Now().Add(bandTransitionHold)}
+		b.bandTx = &bandTransition{target: bandLabel, pan: handle, deadline: time.Now().Add(bandTransitionHold)}
 		b.mu.Unlock()
 
 	case c.Action == "set_mode":
@@ -1382,25 +1433,136 @@ func containsPort(list []string, port string) bool {
 	return false
 }
 
-// targetPanHandle resolves which panadapter a band change should target. It
-// prefers the panadapter the active slice is on (when the slice status carried
-// a pan handle), then the single tracked pan, then the lowest handle for
-// determinism (Go map iteration is randomized). Returns ok=false when no
-// panadapter is tracked (none open — the operator must open one via the GUI).
+// panTarget is the panadapter set_band resolved to, with a description of its
+// owning client for the log.
+type panTarget struct {
+	pan    string // pan stream-id handle
+	client string // owning client for the log: `0x… station="…" program="…"`
+}
+
+// targetPanHandle resolves which panadapter a band change should target.
+//
+// Several SmartSDR GUI clients can be connected at once (SmartSDR for Windows
+// on the shack PC and a Maestro), each with its own pans, and `sub pan all` /
+// `sub slice all` show the bridge all of them. Changing the band on another
+// client's pan makes the radio restore band-stack slices on it, and that client
+// loses its slice. So the target is restricted to the pans of ONE client:
+//
+//  1. Pick the client: cfg.BandTargetStation matched (case-insensitive) on
+//     station=, else on program=. With no target configured, the single client
+//     that owns pans; two or more owners is ambiguous and an error.
+//  2. Among that client's pans, prefer the pan of its TX slice, then of its
+//     active slice (lowest index wins), then its lowest pan handle.
+//
+// There is no fallback to a pan of another client. Pans without client_handle
+// (firmware that does not send it) are used only when they are the only pan.
 // Must be called with b.mu (at least RLock) held.
-func (b *Bridge) targetPanHandle() (string, bool) {
-	if active, ok := resolveActiveSlice(b.slices); ok && active.PanHandle != "" {
-		if _, tracked := b.pans[active.PanHandle]; tracked {
-			return active.PanHandle, true
+func (b *Bridge) targetPanHandle() (panTarget, error) {
+	if len(b.pans) == 0 {
+		return panTarget{}, errors.New("no panadapter tracked (open a panadapter first)")
+	}
+	owners := make(map[string]struct{})
+	for _, p := range b.pans {
+		if p.ClientHandle != "" {
+			owners[p.ClientHandle] = struct{}{}
+		}
+	}
+
+	var owner string
+	switch want := strings.TrimSpace(b.cfg.BandTargetStation); {
+	case want != "":
+		var err error
+		if owner, err = b.findClient(want); err != nil {
+			return panTarget{}, err
+		}
+		if _, ok := owners[owner]; !ok {
+			return panTarget{}, fmt.Errorf("client %s (band_target_station %q) owns no panadapter", owner, want)
+		}
+	case len(owners) == 1:
+		for h := range owners {
+			owner = h
+		}
+	case len(owners) > 1:
+		return panTarget{}, fmt.Errorf("%d SmartSDR clients own panadapters (%s); set band_target_station to pick one",
+			len(owners), b.describeClients(owners))
+	default:
+		// No pan carries client_handle: ownership is unknown. One pan is safe.
+		if len(b.pans) == 1 {
+			for h := range b.pans {
+				return panTarget{pan: h, client: "unknown"}, nil
+			}
+		}
+		return panTarget{}, fmt.Errorf("%d panadapters without client_handle; cannot tell whose pan to change", len(b.pans))
+	}
+
+	desc := b.describeClients(map[string]struct{}{owner: {}})
+	own := make(map[int]flexradio.SliceStatus)
+	for i, s := range b.slices {
+		if s.ClientHandle == owner {
+			own[i] = s
+		}
+	}
+	if s, ok := resolveActiveSlice(own); ok && s.PanHandle != "" {
+		if p, tracked := b.pans[s.PanHandle]; tracked && p.ClientHandle == owner {
+			return panTarget{pan: s.PanHandle, client: desc}, nil
 		}
 	}
 	var lowest string
-	for h := range b.pans {
-		if lowest == "" || h < lowest {
+	for h, p := range b.pans {
+		if p.ClientHandle == owner && (lowest == "" || h < lowest) {
 			lowest = h
 		}
 	}
-	return lowest, lowest != ""
+	return panTarget{pan: lowest, client: desc}, nil
+}
+
+// findClient returns the handle of the tracked client whose station= matches
+// want (case-insensitive), else whose program= matches. More than one match at
+// the same level is an error, as is no match. Must be called with b.mu held.
+func (b *Bridge) findClient(want string) (string, error) {
+	for _, field := range []func(flexradio.ClientStatus) string{
+		func(c flexradio.ClientStatus) string { return c.Station },
+		func(c flexradio.ClientStatus) string { return c.Program },
+	} {
+		var found []string
+		for h, c := range b.clients {
+			if strings.EqualFold(strings.TrimSpace(field(c)), want) {
+				found = append(found, h)
+			}
+		}
+		switch len(found) {
+		case 1:
+			return found[0], nil
+		case 0:
+			continue
+		default:
+			sort.Strings(found)
+			return "", fmt.Errorf("band_target_station %q matches %d clients (%s)", want, len(found), strings.Join(found, ", "))
+		}
+	}
+	return "", fmt.Errorf("band_target_station %q matches no connected SmartSDR client (%s)", want, b.describeClients(nil))
+}
+
+// describeClients renders the given client handles (all tracked clients when
+// handles is nil) as `0x… station="…" program="…"`, sorted, for logs. Must be
+// called with b.mu held.
+func (b *Bridge) describeClients(handles map[string]struct{}) string {
+	if handles == nil {
+		handles = make(map[string]struct{}, len(b.clients))
+		for h := range b.clients {
+			handles[h] = struct{}{}
+		}
+	}
+	if len(handles) == 0 {
+		return "none tracked"
+	}
+	out := make([]string, 0, len(handles))
+	for h := range handles {
+		c := b.clients[h]
+		out = append(out, fmt.Sprintf("%s station=%q program=%q", h, c.Station, c.Program))
+	}
+	sort.Strings(out)
+	return strings.Join(out, "; ")
 }
 
 // splitSlices returns slice A (rx) and the TX slice (tx) when the radio is in

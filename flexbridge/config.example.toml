@@ -8,6 +8,15 @@
 radio_host = ""            # e.g. "192.168.1.40"; empty = discover
 radio_serial = ""          # e.g. "1234-5678-8400.12345"; empty = first found
 
+# SmartSDR GUI client whose panadapters `set_band` may change. Several GUI
+# clients (SmartSDR for Windows, a Maestro, ...) can be connected at once, each
+# with its own pans; changing the band on another client's pan makes the radio
+# restore band-stack slices there and that client loses its slice. Matched
+# case-insensitively on the client's station name, then on its program name
+# (e.g. "SmartSDR-Win"). Empty = act only when exactly one GUI client owns
+# panadapters; with two or more, set_band is a logged no-op.
+band_target_station = ""   # e.g. "BWPC"
+
 [mqtt]
 broker = "tcp://127.0.0.1:1883"
 client_id = "flexbridge"
@@ -61,6 +70,7 @@ listen = ""            # e.g. "0.0.0.0:4535"
 #   FLEXBRIDGE_MQTT_PASSWORD
 #   FLEXBRIDGE_RADIO_HOST
 #   FLEXBRIDGE_RADIO_SERIAL
+#   FLEXBRIDGE_BAND_TARGET_STATION
 #   FLEXBRIDGE_SITE
 #   FLEXBRIDGE_STATION
 #   FLEXBRIDGE_SLOT

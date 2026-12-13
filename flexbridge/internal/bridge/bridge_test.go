@@ -1477,3 +1477,149 @@ func TestHandleCommand_SetFreq(t *testing.T) {
 		b.HandleCommand(cmdJSON("set_freq", "14231500")) // must not panic
 	})
 }
+
+// Two SmartSDR GUI clients connected at once, as on the station: SmartSDR for
+// Windows on the shack PC (pan 0x40000000, 15m) and the Maestro-C (pan
+// 0x40000001, 12m). The radio reports every client's pans and slices to the
+// bridge. Root cause of the Maestro losing its slice: set_band picked the pan
+// of the lowest-index active slice across ALL clients — and active=1 is set per
+// client — so presses landed on the Maestro's pan.
+var twoClientFrames = []string{
+	"S0|client 0x5A1C3F2B connected local_ptt=1 client_id=0B7C6C65-5E1A-4F0E-9D4C-1A2B3C4D5E6F program=SmartSDR-Win station=BWPC",
+	"S0|client 0x2B3C4D5E connected local_ptt=0 client_id=7F1E2D3C-4B5A-6978-8A9B-0C1D2E3F4A5B program=SmartSDR-Maestro station=Maestro",
+	"S0|display pan 0x40000000 client_handle=0x5A1C3F2B center=21.200000 bandwidth=0.200000 band=15 rxant=ANT1",
+	"S0|display pan 0x40000001 client_handle=0x2B3C4D5E center=24.940000 bandwidth=0.200000 band=12 rxant=ANT1",
+	// The Maestro's slice has the lower index; both are active=1 (per client)
+	// and neither is TX, so the old rule picked the Maestro's pan.
+	"S0|slice 0 in_use=1 RF_frequency=24.940000 client_handle=0x2B3C4D5E index_letter=A pan=0x40000001 mode=USB active=1 tx=0",
+	"S0|slice 1 in_use=1 RF_frequency=21.200000 client_handle=0x5A1C3F2B index_letter=B pan=0x40000000 mode=USB active=1 tx=0",
+}
+
+func newTwoClientBridge(t *testing.T, target string) (*Bridge, *fakeCommander) {
+	t.Helper()
+	b, _ := newTestBridge(t)
+	b.cfg.BandTargetStation = target
+	fc := &fakeCommander{}
+	b.SetCommander(fc)
+	for _, line := range twoClientFrames {
+		f, err := flexradio.ParseFrame(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.HandleStatus(f)
+	}
+	return b, fc
+}
+
+func TestSetBand_TwoClients_OnlyTargetClientPan(t *testing.T) {
+	for _, target := range []string{"BWPC", "bwpc", "SmartSDR-Win"} {
+		t.Run(target, func(t *testing.T) {
+			b, fc := newTwoClientBridge(t, target)
+			for _, band := range []string{"20m", "40m", "15m", "10m", "12m"} {
+				b.HandleCommand(cmdJSON("set_band", band))
+			}
+			got := fc.bands()
+			if len(got) != 5 {
+				t.Fatalf("set_band calls = %v, want 5", got)
+			}
+			for _, c := range got {
+				if c.Handle != "0x40000000" {
+					t.Errorf("set_band went to pan %s, want only 0x40000000 (BWPC); Maestro pan 0x40000001 must never be touched", c.Handle)
+				}
+			}
+		})
+	}
+}
+
+func TestSetBand_TwoClients_TargetMaestro(t *testing.T) {
+	b, fc := newTwoClientBridge(t, "maestro")
+	b.HandleCommand(cmdJSON("set_band", "20m"))
+	if got := fc.bands(); len(got) != 1 || got[0].Handle != "0x40000001" {
+		t.Errorf("set_band calls = %v, want [{0x40000001 20}]", got)
+	}
+}
+
+func TestSetBand_TwoClients_PrefersTargetClientSlicePan(t *testing.T) {
+	// The target client owns two pans; its TX slice is on the higher handle.
+	b, fc := newTwoClientBridge(t, "BWPC")
+	for _, line := range []string{
+		"S0|display pan 0x40000002 client_handle=0x5A1C3F2B center=7.100000 band=40",
+		"S0|slice 2 in_use=1 RF_frequency=7.100000 client_handle=0x5A1C3F2B pan=0x40000002 mode=LSB active=0 tx=1",
+	} {
+		f, _ := flexradio.ParseFrame(line)
+		b.HandleStatus(f)
+	}
+	b.HandleCommand(cmdJSON("set_band", "80m"))
+	if got := fc.bands(); len(got) != 1 || got[0].Handle != "0x40000002" {
+		t.Errorf("set_band calls = %v, want [{0x40000002 80}] (TX slice's pan)", got)
+	}
+}
+
+func TestSetBand_NoOp_WhenAmbiguousOrUnmatched(t *testing.T) {
+	cases := map[string]string{
+		"no target, two clients own pans": "",
+		"target matches no client":        "SmartSDR-Mac",
+	}
+	for name, target := range cases {
+		t.Run(name, func(t *testing.T) {
+			b, fc := newTwoClientBridge(t, target)
+			b.HandleCommand(cmdJSON("set_band", "20m"))
+			if got := fc.bands(); len(got) != 0 {
+				t.Errorf("set_band calls = %v, want none", got)
+			}
+		})
+	}
+
+	t.Run("target client disconnected", func(t *testing.T) {
+		b, fc := newTwoClientBridge(t, "BWPC")
+		f, _ := flexradio.ParseFrame("S0|client 0x5A1C3F2B disconnected forced=0 wan_validation_failed=0 duplicate_client_id=0")
+		b.HandleStatus(f)
+		b.HandleCommand(cmdJSON("set_band", "20m"))
+		if got := fc.bands(); len(got) != 0 {
+			t.Errorf("set_band calls = %v, want none (BWPC gone; Maestro pan must not be the fallback)", got)
+		}
+	})
+}
+
+func TestSetBand_SingleClient_NoTargetConfigured(t *testing.T) {
+	b, _ := newTestBridge(t)
+	fc := &fakeCommander{}
+	b.SetCommander(fc)
+	for _, line := range twoClientFrames {
+		if strings.Contains(line, "0x2B3C4D5E") {
+			continue // Maestro not connected
+		}
+		f, _ := flexradio.ParseFrame(line)
+		b.HandleStatus(f)
+	}
+	b.HandleCommand(cmdJSON("set_band", "20m"))
+	if got := fc.bands(); len(got) != 1 || got[0].Handle != "0x40000000" {
+		t.Errorf("set_band calls = %v, want [{0x40000000 20}]", got)
+	}
+}
+
+// The band-transition hold is released only by the pan the command went to:
+// the Maestro's pan already sitting on the target band must not confirm it.
+func TestSetBand_HoldConfirmedOnlyByCommandedPan(t *testing.T) {
+	b, fc := newTwoClientBridge(t, "BWPC")
+	b.HandleCommand(cmdJSON("set_band", "12m"))
+	if got := fc.bands(); len(got) != 1 || got[0].Handle != "0x40000000" {
+		t.Fatalf("set_band calls = %v", got)
+	}
+	f, _ := flexradio.ParseFrame("S0|display pan 0x40000001 band=12")
+	b.HandleStatus(f)
+	b.mu.RLock()
+	confirmed := b.bandTx != nil && b.bandTx.confirmed
+	b.mu.RUnlock()
+	if confirmed {
+		t.Error("Maestro pan reporting 12m confirmed the BWPC band change")
+	}
+	f, _ = flexradio.ParseFrame("S0|display pan 0x40000000 band=12")
+	b.HandleStatus(f)
+	b.mu.RLock()
+	confirmed = b.bandTx != nil && b.bandTx.confirmed
+	b.mu.RUnlock()
+	if !confirmed {
+		t.Error("commanded pan reporting 12m did not confirm the band change")
+	}
+}
