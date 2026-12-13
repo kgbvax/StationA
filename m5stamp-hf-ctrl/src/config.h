@@ -56,6 +56,13 @@
 // cadence costs nothing while the state is steady and a button press shows at once.
 #define UI_REFRESH_MS      100   // display state check cadence, ms
 #define UI_BTN_DEBOUNCE_MS 150   // minimum time between button actions, ms
+// The LCD controller can lose its orientation register while the ESP32 keeps
+// running (seen 2026-12-09: the landscape layout drawn in portrait after the PA
+// relay switched). The firmware re-sends the orientation at this cadence. The
+// write is invisible when nothing is wrong.
+#define UI_PANEL_REASSERT_MS 2000
+// Full repaint cadence, ms. Clears any wrongly drawn pixels after a glitch.
+#define UI_FULL_REPAINT_MS 60000
 
 // --- main loop cadence -------------------------------------------------------
 // The loop polls WiFi/MQTT and the buttons at ~20 Hz. This is more than
