@@ -364,9 +364,11 @@ class _StopTx extends StatelessWidget {
       // While 75auto transmits, the button has the enabled colors and a red
       // frame, no red fill. Else it has the disabled colors, but it still
       // takes a tap while on.
-      final Color label = solid ? Colors.white : (hot ? AppTheme.txt : AppTheme.txtFaint);
+      final Color label = solid ? (on ? AppTheme.red : AppTheme.txtFaint) : (hot ? AppTheme.txt : AppTheme.txtFaint);
       final style = AppTheme.actionButton().copyWith(
-        backgroundColor: solid ? WidgetStatePropertyAll(on ? AppTheme.red : AppTheme.blend(AppTheme.red, 0.5)) : null,
+        // Phone: a red frame and red text on a faint red ground, the same
+        // in every state. Not a solid fill: the frame is enough to find it.
+        backgroundColor: solid ? WidgetStatePropertyAll(AppTheme.blend(AppTheme.red, 0.1)) : null,
         side: WidgetStatePropertyAll(BorderSide(width: hot ? 2 : 1.4, color: solid || hot ? AppTheme.red : AppTheme.cardLine)),
         minimumSize: const WidgetStatePropertyAll(Size(48, autoStopHeight)),
         padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8, vertical: 2)),

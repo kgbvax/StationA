@@ -693,7 +693,7 @@ class AutoEndSessionButton extends StatelessWidget {
         return autoTip(
           AutoControl.endSession.tip,
           SizedBox(
-            height: 48,
+            height: 40,
             child: ElevatedButton(
               key: ValueKey(amber ? 'auto-phone-end-session-latched' : 'auto-phone-end-session'),
               onPressed: on ? () => _confirmEndSession(context, st) : null,
@@ -703,9 +703,9 @@ class AutoEndSessionButton extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text('END SESSION',
-                    style: AppTheme.display(14,
+                    style: AppTheme.display(12,
                         color: on ? (amber ? AppTheme.amber : AppTheme.txt) : AppTheme.txtFaint,
-                        weight: FontWeight.w700,
+                        weight: FontWeight.w600,
                         letterSpacing: 0.06)),
               ),
             ),

@@ -101,7 +101,7 @@ class FaultsBar extends StatelessWidget {
       offline.add(_Fault(time, now, 'muehle/power/antennas: $why — rotators/Ultrabeam unpowered'));
     }
 
-    final faults = [...history, ...offline];
+    final faults = _grouped([...history, ...offline]);
     // Active problems first, then by time (newest first).
     faults.sort((a, b) {
       final priA = a.active ? 0 : 1;
@@ -149,6 +149,39 @@ class FaultsBar extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// Faults with the same text and state under one group (the part of the
+  /// address before the first "/") become one row: "uhf: el-rotator,
+  /// az-rotator, pol-ctrl: bridge down". The row keeps the newest time.
+  static List<_Fault> _grouped(List<_Fault> all) {
+    final byKey = <String, List<_Fault>>{};
+    final order = <String>[];
+    for (final f in all) {
+      final i = f.text.indexOf(': ');
+      final addr = i < 0 ? f.text : f.text.substring(0, i);
+      final msg = i < 0 ? '' : f.text.substring(i + 2);
+      final slash = addr.replaceFirst('muehle/', '').indexOf('/');
+      final key = i < 0 || slash < 0 ? f.text : '${f.active}|${addr.replaceFirst('muehle/', '').substring(0, slash)}|$msg';
+      (byKey[key] ??= []).add(f);
+      if (byKey[key]!.length == 1) order.add(key);
+    }
+    final out = <_Fault>[];
+    for (final key in order) {
+      final list = byKey[key]!;
+      if (list.length == 1) {
+        out.add(list.first);
+        continue;
+      }
+      final first = list.first;
+      final i = first.text.indexOf(': ');
+      final group = first.text.substring(0, i).replaceFirst('muehle/', '').split('/').first;
+      final msg = first.text.substring(i + 2);
+      final names = [for (final f in list) f.text.substring(0, f.text.indexOf(': ')).replaceFirst('muehle/', '').split('/').skip(1).join('/')];
+      final newest = list.reduce((a, b) => a.at.isAfter(b.at) ? a : b);
+      out.add(_Fault(newest.ts, newest.at, '$group: ${names.join(', ')}: $msg', active: first.active));
+    }
+    return out;
   }
 
   static List<Widget> _antModeBanners(AntModeState m) {

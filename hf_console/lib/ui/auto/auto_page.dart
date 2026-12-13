@@ -288,14 +288,24 @@ class _AutoPageState extends State<AutoPage> {
           ),
         ),
         const Expanded(child: _PhoneLower()),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(autoGap, 0, autoGap, autoGap),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [AutoPhoneSessionBar(), AutoControls(targetMode: false, solidStop: true)],
-          ),
-        ),
+        // Clear of the rounded corners and the home bar of the phone: the
+        // page sits under both, so the pinned row needs its own margin.
+        Builder(builder: (context) {
+          final inset = MediaQuery.of(context).viewPadding;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              autoGap + 8,
+              0,
+              autoGap + 8,
+              (inset.bottom > 0 ? inset.bottom - 8 : 0) + autoGap + 6,
+            ),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [AutoPhoneSessionBar(), AutoControls(targetMode: false, solidStop: true)],
+            ),
+          );
+        }),
       ],
     );
   }
