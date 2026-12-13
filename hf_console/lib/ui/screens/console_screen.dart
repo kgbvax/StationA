@@ -353,30 +353,20 @@ class _HfPage extends StatelessWidget {
           children: [
             _PageTopBar(page: 'hf', onSelect: onSelect),
             Expanded(
-              flex: 5,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppTheme.pane,
-                  border: Border(bottom: BorderSide(color: AppTheme.cardLine)),
-                ),
-                // Presets stay in the scroll column on phones — the map
-                // is too small to overlay the five-button rail.
-                child: const DxMapContainer(showPresets: false),
-              ),
-            ),
-            Expanded(
-              flex: 6,
+              // The map is the first item of the scroll column, so it moves
+              // away with the panels and the controls get the whole screen.
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: const [
-                    UltrabeamPanel(),
-                    AntennaPanel(),
-                    RotatorPresetsBar(),
-                    PaPanel(),
-                    TunerPanel(),
-                    TrxPanel(),
-                    FaultsBar(),
+                  children: [
+                    _PhoneMap(child: const DxMapContainer(showPresets: false)),
+                    const UltrabeamPanel(),
+                    const AntennaPanel(),
+                    const RotatorPresetsBar(),
+                    const PaPanel(),
+                    const TunerPanel(),
+                    const TrxPanel(),
+                    const FaultsBar(),
                   ],
                 ),
               ),
@@ -585,7 +575,7 @@ class _StationPage extends StatelessWidget {
                   children: const [
                     PowerPanel(),
                     AntModePanel(),
-                    SizedBox(height: 40),
+                    SizedBox(height: 12),
                     FaultsBar(),
                   ],
                 ),
@@ -646,28 +636,18 @@ class _UhfPage extends StatelessWidget {
           children: [
             _PageTopBar(page: 'uhf', onSelect: onSelect),
             Expanded(
-              flex: 5,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppTheme.pane,
-                  border: Border(bottom: BorderSide(color: AppTheme.cardLine)),
-                ),
-                child: const DxMapContainer.vhf(showPresets: false),
-              ),
-            ),
-            Expanded(
-              flex: 6,
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: const [
-                    UhfRadioPanel(),
-                    SizedBox(height: 12),
-                    SatRotatorPanel(),
-                    SizedBox(height: 12),
-                    PolCtrlPanel(),
-                    SizedBox(height: 40),
-                    FaultsBar(),
+                  children: [
+                    _PhoneMap(child: const DxMapContainer.vhf(showPresets: false)),
+                    const UhfRadioPanel(),
+                    const SizedBox(height: 12),
+                    const SatRotatorPanel(),
+                    const SizedBox(height: 12),
+                    const PolCtrlPanel(),
+                    const SizedBox(height: 40),
+                    const FaultsBar(),
                   ],
                 ),
               ),
@@ -750,6 +730,27 @@ class _CamPage extends StatelessWidget {
   }
 }
 
+/// The map of a phone page: a block of a fixed share of the screen height,
+/// the first item of the scroll column.
+class _PhoneMap extends StatelessWidget {
+  final Widget child;
+
+  const _PhoneMap({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final h = (MediaQuery.of(context).size.height * 0.36).clamp(220.0, 340.0);
+    return Container(
+      height: h,
+      decoration: BoxDecoration(
+        color: AppTheme.pane,
+        border: Border(bottom: BorderSide(color: AppTheme.cardLine)),
+      ),
+      child: child,
+    );
+  }
+}
+
 class _PageTopBar extends StatelessWidget {
   final String page;
   final ValueChanged<String> onSelect;
@@ -796,6 +797,31 @@ class _PageTopBar extends StatelessWidget {
             Expanded(child: trailing!),
             if (rf) ...[
               const SizedBox(width: 10),
+              const _RfAnnunciator(),
+            ],
+          ],
+        ),
+      );
+    }
+    if (MediaQuery.of(context).size.shortestSide < 600) {
+      // A phone: the tabs scale down to share one row with the settings
+      // button and the annunciator, so the bar never takes a second row.
+      return Container(
+        color: AppTheme.card,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: _PageNav(page: page, onSelect: onSelect),
+              ),
+            ),
+            const SizedBox(width: 6),
+            const _DxSettingsButton(),
+            if (rf) ...[
+              const SizedBox(width: 6),
               const _RfAnnunciator(),
             ],
           ],
@@ -969,6 +995,8 @@ class _RfAnnunciator extends StatelessWidget {
   Widget build(BuildContext context) {
     final rf = context.select<BusStore, RfState>((s) => s.rfState);
     final lit = rf != RfState.rx;
+    // Transmit is red on every page, as Stop TX is. Tune stays orange.
+    final fill = rf == RfState.tx ? AppTheme.red : AppTheme.orange;
     final label = switch (rf) {
       RfState.tx => 'TX',
       RfState.tune => 'TUNE',
@@ -984,8 +1012,8 @@ class _RfAnnunciator extends StatelessWidget {
       // A status, not a key: unlit (RX) it has no fill and no border, so it
       // does not read as a button; lit (TX, TUNE) it is the solid orange tile.
       decoration: BoxDecoration(
-        color: lit ? AppTheme.orange : null,
-        border: Border.all(color: lit ? AppTheme.orange : Colors.transparent),
+        color: lit ? fill : null,
+        border: Border.all(color: lit ? fill : Colors.transparent),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Center(
@@ -994,7 +1022,7 @@ class _RfAnnunciator extends StatelessWidget {
         child: Text(
           label,
           style: AppTheme.display(20,
-              color: lit ? AppTheme.activeButtonText : AppTheme.txtMute,
+              color: !lit ? AppTheme.txtMute : (rf == RfState.tx ? Colors.white : AppTheme.activeButtonText),
               weight: FontWeight.w700,
               letterSpacing: 0.1),
         ),

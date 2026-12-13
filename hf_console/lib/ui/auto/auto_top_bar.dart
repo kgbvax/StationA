@@ -43,7 +43,12 @@ class AutoStatusStrip extends StatelessWidget {
   /// data, or fresh but 3 s or older. For the phone.
   final bool quietAge;
 
-  const AutoStatusStrip({super.key, this.oneRow = true, this.showMode = true, this.quietAge = false});
+  /// The transmit box under the pills. Off on the phone, which has
+  /// [AutoStatusBlock].
+  final bool showTransmit;
+
+  const AutoStatusStrip(
+      {super.key, this.oneRow = true, this.showMode = true, this.quietAge = false, this.showTransmit = true});
 
   @override
   Widget build(BuildContext context) {
@@ -72,8 +77,7 @@ class AutoStatusStrip extends StatelessWidget {
                   for (final r in right) ...[const SizedBox(width: 6), r],
                 ],
               ),
-              const SizedBox(height: 6),
-              const AutoTransmitBox(),
+              if (showTransmit) ...const [SizedBox(height: 6), AutoTransmitBox()],
             ],
           );
         }
@@ -323,6 +327,66 @@ class _Item {
           label,
         ],
       ),
+    );
+  }
+}
+
+/// One block that says what the station does now, for the phone: stopped
+/// (with the way on), transmitting, or receiving. Nothing while the strip
+/// shows a pill for offline, late or missing data, or a session that does
+/// not run. Plain text only.
+class AutoStatusBlock extends StatelessWidget {
+  const AutoStatusBlock({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AutoTicker(
+      builder: (context, live) {
+        final store = context.read<BusStore>();
+        final view = store.autoOp;
+        final status = store.slots[autoOpSlot]?.status;
+        if (status != 'online' || live.data != AutoData.fresh || view?.session?.state != 'running') {
+          return const SizedBox.shrink();
+        }
+        final late = live.age != null && live.age! >= const Duration(seconds: 3);
+        if (late) return const SizedBox.shrink();
+        final String head;
+        final String? sub;
+        final Color color;
+        if (view?.latched == true) {
+          final reason = view?.stopReason;
+          head = 'Stopped';
+          sub = '${reason == null || reason.isEmpty ? '' : '$reason. '}End the session, then start again.';
+          color = AppTheme.red;
+        } else if (view?.station?.transmitting == true) {
+          head = 'Transmitting';
+          sub = null;
+          color = AppTheme.red;
+        } else {
+          head = 'Receiving';
+          sub = null;
+          color = AppTheme.txtMute;
+        }
+        return Container(
+          key: const ValueKey('auto-status-block'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: color == AppTheme.red ? AppTheme.blend(AppTheme.red, 0.14) : AppTheme.pane,
+            border: Border.all(color: color == AppTheme.red ? AppTheme.red : AppTheme.cardLine),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(head,
+                  key: const ValueKey('auto-status-head'),
+                  style: AppTheme.display(16, color: color == AppTheme.red ? AppTheme.red : AppTheme.txt, weight: FontWeight.w700)),
+              if (sub != null)
+                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppTheme.body(12, color: AppTheme.txtMute)),
+            ],
+          ),
+        );
+      },
     );
   }
 }

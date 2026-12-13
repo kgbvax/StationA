@@ -285,7 +285,7 @@ void main() {
 
     testWidgets('strip shows 3 rows; expanded shows every row', (tester) async {
       final store = BusStore();
-      for (final a in ['muehle/hf/radio', 'muehle/hf/pa', 'muehle/hf/tuner', 'muehle/hf/rotator']) {
+      for (final a in ['muehle/hf/radio', 'muehle/uhf/radio', 'muehle/cam/feed', 'muehle/sat/rotator']) {
         store.setBridgeOffline(a);
       }
       await tester.pumpWidget(TestHarness(store: store, child: const FaultsBar()));
@@ -298,6 +298,19 @@ void main() {
       ));
       await tester.pump();
       expect(find.textContaining('bridge down'), findsNWidgets(4));
+    });
+
+    testWidgets('the same fault of one group is one row', (tester) async {
+      final store = BusStore();
+      for (final a in ['muehle/uhf/el-rotator', 'muehle/uhf/az-rotator', 'muehle/uhf/pol-ctrl']) {
+        store.setBridgeOffline(a);
+      }
+      await tester.pumpWidget(TestHarness(store: store, child: const FaultsBar()));
+      await tester.pump();
+      expect(find.textContaining('bridge down'), findsOneWidget);
+      expect(find.textContaining('uhf: '), findsOneWidget);
+      expect(find.textContaining('el-rotator'), findsOneWidget);
+      expect(find.textContaining('pol-ctrl'), findsOneWidget);
     });
   });
 }

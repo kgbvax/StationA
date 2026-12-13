@@ -277,24 +277,35 @@ class _AutoPageState extends State<AutoPage> {
               // No presence chip and no age of fresh data: the presence card
               // in NOW shows the time left, and the age shows only as a
               // warning.
-              AutoStatusStrip(oneRow: false, showMode: false, quietAge: true),
+              AutoStatusStrip(oneRow: false, showMode: false, quietAge: true, showTransmit: false),
+              AutoStatusBlock(),
               AutoErrorLine(),
               gap,
-              AutoReadouts(twoRows: true),
+              AutoReadouts(twoRows: true, phone: true),
               gap,
               BusyMapStrip(),
             ],
           ),
         ),
         const Expanded(child: _PhoneLower()),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(autoGap, 0, autoGap, autoGap),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [AutoPhoneSessionBar(), AutoControls(targetMode: false)],
-          ),
-        ),
+        // Clear of the rounded corners and the home bar of the phone: the
+        // page sits under both, so the pinned row needs its own margin.
+        Builder(builder: (context) {
+          final inset = MediaQuery.of(context).viewPadding;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              autoGap + 8,
+              0,
+              autoGap + 8,
+              (inset.bottom > 0 ? inset.bottom - 8 : 0) + autoGap + 6,
+            ),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [AutoPhoneSessionBar(), AutoControls(targetMode: false, solidStop: true)],
+            ),
+          );
+        }),
       ],
     );
   }
@@ -324,10 +335,10 @@ class _PhoneLower extends StatelessWidget {
 
 /// The segments of the phone page.
 enum PhoneSegment {
-  now('NOW'),
-  decodes('DECODES'),
+  now('Now'),
+  decodes('Decodes'),
   rx('RX'),
-  control('CONTROL');
+  control('Control');
 
   final String label;
   const PhoneSegment(this.label);
@@ -369,7 +380,7 @@ class _PhoneSegmentsState extends State<_PhoneSegments> {
       PhoneSegment.control => const SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [AutoTargetMode(), gap, BandSelector(horizontal: true), gap, AutoEndSessionButton()],
+            children: [AutoTargetMode(), gap, BandSelector(horizontal: true)],
           ),
         ),
     };
@@ -378,13 +389,12 @@ class _PhoneSegmentsState extends State<_PhoneSegments> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 44,
+          // Tabs in the style of the page tabs at the top: a hairline under
+          // the row, and the open tab with a pane fill and an accent line.
+          Container(
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AppTheme.cardLine))),
             child: Row(children: [
-              for (final seg in PhoneSegment.values) ...[
-                if (seg.index > 0) const SizedBox(width: 3),
-                Expanded(child: _segButton(seg, pending)),
-              ],
+              for (final seg in PhoneSegment.values) Expanded(child: _segButton(seg, pending)),
             ]),
           ),
           gap,
@@ -397,22 +407,26 @@ class _PhoneSegmentsState extends State<_PhoneSegments> {
   Widget _segButton(PhoneSegment seg, bool pending) {
     final on = seg == _seg;
     final alert = pending && seg == PhoneSegment.now && !on;
-    return Material(
-      color: on ? AppTheme.accentDim : AppTheme.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-        side: BorderSide(color: on ? AppTheme.accent : AppTheme.cardLine),
-      ),
+    return Semantics(
+      selected: on,
+      button: true,
       child: InkWell(
         key: ValueKey('auto-phone-seg-${seg.name}'),
-        borderRadius: BorderRadius.circular(4),
         onTap: () => setState(() => _seg = seg),
-        child: Center(
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on ? AppTheme.pane : null,
+            border: Border(bottom: BorderSide(color: on ? AppTheme.accent : Colors.transparent, width: 3)),
+          ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(alert ? '${seg.label} !' : seg.label,
-                style: AppTheme.display(16,
-                    color: alert ? AppTheme.amber : (on ? AppTheme.txt : AppTheme.txtMute), weight: FontWeight.w600)),
+                style: AppTheme.body(16,
+                    color: alert ? AppTheme.amber : AppTheme.txt,
+                    weight: on ? FontWeight.w700 : FontWeight.w500,
+                    letterSpacing: 0.04)),
           ),
         ),
       ),
