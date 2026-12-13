@@ -5,6 +5,7 @@ use (
 	./antcompare
 	./antennaselect
 	./antmode
+	./autopush
 	./beamsteer
 	./flexbridge
 	./hadiscovery
