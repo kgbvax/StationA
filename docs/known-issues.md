@@ -936,6 +936,10 @@ gate, logger senders); **merged to main and live since 2026-11-04**. Open items,
    2026-11-13: obsolete. This was the station-log import, which is retired.
 10. **POTA, SOTA and WWFF are deferred** (rejected as goals); station-log keeps their ADIF reference fields.
     2026-11-13: station-log retired. The note on its ADIF reference fields is history.
+    2026-12-13: POTA is no longer deferred. chase-queue (opsotter) reads the POTA activator spot list from
+    api.pota.app, and its built-in award `pota` (off by default) lists the activators of parks that the log does
+    not hold. logotter's POTA button turns it on. Rows from this list have `cluster_name:"pota"` and a `pota`
+    block on `muehle/hf/chase/state`. SOTA and WWFF stay deferred.
 11. **Deploy order and cutover (done 2026-11-04, steps kept for a rollback or a rebuild).** Deploy `station-log` (scmino, `station-log/deploy.sh`), then `chase-queue`,
     then `chaseq-ui` (bwpc). Cutover: (1) import the Log4OM ADIF export
     (`station-log -import-adif FILE -source log4om-file`); (2) point Log4OM's UDP `ADIF_MESSAGE` at station-log
