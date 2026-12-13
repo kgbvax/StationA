@@ -109,7 +109,11 @@ class AutoReadouts extends StatelessWidget {
   /// Two rows for a portrait phone instead of one row.
   final bool twoRows;
 
-  const AutoReadouts({super.key, this.twoRows = false});
+  /// The phone: band, mode and frequency in one row, BUSY under them, no
+  /// rate.
+  final bool phone;
+
+  const AutoReadouts({super.key, this.twoRows = false, this.phone = false});
 
   @override
   Widget build(BuildContext context) {
@@ -127,6 +131,33 @@ class AutoReadouts extends StatelessWidget {
     );
     const rate = _RateReadout();
     final busy = _BusyReadout(station: st);
+    if (phone) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: autoReadoutRowHeight,
+            child: Row(children: [
+              Expanded(
+                  flex: 3,
+                  child: _Readout(label: 'Band', value: st?.band ?? '?')),
+              gap,
+              Expanded(
+                  flex: 3,
+                  child: _Readout(label: 'Mode', value: st?.mode ?? '?')),
+              gap,
+              Expanded(
+                  flex: 6,
+                  child: _Readout(
+                      label: 'Frequency',
+                      value: st?.dialHz == null ? '?' : dialText(st!.dialHz!))),
+            ]),
+          ),
+          const SizedBox(height: 4),
+          SizedBox(height: autoReadoutRowHeight, child: busy),
+        ],
+      );
+    }
     if (twoRows) {
       return Column(
         children: [

@@ -148,14 +148,20 @@ class PresenceCard extends StatelessWidget {
                   Expanded(
                     flex: 2,
                     child: Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          value,
-                          key: const ValueKey('auto-presence-left'),
-                          maxLines: 1,
-                          style: AppTheme.mono(compact ? 24 : 34, color: color, weight: FontWeight.w700).copyWith(height: 1.0),
-                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (compact) Text('Presence left', style: AppTheme.body(11, color: AppTheme.txtMute)),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              value,
+                              key: const ValueKey('auto-presence-left'),
+                              maxLines: 1,
+                              style: AppTheme.mono(compact ? 22 : 34, color: color, weight: FontWeight.w700).copyWith(height: 1.0),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -188,7 +194,7 @@ class PresenceCard extends StatelessWidget {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            'RENEW PRESENCE',
+                            compact ? 'Renew' : 'RENEW PRESENCE',
                             style: AppTheme.display(
                               compact ? 14 : 17,
                               color: on ? AppTheme.blend(AppTheme.accent, 0.9) : AppTheme.txtFaint,

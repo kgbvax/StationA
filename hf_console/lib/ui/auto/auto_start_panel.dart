@@ -693,7 +693,7 @@ class AutoEndSessionButton extends StatelessWidget {
         return autoTip(
           AutoControl.endSession.tip,
           SizedBox(
-            height: 48,
+            height: 40,
             child: ElevatedButton(
               key: ValueKey(amber ? 'auto-phone-end-session-latched' : 'auto-phone-end-session'),
               onPressed: on ? () => _confirmEndSession(context, st) : null,
@@ -703,9 +703,9 @@ class AutoEndSessionButton extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text('END SESSION',
-                    style: AppTheme.display(14,
+                    style: AppTheme.display(12,
                         color: on ? (amber ? AppTheme.amber : AppTheme.txt) : AppTheme.txtFaint,
-                        weight: FontWeight.w700,
+                        weight: FontWeight.w600,
                         letterSpacing: 0.06)),
               ),
             ),
@@ -727,32 +727,28 @@ class AutoPhoneSessionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final st = context.watch<AutoStarter>();
     final latched = context.select<BusStore, bool>((s) => s.autoOp?.latched == true);
-    final reason = context.select<BusStore, String?>((s) => s.autoOp?.stopReason);
     return AutoTicker(
       period: const Duration(seconds: 1),
       builder: (context, _) {
         final now = clock.now();
         if (!st.sessionOpen || st.showPanel(now)) return const SizedBox.shrink();
         final line = st.endLine(now);
-        final String? text = latched
-            ? 'STOPPED${reason == null || reason.isEmpty ? '' : ' · $reason'} · END SESSION, then Start to go on.'
-            : line?.text;
-        if (text == null || text.isEmpty) return const SizedBox.shrink();
+        // The status block says why the station stopped. This line only
+        // says why a session cannot end yet.
+        final text = latched ? null : line?.text;
         return Padding(
           padding: const EdgeInsets.only(bottom: 4),
-          child: Row(children: [
-            Expanded(
-              child: Text(text,
-                  key: const ValueKey('auto-phone-session-line'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.mono(11,
-                      color: latched ? AppTheme.amber : (line?.color ?? AppTheme.txtMute), weight: FontWeight.w600)),
-            ),
-            if (latched) ...[
-              const SizedBox(width: 6),
-              const SizedBox(width: 140, child: AutoEndSessionButton(amber: true)),
-            ],
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (text != null && text.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(text,
+                    key: const ValueKey('auto-phone-session-line'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.mono(11, color: line?.color ?? AppTheme.txtMute, weight: FontWeight.w600)),
+              ),
+            AutoEndSessionButton(amber: latched),
           ]),
         );
       },
