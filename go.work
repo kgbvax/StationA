@@ -10,6 +10,7 @@ use (
 	./hadiscovery
 	./hf-mqtt-capture
 	./icom9700-radio-bridge
+	./ompower-pa-bridge
 	./oscarwatch-sattrack-bridge
 	./powerseq
 	./shared

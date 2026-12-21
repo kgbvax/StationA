@@ -1,0 +1,48 @@
+# ompower-pa-bridge configuration example.
+#
+# deploy.sh seeds /etc/ompower-pa-bridge/config.toml once (0600). After that
+# the file on the device is the source of truth: edit it there.
+# The MQTT password goes in the EnvironmentFile
+# /etc/ompower-pa-bridge/ompower-pa-bridge.env as
+# OMPOWER_PA_BRIDGE_MQTT_PASSWORD, not in this file.
+
+# Host that runs the bridge. It goes into /meta.
+host = "scmino"
+
+[amp]
+# The XPort LAN module of the amplifier. 10001 is the data tunnel.
+# Never use port 9999: it is the XPort configuration menu, and the loader
+# refuses it.
+address = "192.168.1.211"
+port    = 10001
+
+[control]
+# set_mode (operate/standby) sends the operate key "O". The vendor program
+# uses it as a toggle, but no packet capture confirms it yet. Keep this false
+# until a capture confirms it. While false, /meta shows mode as read-only and
+# set_mode returns an error.
+allow_mode = false
+
+[device]
+# The INFO reply from the amplifier replaces model and serial at run time.
+model       = "OM2000A+"
+serial      = ""
+link        = "lan"
+max_power_w = 1500
+bands       = ["160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"]
+
+[mqtt]
+broker   = "tcp://127.0.0.1:1883"
+# client_id defaults to "<site>-<station>-<slot>".
+# client_id = ""
+user     = "hf"
+site     = "muehle"
+station  = "hf"
+# "pa-om" is the trial slot next to the ACOM bridge. To take over
+# muehle/hf/pa, stop and disable acom1200s-pa-bridge first, then set "pa".
+slot     = "pa-om"
+location = "bauwagen"
+
+[log]
+# debug, info, warn or error
+level = "info"

@@ -192,7 +192,7 @@ There is no shared band package. These files carry a copy of the tables above:
 - Band edges: flexbridge `internal/flexradio/band.go`; opsotter `operating/working-station`
   `internal/working/working.go` (`BandOfHz`, `bandFor`, edges in `internal/band/band.go`); testui `internal/web/static/app.js`;
   ultrabridge `internal/ub/service/controller.go` (`bandName`); icom9700-radio-bridge
-  `internal/civ/codec.go`.
+  `internal/civ/codec.go`; ompower-pa-bridge `internal/bridge/band.go` (`BandForKHz`, HF and 6m).
 - Band centres: ultrabridge `internal/mqtt/client.go` (`bandCenterKHz`) and
   `internal/web/http.go` (band buttons).
 - Band colours: hf_console `lib/ui/theme.dart`.
