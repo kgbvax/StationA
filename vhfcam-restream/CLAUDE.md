@@ -167,7 +167,14 @@ which copies the preview's segments (see Recording):
    `radio_audio_cmd_topic` — **opt-in, default OFF** (2026-09: capture starts
    only when the page's connect button is clicked; a restart clears the
    demand); the bridge-side demand is TTL-bounded (60 s) so a dead preview
-   releases the radio's session to manual wfview (KTD-2).
+   releases the radio's session to manual wfview (KTD-2). A radio `/cmd`
+   publish is skipped (error "mqtt not connected") while the broker
+   connection is not open, and otherwise waits at most 5 s
+   (`publishRadioCmd`). Until 2026-12-21 it waited without a limit: with a
+   broker that was down at startup, paho's ConnectRetry returned a QoS-0
+   token that never completed, the heartbeat goroutine hung, and the audio
+   stopped about 60 s after every later connect click
+   (`TestPublishRadioCmdDoesNotHangWhileConnecting`).
 
 ## Recording
 

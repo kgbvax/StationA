@@ -57,9 +57,17 @@ silence ends the run (dead link) and the loop reconnects; `/status` stays `onlin
 
 `autotune` keys the FLEX through the TGXL (LAN PTT). The station has no PGXL, so nothing
 puts the ACOM 1200S into standby during the tune. The bridge therefore **refuses `tune`** (Warn log,
-no reply) unless the retained `hf/pa` `/state` (slot from `mqtt.pa_slot`, default `pa`) shows
-`mode: standby`, or `device_online: false` (amp off). It fails closed: no PA state seen yet also
-refuses. This replaces the 2026-11-06 owner decision of "no bridge-side gate" (reversed 2026-12-09).
+no reply) unless the PA bridge `/status` (slot from `mqtt.pa_slot`, default `pa`) is `online` and
+the retained `hf/pa` `/state` shows `mode: standby`, or `device_online: false` (amp off). It fails
+closed: no PA state or PA `/status` seen yet refuses, and so does a PA `/status` other than `online`
+(with acom1200s-pa-bridge down its retained `/state` is stale). While the PA is online, the raw
+`pa_state` must also be `STANDBY` or `OFF`: acom maps every non-OPR raw mode (UNKNOWN, ATAC, MENU,
+SERVICE, ...) to `mode: standby`, and the gate does not trust those. Known limit, kept on purpose:
+`device_online: false` with the PA bridge online still allows the tune. acom publishes that both when
+the amp is off and when its serial link is lost (adapter wedged or unplugged, amp maybe still in
+OPERATE), and the payload does not tell the two apart. Refusing it would block every tune with the
+amp switched off. Closing this needs acom to report a positive OFF frame separately from link loss.
+This replaces the 2026-11-06 owner decision of "no bridge-side gate" (reversed 2026-12-09).
 Open question: whether a TGXL tune also shows in flexbridge's `sub atu` `tuning` (which m5stamp gates on).
 
 ## Config and deploy

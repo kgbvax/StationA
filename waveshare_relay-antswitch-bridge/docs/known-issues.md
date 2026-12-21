@@ -110,6 +110,16 @@ Code-check verdict (2026-09-03): **still open** — `station-at1.yaml` carries t
 committed `api: encryption: key`, `ota:` password still commented out,
 `web_server: port: 80` with no auth.
 
+Config fix (2026-12-21, review finding 9): `station-at1.yaml` now reads the native-API
+key (`api_key`), the OTA password (`ota_password`) and web_server digest-auth credentials
+(`web_server_username`, `web_server_password`) from the gitignored `esphome/secrets.yaml`;
+`secrets.example.yaml` is the template, the same pattern as m5stamp-pol-ctrl. **The
+deployed device is still open until it is reflashed with this config.** The old key stays
+in git history, so the reflash must use a freshly generated key, and the Home Assistant
+ESPHome integration must then be given the new key. The first flash with the OTA password
+still goes over the old, password-less OTA (or USB). The compile-time-secrets point above
+is unchanged and accepted.
+
 ## [defect] Silent drop of invalid commands
 
 The firmware **silently ignores** an invalid `/cmd` value (anything not in the valid

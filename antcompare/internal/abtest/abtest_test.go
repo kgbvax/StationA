@@ -27,6 +27,9 @@ func TestHappyPath(t *testing.T) {
 	if st := kinds(h.events(), session.KindStart); len(st) != 1 || st[0].Primary != "DL9ET" {
 		t.Errorf("start event %+v: the configured call must be recorded", st)
 	}
+	if b0 := kinds(h.events(), session.KindBlock0); len(b0) != 1 || b0[0].T.Unix()%15 != 0 || !b0[0].T.Equal(h.block0Start().Truncate(15*time.Second)) {
+		t.Errorf("block0 events %+v: want one at the slot of the block 0 note", b0)
+	}
 	h.assertSafe(true, "DL9ET")
 	acts := actions(h.sent())
 	if acts[0] != "start_session" {

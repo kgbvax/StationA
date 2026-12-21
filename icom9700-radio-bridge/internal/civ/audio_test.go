@@ -3,6 +3,10 @@
 package civ
 
 import (
+	"io"
+	"log/slog"
+	"net"
+	"sync"
 	"testing"
 	"time"
 )
@@ -182,4 +186,50 @@ func TestAudioFloodBounded(t *testing.T) {
 			t.Fatal("fresh chunk never arrived after the flood")
 		}
 	}
+}
+
+// TestDeliverAudioRacesCloseAudio: the audio pump delivers while the Run
+// goroutine closes and reopens the stream (audio_off, holder TTL expiry).
+// deliverAudio must never send on a channel closeAudioLocked just closed:
+// a send on a closed channel panics even inside a select with a default
+// branch, and the pump has no recover, so the whole bridge would crash.
+func TestDeliverAudioRacesCloseAudio(t *testing.T) {
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	c := &Client{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	a := &udpStream{cli: c, name: "audio", conn: conn, closed: make(chan struct{})}
+	c.audio = a
+	c.audioFrames = make(chan []byte, 64)
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pcm := make([]byte, 16)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				c.deliverAudio(a, pcm)
+			}
+		}()
+	}
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		c.CloseAudio()
+		c.wmu.Lock()
+		a.closed = make(chan struct{})
+		c.audio = a
+		c.audioFrames = make(chan []byte, 64)
+		c.wmu.Unlock()
+	}
+	close(stop)
+	wg.Wait()
 }

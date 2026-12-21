@@ -90,18 +90,28 @@ wifi:
 # Home Assistant is a secondary consumer over the native API; the canonical
 # surface is the MQTT bus below. Manual bring-up can use either.
 # ==========================================================
+# All three LAN-reachable surfaces take their credentials from the gitignored
+# esphome/secrets.yaml (template: ../secrets.example.yaml), the same pattern
+# as m5stamp-pol-ctrl. The native-API key used to be committed here; it is in
+# git history, so a fresh key must be generated (see docs/known-issues.md).
 api:
-  # Add encryption and a password for security
   encryption:
-    key: "5jh059h77vfI5eBHJ8Qa1X06biRAhYxZEjLhotyG5tY="
+    key: !secret api_key
 
+# OTA needs a password: without one, any LAN host could reflash the switch
+# that routes the HF antennas.
 ota:
   - platform: esphome
-    # Add a password for security
-    # password: "Your_OTA_Password_Here"
+    password: !secret ota_password
 
+# Web UI with digest auth: without it, any LAN host could select a port over
+# HTTP, also while the PA is keyed (the switch does not gate on TX).
 web_server:
   port: 80
+  auth:
+    type: digest
+    username: !secret web_server_username
+    password: !secret web_server_password
 
 # ==========================================================
 # I/O and Peripheral Buses

@@ -38,7 +38,8 @@ client_id        = ""
 site             = "muehle"
 station          = "hf"
 slot             = "tuner"
-# Slot whose /state gates `tune`: refused unless the PA is in standby (or offline).
+# Slot whose /state + /status gate `tune`: refused unless the PA bridge is online
+# and the PA is in standby (or the amp is offline).
 pa_slot          = "pa"
 location         = "bauwagen"   # physical location label, published in /meta
 user             = "hf"

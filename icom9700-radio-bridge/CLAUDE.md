@@ -165,6 +165,11 @@ monitor_*/power_on rejected), `[audio] publish_addr="" demand_ttl="60s"`
 (publish_addr: one `"host:port"` or an array, every target validated at
 startup; empty = no PCM published).
 
+`attempt_spacing` holds between any two failed login attempts, also across
+connect series: a demand that arrives right after a failed series waits out
+the spacing before it tries again. A queued demand whose cmd has already
+timed out (30 s) is dropped without a login attempt (review 2026-12-21 #14).
+
 See `../docs/conventions/config-and-secrets.md` for the full convention.
 
 ---

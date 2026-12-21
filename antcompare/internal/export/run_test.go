@@ -101,3 +101,34 @@ func TestQualityNotes(t *testing.T) {
 		}
 	}
 }
+
+// TestBlocksStartAtBlock0 checks that the warm-up of an antcompare test (antenna A,
+// before the block0 mark) is not counted as part of block 0, for the block0 event
+// and for the note that older sessions carry instead.
+func TestBlocksStartAtBlock0(t *testing.T) {
+	warm := []session.Event{
+		{T: at(-125), Kind: session.KindStart, Band: "40m",
+			A: &session.Antenna{Port: "port3", Label: "Vertical"}, B: &session.Antenna{Port: "port6", Label: "Fan dipole"}},
+		{T: at(-125), Kind: session.KindPort, Port: "port3"},
+		{T: at(28).Add(500 * 1e6), Kind: session.KindPort, Port: "port6"},
+		{T: at(58).Add(500 * 1e6), Kind: session.KindPort, Port: "port3"},
+		{T: at(89), Kind: session.KindEnd},
+	}
+	for name, mark := range map[string]session.Event{
+		"event": {T: at(0), Kind: session.KindBlock0},
+		"note":  {T: at(0).Add(400 * 1e6), Kind: session.KindNote, Note: "block 0 starts at 12:00:00"},
+	} {
+		evs := append(append([]session.Event{}, warm...), mark)
+		run, _, _ := BuildRun("r", evs, nil, Options{Call: "DL9ET", Loc: "JO32WE"})
+		if len(run.Blocks) < 2 {
+			t.Fatalf("%s: blocks %+v", name, run.Blocks)
+		}
+		b0, b1 := run.Blocks[0], run.Blocks[1]
+		if b0.Side != analysis.SideA || !b0.Start.Equal(at(0)) || b0.RXSlots+b0.TXSlots != 2 {
+			t.Errorf("%s: block 0 %+v, want 2 slots from %v", name, b0, at(0))
+		}
+		if b1.Side != analysis.SideB || b1.RXSlots+b1.TXSlots != 2 {
+			t.Errorf("%s: block 1 %+v", name, b1)
+		}
+	}
+}

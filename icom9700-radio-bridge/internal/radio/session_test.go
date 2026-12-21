@@ -517,3 +517,55 @@ func TestAudioHolderBounds(t *testing.T) {
 		t.Errorf("released slot not reusable: %v", err)
 	}
 }
+
+// Review 2026-12-21 #14: AttemptSpacing holds ACROSS series too. With the
+// radio held by wfview (ErrLoginBusy ends a series after one attempt),
+// back-to-back demands (one per consumer heartbeat) must not become
+// back-to-back logins.
+func TestLoginSpacingAcrossSeries(t *testing.T) {
+	const spacing = 300 * time.Millisecond
+	h := newHarness(t, func(o *SessionOptions) { o.AttemptSpacing = spacing })
+	h.f.SetBusyLogin(true)
+
+	if err := h.s.SetAudioDemand(h.ctx, DefaultAudioHolder, true); !errors.Is(err, civ.ErrLoginBusy) {
+		t.Fatalf("first demand err = %v, want ErrLoginBusy", err)
+	}
+	start := time.Now()
+	if err := h.s.SetAudioDemand(h.ctx, DefaultAudioHolder, true); !errors.Is(err, civ.ErrLoginBusy) {
+		t.Fatalf("second demand err = %v, want ErrLoginBusy", err)
+	}
+	if el := time.Since(start); el < spacing-50*time.Millisecond {
+		t.Errorf("second series logged in %s after the first failed, want >= %s spacing", el, spacing)
+	}
+	if logins, _ := h.f.Counts(); logins != 2 {
+		t.Errorf("logins = %d, want 2", logins)
+	}
+}
+
+// Review 2026-12-21 #14: a demand whose caller already gave up (the cmd
+// ctx expired while an earlier series ran) is dropped: it makes no login
+// attempt and does not put the cmd's ctx error into the session state.
+func TestStaleDemandsMakeNoLogin(t *testing.T) {
+	h := newHarness(t, func(o *SessionOptions) { o.AttemptSpacing = 400 * time.Millisecond })
+	h.f.SetBusyLogin(true)
+
+	if err := h.s.SetAudioDemand(h.ctx, DefaultAudioHolder, true); !errors.Is(err, civ.ErrLoginBusy) {
+		t.Fatalf("first demand err = %v, want ErrLoginBusy", err)
+	}
+	// Heartbeats whose cmd ctx expires before the spacing is over.
+	for range 3 {
+		ctx, cancel := context.WithTimeout(h.ctx, 50*time.Millisecond)
+		err := h.s.SetAudioDemand(ctx, DefaultAudioHolder, true)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stale demand err = %v, want DeadlineExceeded", err)
+		}
+	}
+	time.Sleep(600 * time.Millisecond) // past the spacing: any queued stale demand would have run
+	if logins, _ := h.f.Counts(); logins != 1 {
+		t.Errorf("logins = %d, want 1 (stale demands must not log in)", logins)
+	}
+	if snap := h.s.Snapshot(); strings.Contains(snap.Err, "deadline") {
+		t.Errorf("session error = %q, the caller's ctx error leaked into the state", snap.Err)
+	}
+}

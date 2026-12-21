@@ -47,8 +47,9 @@ unrelated to the switch slot and are left as-is.
 
 Use the standard ESPHome flow (dashboard or CLI); this project does **not** use the
 meta-repo's systemd/deploy conventions (those are for the Go services on the station
-Pis). Secrets (`wifi_ssid`, `wifi_password`, `mqtt_password`) live in the ESPHome `secrets.yaml` next to
-the config, which is gitignored — never commit them. Validate locally with
+Pis). Secrets (`wifi_ssid`, `wifi_password`, `mqtt_password`, `ota_password`, `api_key`,
+`web_server_username`, `web_server_password`) live in the ESPHome `secrets.yaml` next to
+the config (`esphome/secrets.yaml`, template `secrets.example.yaml`), which is gitignored — never commit them. Validate locally with
 `esphome config esphome/station-at1.yaml` (a throwaway `secrets.yaml` is required for the
 check).
 

@@ -135,10 +135,14 @@ func (d *Device) Snapshot() State {
 
 // Run dials the TGXL, handles the banner/auth, then polls `status` and reads
 // lines until the link fails or ctx is cancelled. Returns the ending error.
-func (d *Device) Run(ctx context.Context, onTelemetry func(State)) error {
+// On return the device's own state is offline (without a push: the caller
+// publishes the outage), so a later Tune/cmd push can never re-land a stale
+// device_online:true snapshot.
+func (d *Device) Run(ctx context.Context, onTelemetry func(State)) (err error) {
 	d.mu.Lock()
 	d.onTelemetry = onTelemetry
 	d.mu.Unlock()
+	defer func() { d.markOffline(fmt.Sprintf("tgxl: %v", err)) }()
 
 	dialer := net.Dialer{Timeout: 10 * time.Second}
 	d.mu.Lock()
@@ -420,6 +424,12 @@ func (d *Device) SetAntenna(ant int) error {
 // Tune starts an autotune. NOTE: the TGXL keys the FLEX itself over the LAN;
 // there is no PA gate here (see CLAUDE.md hazard).
 func (d *Device) Tune() error {
+	// Refuse while the link is down, before the settling push: that push
+	// would otherwise replace the bridge's offline /state with this
+	// device's last snapshot.
+	if !d.connected() {
+		return errNotConnected
+	}
 	// Raise settling before the carrier so the PLC #1 gate engages first.
 	d.mu.Lock()
 	d.tuneAt = time.Now()
@@ -496,7 +506,7 @@ func (d *Device) write(seq int, c string) error {
 	d.writeMu.Lock()
 	defer d.writeMu.Unlock()
 	if d.conn == nil {
-		return errors.New("tgxl: not connected")
+		return errNotConnected
 	}
 	_ = d.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
 	if _, err := d.conn.Write([]byte(FormatCmd(seq, c))); err != nil {
@@ -520,6 +530,25 @@ func (d *Device) setOnline(online bool, errMsg string) {
 	snap := d.state
 	d.mu.Unlock()
 	d.push(snap)
+}
+
+// markOffline sets the device's own state offline without pushing it (the
+// run loop publishes the outage through the bridge).
+func (d *Device) markOffline(errMsg string) {
+	d.mu.Lock()
+	d.state.DeviceOnline = false
+	d.state.Error = errMsg
+	d.state.Settling = false
+	d.tuneAt, d.tuningSince = time.Time{}, time.Time{}
+	d.mu.Unlock()
+}
+
+var errNotConnected = errors.New("tgxl: not connected")
+
+func (d *Device) connected() bool {
+	d.writeMu.Lock()
+	defer d.writeMu.Unlock()
+	return d.conn != nil
 }
 
 func (d *Device) closeConn() {

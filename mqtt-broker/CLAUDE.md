@@ -26,7 +26,8 @@ config + a deploy script, like the ESPHome/PlatformIO projects:
 |------|---------|
 | `mosquitto.conf.example` | listener, persistence, password/acl files, the `connection bridge-to-ha` block with split topic directions |
 | `acl.conf.example` | `hf` / `bridge` / `console` / `dial` user ACLs |
-| `deploy.sh` | seed-once install to scmino (apt, config, password db, systemd) |
+| `deploy.sh` | seed-once install to scmino (apt, config, password db, systemd); passwords go in a 0600 seed file hashed with `mosquitto_passwd -U`, never on a command line |
+| `deploy_test.sh` | offline test of `deploy.sh` with fake ssh/scp: no password on the ssh command line or in the remote script, seed content, `-U` hashing |
 | `README.md` | full topology, topic-direction table, ACLs, HA-side setup, operational behavior, verification |
 
 Read [`README.md`](README.md) first — it is the reference. The full broker

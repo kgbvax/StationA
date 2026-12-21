@@ -31,6 +31,9 @@ SmartSDR radio (the station's FLEX-8400; the SmartSDR TCP/IP API is common to th
   sent by logotter's Station panel. A value above an active ceiling is clamped to the
   ceiling before it is sent (`setRFPower` in `internal/bridge/powerlimit.go`), so the
   ceiling always wins. One-shot: with the radio offline it is a logged no-op, not held.
+  An accepted `transmit set` (reply code 0) is applied to the bridge's own transmit state
+  (`applyAcceptedTransmitCmd`), as for slice commands, so `/state.rf_power_w` shows it even if
+  the radio does not echo the change to the commanding client (not yet checked live).
 - **RF power ceiling** (`set_rf_power_limit`): the `tx-guard` logic slot sets a ceiling
   in watts while the HF PA is live. The bridge holds it (it survives radio
   reconnects, not a bridge restart) and enforces it **bridge-locally** in

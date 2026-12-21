@@ -92,6 +92,24 @@ func parseAntenna(s string) (session.Antenna, error) {
 	return session.Antenna{Port: port, Label: label}, nil
 }
 
+// busOptions are the paho options of the run and test commands, with the Paho
+// transport that goes with them. The session is clean, so the broker forgets the
+// subscriptions when the link drops: pah.OnConnect renews them after every
+// reconnect. Set pah.C to the client made from opts.
+func busOptions(broker, clientID, user, pw string, log *slog.Logger) (*pahomqtt.ClientOptions, *autoop.Paho) {
+	pah := &autoop.Paho{}
+	opts := pahomqtt.NewClientOptions().AddBroker(broker).SetClientID(clientID).
+		SetCleanSession(true).SetAutoReconnect(true).SetOnConnectHandler(pah.OnConnect).
+		SetConnectionLostHandler(func(_ pahomqtt.Client, err error) { log.Warn("mqtt connection lost", "err", err) })
+	if user != "" {
+		opts.SetUsername(user)
+	}
+	if pw != "" {
+		opts.SetPassword(pw)
+	}
+	return opts, pah
+}
+
 func password(file string) (string, error) {
 	if p := os.Getenv("MQTT_PASSWORD"); p != "" {
 		return p, nil
@@ -146,23 +164,15 @@ func cmdRun(args []string, log *slog.Logger) error {
 	defer cancel()
 
 	host, _ := os.Hostname()
-	opts := pahomqtt.NewClientOptions().AddBroker(*broker).
-		SetClientID(fmt.Sprintf("antcompare-%s-%d", host, os.Getpid())).
-		SetCleanSession(true).SetAutoReconnect(true).
-		SetConnectionLostHandler(func(_ pahomqtt.Client, err error) { log.Warn("mqtt connection lost", "err", err) })
-	if *user != "" {
-		opts.SetUsername(*user)
-	}
-	if pw != "" {
-		opts.SetPassword(pw)
-	}
+	opts, pah := busOptions(*broker, fmt.Sprintf("antcompare-%s-%d", host, os.Getpid()), *user, pw, log)
 	client := pahomqtt.NewClient(opts)
+	pah.C = client
 	if err := sharedmqtt.Connect(ctx, client); err != nil {
 		return fmt.Errorf("mqtt connect: %w", err)
 	}
 	defer client.Disconnect(500)
 	log.Info("recording", "session", *out)
-	return run.Run(ctx, &autoop.Paho{C: client}, cfg, w, log)
+	return run.Run(ctx, pah, cfg, w, log)
 }
 
 func cmdExport(args []string, log *slog.Logger) error {

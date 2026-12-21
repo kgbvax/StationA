@@ -69,7 +69,7 @@ All arguments ride under `value`.
 Unknown actions / bad values are logged and ignored.
 
 **Hazard:** `tune` makes the TGXL key the FLEX over the LAN. The station has no PGXL, so nothing
-protects the ACOM 1200S; it must be in standby. The bridge refuses `tune` (logged, not executed) unless `hf/pa` `/state` shows `mode: standby` or `device_online: false`; unknown PA state also refuses.
+protects the ACOM 1200S; it must be in standby. The bridge refuses `tune` (logged, not executed, `tune_refused` in `/state` for 10 s) unless the `hf/pa` `/status` is `online` and `hf/pa` `/state` shows `mode: standby` (with raw `pa_state` `STANDBY` or `OFF` when present) or `device_online: false`. Unknown PA state or PA `/status`, or a PA `/status` other than `online`, also refuses. `device_online: false` cannot tell "amp off" from "PA serial link lost", so it still allows the tune (see CLAUDE.md HAZARD).
 
 ## 5. TGXL protocol summary
 

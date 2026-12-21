@@ -23,6 +23,7 @@ type scriptDev struct {
 	offline     bool
 	failRetract int  // number of upcoming retracts to fail
 	noMotion    bool // a retract is accepted but the motors never read moving
+	badOrient   bool // the status reply carries an orientation ModeName maps to "unknown"
 	counts      map[byte]int
 }
 
@@ -45,7 +46,11 @@ func (d *scriptDev) Exchange(_ context.Context, com byte, data []byte, _ time.Du
 		if d.moving {
 			motor = 1
 		}
-		payload := []byte{1, 0, 0, byte(d.freqKHz), byte(d.freqKHz >> 8), 4, protocol.ModeNormal, 0, 0, motor, 7, 30}
+		orient := protocol.ModeNormal
+		if d.badOrient {
+			orient = 0x0F
+		}
+		payload := []byte{1, 0, 0, byte(d.freqKHz), byte(d.freqKHz >> 8), 4, orient, 0, 0, motor, 7, 30}
 		return protocol.Packet{Com: protocol.ReplyOK, Data: payload}, nil
 	case protocol.CmdMovingStatus:
 		var total uint16

@@ -123,7 +123,10 @@ HF_MQTT_PASSWORD=... BRIDGE_MQTT_PASSWORD=... CONSOLE_MQTT_PASSWORD=... DIAL_MQT
 - seeds `/etc/mosquitto/mosquitto.conf` (0600) and `acl.conf` only if absent;
 - seeds the password db `/etc/mosquitto/passwd` (0600) with
   `hf`/`bridge`/`console`/`dial` from the `*_MQTT_PASSWORD` env vars, only if
-  absent;
+  absent. The passwords travel in a 0600 seed file (scp), are hashed on scmino
+  with `mosquitto_passwd -U` as the deploying user, and never appear on the ssh
+  command line or in a `sudo` argv (so not in `ps` or the journal). A password
+  with a line break is refused;
 - enables + restarts the `mosquitto` systemd unit.
 
 After the first deploy, edit on the device — **do not** redeploy to change

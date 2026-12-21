@@ -167,6 +167,11 @@ func connectMQTT(ctx context.Context, cfg config.Config, b *bridge.Bridge, pub *
 		sharedmqtt.Subscribe(c, b.PATopic(), 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
 			b.HandlePAState(m.Payload()) // cheap, non-blocking
 		}, subTimeout, log)
+		// PA bridge /status (retained LWT): with acom1200s-pa-bridge down its
+		// retained /state is stale, so the gate refuses unless this is "online".
+		sharedmqtt.Subscribe(c, b.PAStatusTopic(), 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
+			b.HandlePAStatus(m.Payload()) // cheap, non-blocking
+		}, subTimeout, log)
 		// Re-publish the retained birth certificate on reconnect so a fresh
 		// broker (or a late subscriber) sees current identity/capabilities.
 		b.PublishMeta()

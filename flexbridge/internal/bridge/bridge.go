@@ -438,6 +438,36 @@ func (b *Bridge) HandleReply(r flexradio.Reply) {
 	}
 	b.log.Infof("radio accepted command: cmd=%q", r.Command)
 	b.applyAcceptedSliceCmd(r.Command)
+	b.applyAcceptedTransmitCmd(r.Command)
+}
+
+// applyAcceptedTransmitCmd applies an accepted `transmit set k=v …` (rfpower,
+// tunepower, max_power_level) to the bridge's own transmit state, for the same
+// reason as applyAcceptedSliceCmd: SmartSDR may not send the status of a change
+// back to the client that made it. Without this, set_rf_power never showed on
+// /state.rf_power_w and the ceiling enforcer kept seeing the old rfpower, so it
+// resent `transmit set rfpower=<L>` every tick and Warned "radio has not
+// confirmed". If the radio does echo the change, the echo carries the same
+// values and changes nothing. A later transmit status frame overrides this.
+func (b *Bridge) applyAcceptedTransmitCmd(cmd string) {
+	words := strings.Fields(cmd)
+	if len(words) < 3 || words[0] != "transmit" || words[1] != "set" {
+		return
+	}
+	var fields []string
+	for _, w := range words[2:] {
+		if strings.Contains(w, "=") {
+			fields = append(fields, w)
+		}
+	}
+	if len(fields) == 0 {
+		return
+	}
+	f, err := flexradio.ParseFrame("S0|transmit " + strings.Join(fields, " "))
+	if err != nil {
+		return
+	}
+	b.handleTransmit(f)
 }
 
 // applyAcceptedSliceCmd applies an accepted slice command to the bridge's own

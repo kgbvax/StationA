@@ -34,7 +34,7 @@ All endpoints are relative to the server root (e.g., `http://localhost:8080`).
 ### 2. Set Frequency
 - **URL:** `/api/frequency`
 - **Method:** `POST`
-- **Description:** Sets the frequency. If `mode` is omitted, the current mode is retained.
+- **Description:** Sets the frequency. If `mode` is omitted, the current mode is retained. If the bridge does not know the current mode yet, it reads the status from the controller first and refuses the request if the mode is still unknown.
 - **Request:**
   - Content-Type: `application/x-www-form-urlencoded`
   - Body:

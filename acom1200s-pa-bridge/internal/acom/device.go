@@ -600,14 +600,18 @@ func (d *Device) sendAck(msgReceivedAddr byte) error {
 // writeTimeout bounds a serial Write (review S1c): a wedged USB adapter must
 // not hold d.mu forever — the /cmd worker, the Run loop's ACK path, and the
 // ctx-cancelled Close all serialize on it, and a shutdown hang ends in
-// systemd SIGKILL.
-const writeTimeout = 5 * time.Second
+// systemd SIGKILL. A var only so tests can shorten it.
+var writeTimeout = 5 * time.Second
 
 // write sends a packet to the port under the device mutex, with a bounded
 // Wait. Returns an error if the port is not open. On timeout the port handle
-// is dropped (the same convention reopen uses): later writes fail fast with
-// "not active" until the in-place self-heal brings a fresh port up, and the
-// abandoned goroutine unblocks when the stale handle is closed.
+// is dropped (the same convention reopen uses) and closed: later writes fail
+// fast with "not active" until the in-place self-heal brings a fresh port up.
+// The close matters: go.bug.st/serial takes TIOCEXCL on open and releases it
+// only in Close, so a leaked handle makes every reopen of the same tty fail
+// with EBUSY until the process restarts (review 2026-12-21 #10). The close
+// runs in its own goroutine, off d.mu, because serial Close waits for pending
+// reads to finish.
 func (d *Device) write(label string, packet []byte) error {
 	// Frames carrying a checksum append it as the final byte.
 	if packet[1] != MsgEnableAuto {
@@ -632,6 +636,7 @@ func (d *Device) write(label string, packet []byte) error {
 		return err
 	case <-time.After(writeTimeout):
 		d.port = nil
+		go port.Close()
 		return fmt.Errorf("%s: serial write timed out after %s — port dropped for reopen", label, writeTimeout)
 	}
 }

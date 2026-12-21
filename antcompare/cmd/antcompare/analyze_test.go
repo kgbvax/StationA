@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -24,16 +25,23 @@ func at(sec int64) time.Time { return time.Unix(base+sec, 0).UTC() }
 
 func writeTestSession(t *testing.T, path string) {
 	t.Helper()
+	writeTestSessionAB(t, path, session.Antenna{Port: "port3", Label: "Vertical"}, session.Antenna{Port: "port6", Label: "Fan dipole"}, 0)
+}
+
+// writeTestSessionAB writes the test session with the given A and B antennas,
+// shifted by shift seconds.
+func writeTestSessionAB(t *testing.T, path string, a, b session.Antenna, shift int64) {
+	t.Helper()
+	at := func(sec int64) time.Time { return at(sec + shift) }
 	w, err := session.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer w.Close()
 	evs := []session.Event{
-		{T: at(-5), Kind: session.KindStart, Band: "40m",
-			A: &session.Antenna{Port: "port3", Label: "Vertical"}, B: &session.Antenna{Port: "port6", Label: "Fan dipole"}},
-		{T: at(-5), Kind: session.KindPort, Port: "port3"},
-		{T: at(58), Kind: session.KindPort, Port: "port6"},
+		{T: at(-5), Kind: session.KindStart, Band: "40m", A: &a, B: &b},
+		{T: at(-5), Kind: session.KindPort, Port: a.Port},
+		{T: at(58), Kind: session.KindPort, Port: b.Port},
 		{T: at(125), Kind: session.KindEnd},
 	}
 	for _, s := range []int64{0, 30, 60, 90} {
@@ -274,5 +282,67 @@ func TestWriteVerdictsNames(t *testing.T) {
 	writeVerdicts(&b, res, []string{"DL9ET", "DL9ET/P"})
 	if out := b.String(); !strings.Contains(out, "call DL9ET stronger by 2.0 dB") || !strings.Contains(out, ": call DL9ET better") || strings.Contains(out, "Vertical") {
 		t.Errorf("control run:\n%s", out)
+	}
+}
+
+func TestPoolSet(t *testing.T) {
+	ab := func(id, band, a, b, control string) analysis.Run {
+		return analysis.Run{ID: id, Band: band, A: analysis.Antenna{Port: a}, B: analysis.Antenna{Port: b}, Control: control}
+	}
+	runs := []analysis.Run{
+		ab("swapped", "40m", "port6", "port3", ""),
+		ab("r1", "40m", "port3", "port6", ""),
+		ab("control", "40m", "port3", "port6", "calls"),
+		ab("r2", "40m", "port3", "port6", ""),
+		ab("20m", "20m", "port3", "port6", ""),
+	}
+	keep, skipped := poolSet(runs)
+	if got := runIDs(keep); got != "r1, r2" {
+		t.Errorf("kept %s", got)
+	}
+	if got := runIDs(skipped); got != "swapped, control, 20m" {
+		t.Errorf("skipped %s", got)
+	}
+	// A tie keeps the set of the first run.
+	keep, _ = poolSet([]analysis.Run{runs[0], runs[1]})
+	if runIDs(keep) != "swapped" {
+		t.Errorf("tie kept %s", runIDs(keep))
+	}
+}
+
+// TestPoolRefusesMixedRuns: runs with swapped antennas are skipped when selected by
+// a filter and refused when named with -runs.
+func TestPoolRefusesMixedRuns(t *testing.T) {
+	tmp := t.TempDir()
+	st, _ := store.Open(filepath.Join(tmp, "store"))
+	f := &fakes{}
+	pipe := f.pipe()
+	pipe.analyze = func(rs []analysis.Run, o analysis.Options) analysis.Result {
+		f.runsSeen = len(rs)
+		return analysis.Result{Band: rs[0].Band, A: rs[0].A, B: rs[0].B, Options: o}
+	}
+	var ids []string
+	for i, sw := range []bool{false, true} {
+		a, b := session.Antenna{Port: "port3", Label: "Vertical"}, session.Antenna{Port: "port6", Label: "Fan dipole"}
+		if sw {
+			a, b = b, a
+		}
+		sess := filepath.Join(tmp, fmt.Sprintf("s%d.jsonl", i))
+		writeTestSessionAB(t, sess, a, b, int64(i)*86400)
+		path, err := doAnalyze(st, pipe, analyzeInput{Session: sess, Call: "dl9et", WireAz: -1}, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, filepath.Base(filepath.Dir(path)))
+	}
+	var out bytes.Buffer
+	if _, err := doPool(st, pipe, poolInput{Filter: store.Filter{Band: "40m"}}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if f.runsSeen != 1 || !strings.Contains(out.String(), "Skipped "+ids[1]) {
+		t.Errorf("pooled %d runs, output:\n%s", f.runsSeen, out.String())
+	}
+	if _, err := doPool(st, pipe, poolInput{IDs: ids}, io.Discard); err == nil || !strings.Contains(err.Error(), "not comparable") {
+		t.Errorf("explicit mixed pool: %v", err)
 	}
 }

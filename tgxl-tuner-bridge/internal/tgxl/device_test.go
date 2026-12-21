@@ -373,3 +373,35 @@ func TestStatePushOverlaysWithoutTouchingMeters(t *testing.T) {
 		t.Fatalf("push overlay wrong: %+v", last)
 	}
 }
+
+// Review 2026-12-21 #11: after the link drops, a tune must not push a stale
+// device_online:true snapshot (it would replace the bridge's offline /state).
+func TestTuneWhileOfflinePushesNothingOnline(t *testing.T) {
+	f := newFake(t)
+	d := New(f.addr(), "", 20*time.Millisecond, 20*time.Millisecond, false, nopLog{})
+	d.readTimeout = 150 * time.Millisecond
+	r := &rec{}
+	done := make(chan error, 1)
+	go func() { done <- d.Run(context.Background(), r.push) }()
+	waitFor(t, "online", func() bool { return r.get().DeviceOnline })
+	f.set(func() { f.silent = true })
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not end on a silent link")
+	}
+	if s := d.Snapshot(); s.DeviceOnline || s.Error == "" {
+		t.Fatalf("device state after Run: %+v", s)
+	}
+	r.mu.Lock()
+	n := r.n
+	r.mu.Unlock()
+	if err := d.Tune(); err == nil {
+		t.Fatal("Tune while offline: want error")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.n != n {
+		t.Fatalf("Tune while offline pushed %+v", r.st)
+	}
+}

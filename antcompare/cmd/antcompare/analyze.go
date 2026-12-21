@@ -382,8 +382,7 @@ func doPool(st *store.Store, p pipeline, in poolInput, out io.Writer) (string, e
 		}
 	}
 	var runs []analysis.Run
-	var calls []string
-	loc := ""
+	metaOf := map[string]store.Meta{}
 	for _, m := range metas {
 		run, err := rebuildRun(st, m)
 		if err != nil {
@@ -391,6 +390,26 @@ func doPool(st *store.Store, p pipeline, in poolInput, out io.Writer) (string, e
 			continue
 		}
 		runs = append(runs, run)
+		metaOf[run.ID] = m
+	}
+	if len(runs) == 0 {
+		return "", errors.New("no usable runs selected (a run needs session.jsonl, horst.json, a stored call and a start event; run analyze first)")
+	}
+	runs, skipped := poolSet(runs)
+	if len(skipped) > 0 {
+		if len(in.IDs) > 0 {
+			return "", fmt.Errorf("runs %s are not comparable with %s (%s): pool only runs with the same band, A port, B port and control mode",
+				runIDs(skipped), runIDs(runs), poolKey(runs[0]))
+		}
+		for _, r := range skipped {
+			p.log.Warn("skipping run: other band, antennas or control mode", "run", r.ID, "run_set", poolKey(r), "pool_set", poolKey(runs[0]))
+		}
+		fmt.Fprintf(out, "Skipped %s: not the same band, antennas and control mode as the pooled runs (%s)\n", runIDs(skipped), poolKey(runs[0]))
+	}
+	var calls []string
+	loc := ""
+	for _, r := range runs {
+		m := metaOf[r.ID]
 		for _, c := range m.Calls {
 			if !contains(calls, c) {
 				calls = append(calls, c)
@@ -399,9 +418,6 @@ func doPool(st *store.Store, p pipeline, in poolInput, out io.Writer) (string, e
 		if loc == "" {
 			loc = m.Loc
 		}
-	}
-	if len(runs) == 0 {
-		return "", errors.New("no usable runs selected (a run needs session.jsonl, horst.json, a stored call and a start event; run analyze first)")
 	}
 	res := p.analyze(runs, wireOptions(in.WireAz))
 	now := p.now().UTC()
@@ -422,6 +438,49 @@ func doPool(st *store.Store, p pipeline, in poolInput, out io.Writer) (string, e
 	writeVerdicts(out, res, calls)
 	fmt.Fprintf(out, "\nReport: %s\nReport (Deutsch): %s\n", path, report.LangPath(path, report.LangDE))
 	return path, nil
+}
+
+// poolKey names what must be equal in pooled runs: the band, the A and B ports and
+// the control mode. A control run measures the call effect on antenna A, and a run
+// with A and B swapped has deltas of the other sign; neither may be pooled with a
+// regular run.
+func poolKey(r analysis.Run) string {
+	k := fmt.Sprintf("band %s, A %s, B %s", r.Band, r.A.Port, r.B.Port)
+	if r.Control != "" {
+		k += ", control " + r.Control
+	}
+	return k
+}
+
+// poolSet keeps the largest set of runs with one poolKey (on a tie, the set of the
+// first run) and returns the other runs as skipped. Order is kept.
+func poolSet(runs []analysis.Run) (keep, skipped []analysis.Run) {
+	n := map[string]int{}
+	for _, r := range runs {
+		n[poolKey(r)]++
+	}
+	best := ""
+	for _, r := range runs {
+		if k := poolKey(r); best == "" || n[k] > n[best] {
+			best = k
+		}
+	}
+	for _, r := range runs {
+		if poolKey(r) == best {
+			keep = append(keep, r)
+		} else {
+			skipped = append(skipped, r)
+		}
+	}
+	return keep, skipped
+}
+
+func runIDs(runs []analysis.Run) string {
+	ids := make([]string, len(runs))
+	for i, r := range runs {
+		ids[i] = r.ID
+	}
+	return strings.Join(ids, ", ")
 }
 
 // rebuildRun builds the analysis input of a stored run.

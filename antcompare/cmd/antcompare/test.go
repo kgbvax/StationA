@@ -156,17 +156,7 @@ func cmdTest(args []string, log *slog.Logger) error {
 	}
 
 	host, _ := os.Hostname()
-	pah := &autoop.Paho{}
-	opts := pahomqtt.NewClientOptions().AddBroker(*broker).
-		SetClientID(fmt.Sprintf("antcompare-test-%s-%d", host, os.Getpid())).
-		SetCleanSession(true).SetAutoReconnect(true).SetOnConnectHandler(pah.OnConnect).
-		SetConnectionLostHandler(func(_ pahomqtt.Client, err error) { log.Warn("mqtt connection lost", "err", err) })
-	if *user != "" {
-		opts.SetUsername(*user)
-	}
-	if pw != "" {
-		opts.SetPassword(pw)
-	}
+	opts, pah := busOptions(*broker, fmt.Sprintf("antcompare-test-%s-%d", host, os.Getpid()), *user, pw, log)
 	client := pahomqtt.NewClient(opts)
 	pah.C = client
 	if err := sharedmqtt.Connect(runCtx, client); err != nil {

@@ -408,3 +408,71 @@ func TestRunSilenceWatchdogCoversFaultPath(t *testing.T) {
 		t.Fatalf("expected the watchdog to allow in-place reopens first (opens=%d), then give up", n)
 	}
 }
+
+// blockingWritePort is a mockPort whose Write, once wedged, blocks until the
+// port is closed: a wedged USB-serial adapter whose tty node stays the same.
+type blockingWritePort struct {
+	mockPort
+	wedged  atomic.Bool
+	unblock chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingWritePort) Write(p []byte) (int, error) {
+	if !b.wedged.Load() {
+		return b.mockPort.Write(p)
+	}
+	<-b.unblock
+	return 0, errors.New("port closed")
+}
+
+func (b *blockingWritePort) Close() error {
+	b.once.Do(func() { close(b.unblock) })
+	return b.mockPort.Close()
+}
+
+// TestWriteTimeoutClosesStalePort pins review 2026-12-21 #10: a write that
+// times out must close the dropped handle. A leaked handle keeps TIOCEXCL on
+// the tty, so the in-place reopen of the same path fails with EBUSY.
+func TestWriteTimeoutClosesStalePort(t *testing.T) {
+	old := writeTimeout
+	writeTimeout = 50 * time.Millisecond
+	defer func() { writeTimeout = old }()
+
+	wedged := &blockingWritePort{unblock: make(chan struct{})}
+	healthy := &mockPort{readFn: quietPortRead}
+	d := New("/dev/serial/by-id/x", 300, false, noopLog{})
+	var opens atomic.Int32
+	d.open = func() (serial.Port, error) {
+		if opens.Add(1) == 1 {
+			return wedged, nil
+		}
+		// Model TIOCEXCL: the same tty cannot be reopened while the
+		// stale handle is still open.
+		if !wedged.isClosed() {
+			return nil, errors.New("device or resource busy")
+		}
+		return healthy, nil
+	}
+	if err := d.Open(); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer d.Close()
+
+	wedged.wedged.Store(true)
+	err := d.write("test", []byte{0x55, 0x01, 0x00})
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("write: want timeout error, got %v", err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !wedged.isClosed() {
+		if time.Now().After(deadline) {
+			t.Fatal("stale port not closed after write timeout (fd leak keeps TIOCEXCL)")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := d.reopen(); err != nil {
+		t.Fatalf("reopen after write timeout: %v", err)
+	}
+}

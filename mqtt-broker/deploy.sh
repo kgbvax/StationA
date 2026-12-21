@@ -23,10 +23,12 @@
 #   HA_BROKER       bridge remote address (default: 192.168.1.50:1883)
 #   HA_REMOTE_USER  bridge remote user   (default: stationa-bridge)
 #
-#   HF_MQTT_PASSWORD      password for the `hf` station account (prompted if empty
-#   BRIDGE_MQTT_PASSWORD  password for the `bridge` account   and the passwd file
-#   CONSOLE_MQTT_PASSWORD password for the `console` account does not exist yet)
-#   DIAL_MQTT_PASSWORD    password for the `dial` account
+#   HF_MQTT_PASSWORD      password for the `hf` station account (an account
+#   BRIDGE_MQTT_PASSWORD  password for the `bridge` account   with an empty
+#   CONSOLE_MQTT_PASSWORD password for the `console` account  password is skipped;
+#   DIAL_MQTT_PASSWORD    password for the `dial` account     used only when the
+#                                                             passwd file does not
+#                                                             exist yet)
 #
 # Secrets handling follows the repo convention: the password db (/etc/mosquitto/passwd)
 # and the bridge remote_password (in /etc/mosquitto/mosquitto.conf) are SEEDED ONCE
@@ -64,7 +66,8 @@ cd "$SCRIPT_DIR"
 # Written with umask 077 so the local temp copy is never world-readable.
 SEED_CONF="$(umask 077; mktemp)"
 SEED_ACL="$(umask 077; mktemp)"
-trap 'rm -f "$SEED_CONF" "$SEED_ACL"' EXIT
+SEED_PASSWD="$(umask 077; mktemp)"
+trap 'rm -f "$SEED_CONF" "$SEED_ACL" "$SEED_PASSWD"' EXIT
 
 # Substitute HA_BROKER / HA_REMOTE_USER into the example conf (only the bridge
 # connection block references them; everything else is copied verbatim).
@@ -74,18 +77,49 @@ sed \
   mosquitto.conf.example > "$SEED_CONF"
 cp acl.conf.example "$SEED_ACL"
 
+# Plaintext password seed: one `user:password` line per account that has a
+# password. The passwords travel only in this 0600 file (scp), never on the
+# ssh command line or in a sudo argv, so they do not show in `ps` or in the
+# sudo log in the journal. The remote hashes the file with `mosquitto_passwd -U`.
+add_seed_user() {
+  local user="$1" pass="$2"
+  [ -n "$pass" ] || return 0
+  if [[ "$pass" == *$'\n'* || "$pass" == *$'\r'* ]]; then
+    echo "!! the password for '$user' contains a line break, which the passwd file cannot hold." >&2
+    exit 1
+  fi
+  printf '%s:%s\n' "$user" "$pass" >> "$SEED_PASSWD"
+}
+add_seed_user hf "$HF_MQTT_PASSWORD"
+add_seed_user bridge "$BRIDGE_MQTT_PASSWORD"
+add_seed_user console "$CONSOLE_MQTT_PASSWORD"
+add_seed_user dial "$DIAL_MQTT_PASSWORD"
+
+# The non-secret settings ride on the ssh command line in single quotes.
+for v in CONF_FILE ACL_FILE PASSWD_FILE CONFIG_DIR; do
+  if [[ "${!v}" == *"'"* ]]; then
+    echo "!! $v contains a single quote, which cannot be passed safely." >&2
+    exit 1
+  fi
+done
+
 # --- install remotely -------------------------------------------------------
 echo ">> Installing mosquitto on ${SSH_TARGET}..."
 # Ship the seed files to restrictive temp paths; the remote installs them only
 # if the on-device files do not yet exist, then removes the temp copies.
 scp "$SEED_CONF" "${SSH_TARGET}:/tmp/mosquitto.conf.seed"
 scp "$SEED_ACL" "${SSH_TARGET}:/tmp/acl.conf.seed"
+scp "$SEED_PASSWD" "${SSH_TARGET}:/tmp/mosquitto.passwd.seed"
 
-ssh "$SSH_TARGET" "CONF_FILE='${CONF_FILE}' ACL_FILE='${ACL_FILE}' PASSWD_FILE='${PASSWD_FILE}' CONFIG_DIR='${CONFIG_DIR}' HF_MQTT_PASSWORD='${HF_MQTT_PASSWORD}' BRIDGE_MQTT_PASSWORD='${BRIDGE_MQTT_PASSWORD}' CONSOLE_MQTT_PASSWORD='${CONSOLE_MQTT_PASSWORD}' DIAL_MQTT_PASSWORD='${DIAL_MQTT_PASSWORD}' HA_BROKER='${HA_BROKER}' HA_REMOTE_USER='${HA_REMOTE_USER}' bash -s" <<'REMOTE'
+# No secrets on this command line: the passwords are in the passwd seed.
+# shellcheck disable=SC2029  # the settings are meant to expand locally
+ssh "$SSH_TARGET" "CONF_FILE='${CONF_FILE}' ACL_FILE='${ACL_FILE}' PASSWD_FILE='${PASSWD_FILE}' CONFIG_DIR='${CONFIG_DIR}' bash -s" <<'REMOTE'
 set -euo pipefail
 SEED_CONF="/tmp/mosquitto.conf.seed"
 SEED_ACL="/tmp/acl.conf.seed"
-trap 'rm -f "$SEED_CONF" "$SEED_ACL"' EXIT
+SEED_PASSWD="/tmp/mosquitto.passwd.seed"
+trap 'rm -f "$SEED_CONF" "$SEED_ACL" "$SEED_PASSWD"' EXIT
+chmod 0600 "$SEED_PASSWD"
 
 # Ensure mosquitto + clients are installed.
 if ! command -v mosquitto >/dev/null 2>&1; then
@@ -136,31 +170,21 @@ if [ -e "$PASSWD_FILE" ]; then
   echo "      sudo mosquitto_passwd $PASSWD_FILE console"
   echo "      sudo mosquitto_passwd $PASSWD_FILE dial"
 else
-  # Helper: add a user with a given password non-interactively (only if the
-  # password was supplied via env; otherwise skip that user with a note).
-  add_user() {
-    local user="$1" pass="$2"
-    if [ -n "$pass" ]; then
-      sudo mosquitto_passwd -b "$PASSWD_FILE" "$user" "$pass"
-      echo "   seeded user '$user'."
+  # Hash the plaintext seed in place as the deploying user (no sudo, so no
+  # sudo log line and no password in any argv), then install the hashed file.
+  for u in hf bridge console dial; do
+    if grep -q "^${u}:" "$SEED_PASSWD"; then
+      echo "   seeded user '$u'."
     else
-      echo "   !! skipped user '$user' (no password supplied). Add it with: sudo mosquitto_passwd $PASSWD_FILE $user"
+      echo "   !! skipped user '$u' (no password supplied). Add it with: sudo mosquitto_passwd $PASSWD_FILE $u"
     fi
-  }
-  # Create the file with the first user, then append the rest.
-  if [ -n "$HF_MQTT_PASSWORD" ]; then
-    sudo mosquitto_passwd -b -c "$PASSWD_FILE" hf "$HF_MQTT_PASSWORD"
-    echo "   seeded user 'hf'."
-  else
-    sudo touch "$PASSWD_FILE"
-    echo "   !! no HF_MQTT_PASSWORD supplied — empty password db created."
-    echo "      Add users with: sudo mosquitto_passwd -c $PASSWD_FILE hf  (then -b for the rest)"
+  done
+  if [ -s "$SEED_PASSWD" ]; then
+    # umask 077: older mosquitto_passwd builds write a plaintext backup copy
+    # next to the file while they rewrite it; keep that copy private too.
+    (umask 077; mosquitto_passwd -U "$SEED_PASSWD")
   fi
-  add_user bridge "$BRIDGE_MQTT_PASSWORD"
-  add_user console "$CONSOLE_MQTT_PASSWORD"
-  add_user dial "$DIAL_MQTT_PASSWORD"
-  sudo chmod 0600 "$PASSWD_FILE"
-  sudo chown mosquitto:mosquitto "$PASSWD_FILE"
+  sudo install -o mosquitto -g mosquitto -m 0600 "$SEED_PASSWD" "$PASSWD_FILE"
   echo "   password db at $PASSWD_FILE (0600, owner mosquitto)."
 fi
 

@@ -173,9 +173,8 @@ func (s *Server) handleFrequency(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid frequency", http.StatusBadRequest)
 		return
 	}
-	if mode == "" {
-		mode = s.ctrl.State().ModeName
-	}
+	// An empty mode keeps the current direction; SetFrequency refreshes first
+	// when the direction is not known yet.
 	if err := s.ctrl.SetFrequency(r.Context(), uint16(freq), mode); err != nil {
 		controlError(w, err)
 		return

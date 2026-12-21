@@ -59,24 +59,37 @@ type Bridge struct {
 	tuneRefused  string // why the last tune was refused; shown in /state for refusedFor
 	refusedTimer *time.Timer
 	pa           paState // last PA /state seen; zero value = nothing seen yet
+	paStatus     string  // last PA bridge /status payload ("online"); "" = not seen
 }
 
 // paState is the part of the acom1200s-pa-bridge /state that gates tune.
 type paState struct {
 	seen   bool
 	mode   string // "operate" | "standby"
+	raw    string // pa_state: raw firmware mode (STANDBY, OPR/RX, OFF, UNKNOWN, ...); "" = not sent
 	online bool   // device_online: false = amp off or silent
 }
 
 // paGate says whether a tune may start. It fails closed: no PA state seen
-// yet means refuse. A PA that is offline (switched off or silent) cannot
-// amplify, so that allows the tune.
-func (p paState) paGate() (ok bool, why string) {
+// yet, or a PA bridge whose /status is not "online" (its retained /state is
+// then stale), means refuse. A PA that is offline (switched off or silent)
+// cannot amplify, so that allows the tune (a deliberate trade-off, see
+// CLAUDE.md HAZARD). While the PA is online, only a raw mode of STANDBY or
+// OFF passes: acom maps UNKNOWN, ATAC, MENU, SERVICE, ... to "standby" too.
+func paGate(p paState, status string) (ok bool, why string) {
 	switch {
+	case status == "":
+		return false, "PA bridge status unknown"
+	case status != "online":
+		return false, "PA bridge offline"
 	case !p.seen:
 		return false, "PA state unknown"
-	case p.online && p.mode != "standby":
+	case !p.online:
+		return true, ""
+	case p.mode != "standby":
 		return false, "PA is enabled"
+	case p.raw != "" && p.raw != "STANDBY" && p.raw != "OFF":
+		return false, "PA mode " + p.raw + " is not STANDBY"
 	}
 	return true, ""
 }
@@ -279,11 +292,34 @@ func (b *Bridge) PATopic() string {
 	return schema.SiblingTopic(b.cfg.Site, b.cfg.Station, slot, "state")
 }
 
+// PAStatusTopic returns the PA bridge /status (LWT) topic. The tune gate
+// trusts the PA /state only while this reads "online".
+func (b *Bridge) PAStatusTopic() string {
+	slot := b.cfg.PASlot
+	if slot == "" {
+		slot = "pa"
+	}
+	return schema.StatusTopic(b.cfg.Site, b.cfg.Station, slot)
+}
+
+// HandlePAStatus records the PA bridge /status (retained LWT). An empty
+// payload clears it: the gate then refuses.
+func (b *Bridge) HandlePAStatus(payload []byte) {
+	b.mu.Lock()
+	b.paStatus = strings.TrimSpace(string(payload))
+	ok, _ := paGate(b.pa, b.paStatus)
+	b.mu.Unlock()
+	if ok {
+		b.clearTuneRefused()
+	}
+}
+
 // HandlePAState records the PA /state (retained, so it arrives on subscribe).
 // An empty or unparsable payload clears the knowledge: the gate then refuses.
 func (b *Bridge) HandlePAState(payload []byte) {
 	var v struct {
 		Mode   string `json:"mode"`
+		Raw    string `json:"pa_state"`
 		Online *bool  `json:"device_online"`
 	}
 	st := paState{}
@@ -292,11 +328,11 @@ func (b *Bridge) HandlePAState(payload []byte) {
 			b.log.Warnf("pa state: parse: %v", err)
 		}
 	} else if v.Mode != "" {
-		st = paState{seen: true, mode: v.Mode, online: v.Online == nil || *v.Online}
+		st = paState{seen: true, mode: v.Mode, raw: v.Raw, online: v.Online == nil || *v.Online}
 	}
 	b.mu.Lock()
 	b.pa = st
-	ok, _ := st.paGate()
+	ok, _ := paGate(st, b.paStatus)
 	b.mu.Unlock()
 	if ok {
 		b.clearTuneRefused() // the cause is gone
@@ -359,7 +395,7 @@ func (b *Bridge) HandleCommand(payload []byte) {
 			return
 		}
 		b.mu.RLock()
-		ok, why := b.pa.paGate()
+		ok, why := paGate(b.pa, b.paStatus)
 		b.mu.RUnlock()
 		if ok {
 			b.clearTuneRefused()

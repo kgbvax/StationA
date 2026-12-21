@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"ultrabridge/internal/ub/protocol"
 	"ultrabridge/internal/ub/transport"
 )
 
@@ -186,5 +187,60 @@ func TestOnChangeAfterAcceptedCommands(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Fatalf("a deadband-suppressed retune fired the hook (%d calls)", len(got))
+	}
+}
+
+// TestSetFrequencyKeepsDirectionBeforeFirstRefresh covers a retained frequency /cmd
+// that runs right after a restart, before the first Refresh: the device direction is
+// reverse, the new controller does not know it yet. An empty mode ("keep current")
+// must refresh first and keep reverse, not fall through to forward.
+func TestSetFrequencyKeepsDirectionBeforeFirstRefresh(t *testing.T) {
+	ctx := context.Background()
+	dev := transport.NewMock()
+
+	before := NewController(dev)
+	if err := before.SetMode(ctx, "reverse"); err != nil {
+		t.Fatalf("SetMode reverse: %v", err)
+	}
+
+	after := NewController(dev) // restarted bridge: State is empty, ModeName ""
+	if got := after.State().ModeName; got != "" {
+		t.Fatalf("precondition: ModeName = %q, want empty", got)
+	}
+	if err := after.SetFrequency(ctx, 21225, ""); err != nil {
+		t.Fatalf("SetFrequency: %v", err)
+	}
+	state := after.State()
+	if state.FrequencyKHz != 21225 {
+		t.Errorf("frequency = %d kHz, want 21225", state.FrequencyKHz)
+	}
+	if state.ModeName != "reverse" {
+		t.Errorf("direction = %q, want reverse (empty mode must keep the current direction)", state.ModeName)
+	}
+}
+
+// TestSetFrequencyRefusedWhenDirectionUnknown: before the first Refresh an empty
+// mode must be refused, and no change-frequency sent, when the direction cannot
+// be learned: the RCU-06 is unreachable, or it reports an unknown orientation.
+// It must never fall through to forward.
+func TestSetFrequencyRefusedWhenDirectionUnknown(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		offline, badOrient bool
+	}{
+		{"offline", true, false},
+		{"unknown orientation", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dev := newScriptDev()
+			dev.offline, dev.badOrient = tc.offline, tc.badOrient
+			c := NewController(dev)
+			if err := c.SetFrequency(context.Background(), 21225, ""); err == nil {
+				t.Fatal("SetFrequency with unknown direction: got nil error, want refusal")
+			}
+			if n := dev.count(protocol.CmdChangeFrequency); n != 0 {
+				t.Fatalf("change-frequency sent %d times, want 0", n)
+			}
+		})
 	}
 }

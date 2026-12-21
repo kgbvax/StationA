@@ -59,11 +59,70 @@ void main() {
 
       await tester.tap(find.widgetWithText(ElevatedButton, 'STOP'));
       await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(mqtt.publishes, isEmpty, reason: 'STOP shuts bwpc down: it asks first');
+      await tester.tap(find.byKey(const ValueKey('station-stop-confirm')));
+      await tester.pumpAndSettle();
 
       expect(mqtt.publishes.length, 1);
       expect(mqtt.publishes.first.topic, 'muehle/hf/power-seq/cmd');
       expect(mqtt.publishes.first.payload, contains('stop'));
     });
+
+    testWidgets('STOP cancelled publishes nothing', (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setPower();
+
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PowerPanel()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'STOP'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('bwpc'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes, isEmpty);
+    });
+
+    for (final (chip, key, topic) in [
+      ('PSU 13.8V', 'psu-off-confirm', 'muehle/power/psu-13v8/cmd'),
+      ('TRX', 'trx-off-confirm', 'muehle/hf/switch/cmd'),
+    ]) {
+      testWidgets('$chip off asks first; cancel publishes nothing, on is at once', (tester) async {
+        final store = BusStore();
+        final mqtt = FakeMqttService(store);
+        store.setPower();
+
+        await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PowerPanel()));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text(chip));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(mqtt.publishes, isEmpty);
+
+        await tester.tap(find.text(chip));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+        expect(mqtt.publishes.length, 1);
+        expect(mqtt.publishes.first.topic, topic);
+        expect(mqtt.publishes.first.payload, contains('"off"'));
+
+        // The on direction needs no confirmation.
+        mqtt.resetPublishes();
+        store.setPower(psu: false, trx: false);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(chip));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(mqtt.publishes.length, 1);
+        expect(mqtt.publishes.first.payload, contains('"on"'));
+      });
+    }
 
     testWidgets('START STATION is disabled while the sequence runs', (tester) async {
       final store = BusStore();

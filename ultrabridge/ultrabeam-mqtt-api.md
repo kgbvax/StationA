@@ -231,6 +231,10 @@ Producers without `ts` are still accepted (existing producers predate the field)
 ```json
 {"action": "frequency", "freq_hz": 21225000, "ts": "2026-09-03T12:00:00Z"}
 ```
+The direction stays as it is. If the bridge does not know the current direction yet (for
+example a retained command that runs right after a restart, before the first status poll),
+it reads the status from the RCU-06 first. If the direction is still unknown, the command is
+refused; it is never sent with `forward` as a fallback.
 
 **Set direction:**
 ```json

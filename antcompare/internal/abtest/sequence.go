@@ -460,6 +460,11 @@ func (o *orch) alignToBoundary(ctx context.Context, n int64) error {
 	o.curJ = 0
 	o.loopStart = o.now()
 	o.endAt = o.loopStart.Add(o.cfg.Duration)
+	if o.st != nil {
+		// The warm-up and this wait run on antenna A with call A; without this
+		// mark the export would count them as part of block 0.
+		o.st.Record(session.Event{T: at, Kind: session.KindBlock0})
+	}
 	o.note("block 0 starts at %s", at.UTC().Format("15:04:05"))
 	return nil
 }

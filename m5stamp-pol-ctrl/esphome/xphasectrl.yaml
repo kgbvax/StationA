@@ -101,9 +101,9 @@ wifi:
 
 captive_portal:
 
-# LAN-reachable web UI — digest auth via secrets (deliberate hardening over
-# the ant-switch precedent, which ships web_server with no auth; see the
-# exposure register extension in docs/m5stamp-pol-ctrl-mqtt-api.md).
+# LAN-reachable web UI — digest auth via secrets (the ant-switch config
+# shipped web_server with no auth until 2026-12-21; see the exposure
+# register extension in docs/m5stamp-pol-ctrl-mqtt-api.md).
 web_server:
   auth:
     # digest, not basic: the LAN-reachable UI must not send a reversible
@@ -212,7 +212,8 @@ switch:
 # that actually changes the driven phase also publishes the new phase back as
 # the retained set_pol intent, so a local Button-A change survives the next
 # reconnect instead of being silently reverted by the stale console-era /cmd.
-# A change-gated publish keeps its own /cmd echo convergent (no loop).
+# Only a LOCAL change publishes: a pass driven by a bus /cmd (including our own
+# echo) never republishes, so two values in flight cannot ping-pong forever.
 select:
   - platform: template
     id: polarization
@@ -245,7 +246,15 @@ select:
             // template select re-fires on_value even for an unchanged value
             // (control() publishes unconditionally), so the gate — not the
             // on_value trigger itself — is what stops the echo cycle.
-            id(g_pol_changed) = (tgt != cur);
+            //
+            // A pass driven by a bus /cmd (g_from_bus, set by on_json_message
+            // around call.perform()) must NOT republish: the retained /cmd
+            // already holds that value, and republishing echoes keeps two
+            // in-flight values alive forever (a console set_pol racing a
+            // Button A press made the relays chatter CL<->CR without end).
+            const bool from_bus = id(g_from_bus);
+            id(g_from_bus) = false;
+            id(g_pol_changed) = (tgt != cur) && !from_bus;
             if (tgt != cur) {
               // Interlock: break-before-make, all-off-then-one-on.
               id(r_horizontal).turn_off();
@@ -267,15 +276,15 @@ select:
         # action "set_pol" with the argument as a JSON STRING under `value`
         # (h|v|cl|cr) — never a JSON boolean/number.
         #
-        # Echo-safety: publish ONLY on an actual phase change
-        # (g_pol_changed, set in the lambda above). The broker echoes this
-        # retained publish back to our own /cmd subscription →
-        # on_json_message → make_call(same option) → on_value re-fires even
-        # unchanged, so an unconditional publish here would loop forever.
-        # Gated on change, the echo pass rewrites the relays as a no-op
-        # (idempotency guard) and skips the publish — the cycle converges
-        # after exactly one echo, and reconnect redelivery of the now-
-        # matching intent stays a no-op too.
+        # Echo-safety: publish ONLY on an actual phase change that came
+        # from a LOCAL source (g_pol_changed, set in the lambda above; false
+        # for every pass driven by a bus /cmd). The broker echoes this
+        # retained publish back to our own /cmd subscription (MQTT 3.1.1 has
+        # no no-local option) → on_json_message → on_value, but that pass is
+        # bus-driven and never republishes. So bus passes only follow the
+        # broker's message order and the node settles on the last retained
+        # /cmd, even with two values in flight (console set_pol racing a
+        # Button A press, or two quick presses).
         - if:
             condition:
               lambda: return id(g_pol_changed);
@@ -301,10 +310,20 @@ globals:
     initial_value: '""'
   # Set by the polarization select's on_value: true when that pass actually
   # CHANGED the driven phase (target differed from the relay-derived current
-  # phase). Gates the retained /cmd rewrite in the select's on_value so the
-  # publish -> broker echo -> on_json_message -> on_value cycle converges
-  # after one echo instead of looping forever.
+  # phase) AND came from a local source (not a bus /cmd, see g_from_bus).
+  # Gates the retained /cmd rewrite in the select's on_value so the
+  # publish -> broker echo -> on_json_message -> on_value cycle ends at the
+  # echo instead of looping forever.
   - id: g_pol_changed
+    type: bool
+    initial_value: 'false'
+  # Set by on_json_message just before it drives the select from a bus /cmd
+  # (and cleared right after); read and cleared by the select's on_value.
+  # Marks that pass as bus-driven so it never republishes the retained /cmd
+  # (finding #8 of the 2026-12-21 review: echo ping-pong with two values in
+  # flight). The select's on_value actions run synchronously inside
+  # call.perform(), so the flag cannot leak into a later local pass.
+  - id: g_from_bus
     type: bool
     initial_value: 'false'
 
@@ -497,7 +516,12 @@ mqtt:
           // Button A and any manual native-API/web selection).
           auto call = id(polarization).make_call();
           call.set_option(opt);
+          // Mark this pass as bus-driven: on_value must not republish the
+          // retained /cmd for it (no echo ping-pong). Cleared afterwards
+          // too, in case on_value did not run.
+          id(g_from_bus) = true;
           call.perform();
+          id(g_from_bus) = false;
 
 # Freshness heartbeat: republish /state every 60 s so `device_online` (the
 # AW9523 expander health) and `ts` can never go silently stale between changes.

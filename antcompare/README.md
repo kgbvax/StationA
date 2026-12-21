@@ -77,6 +77,9 @@ go run ./cmd/antcompare test -duration 90m -tag night-1 -open             # the 
 
 `test` does the whole run in one command: preflight, 75auto session, warm-up, blocks,
 cleanup, upload wait, analysis and report (the same store and report as `analyze`).
+The session file marks the start of block 0 (event `block0`; older files have only the note
+"block 0 starts at"). The analysis starts its blocks there, so the warm-up and the wait for
+the block boundary are not part of block 0.
 
 What you need first:
 
@@ -262,6 +265,11 @@ go run ./cmd/antcompare runs [-reindex] [-tag T] [-band 40m] [-since 2026-11-01]
   rebuilds each run from its stored session and spots, analyses them together and writes
   `<dir>/pooled-<timestamp>.html` (or `-out F`), the German report next to it as
   `pooled-<timestamp>.de.html` (`F` with `.de` before the extension). Pairs never cross runs.
+  Only runs with the same band, the same A and B ports and the same control mode are pooled:
+  a control run measures the call effect, and a run with A and B swapped has differences of
+  the other sign. With the filters, `pool` keeps the largest such set (on a tie, the set of
+  the first run), skips the others and names them in the log and the output. With `-runs`,
+  a mixed set is an error.
 - `runs` prints id, start, band, tag and the TX and RX verdict of every stored run.
   `-reindex` rebuilds `index.json`.
 

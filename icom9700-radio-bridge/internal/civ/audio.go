@@ -223,12 +223,16 @@ func (c *Client) feedAudio(a *udpStream, pkt []byte) {
 
 // deliverAudio hands one PCM chunk to AudioFrames, newest-wins on a full
 // queue (audio wants the freshest samples, like the frame queue).
+//
+// wmu is held across the send: closeAudioLocked closes audioFrames under
+// wmu, and a send on a closed channel panics even inside a select with a
+// default branch. Holding the lock never blocks here, because every send
+// and receive below is non-blocking.
 func (c *Client) deliverAudio(a *udpStream, pcm []byte) {
 	c.wmu.Lock()
+	defer c.wmu.Unlock()
 	ch := c.audioFrames
-	open := c.audio == a
-	c.wmu.Unlock()
-	if !open || ch == nil {
+	if c.audio != a || ch == nil {
 		return
 	}
 	select {

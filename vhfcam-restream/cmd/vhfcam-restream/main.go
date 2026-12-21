@@ -12,7 +12,6 @@ import (
 	_ "embed"
 	"errors"
 	"flag"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -221,24 +220,13 @@ func main() {
 	// The page's disconnect releases only the page's hold, so it never cuts
 	// the audio out of a running recording.
 	radioPublish := func(action string) error {
-		c := ov.Client()
-		if c == nil {
-			return errors.New("mqtt not connected")
-		}
-		var payload string
-		switch action {
-		case "audio_on":
-			payload = `{"action":"audio_on","value":"on"}`
-		case "audio_off":
-			payload = `{"action":"audio_off","value":"off"}`
-		case "power_on":
-			payload = `{"action":"power_on","value":"on"}`
-		default:
-			return fmt.Errorf("unknown radio action %q", action)
+		payload, err := radioCmdPayload(action)
+		if err != nil {
+			return err
 		}
 		topic := curCfg.Load().Preview.RadioAudioCmdTopic
-		if tok := c.Publish(topic, 0, false, payload); tok.Wait() && tok.Error() != nil {
-			return tok.Error()
+		if err := publishRadioCmd(ov.Client(), topic, payload, radioCmdTimeout); err != nil {
+			return err
 		}
 		logger.Info("radio cmd published", "topic", topic, "action", action)
 		return nil

@@ -123,8 +123,10 @@ type Snapshot struct {
 var ErrSessionStopped = errors.New("radio: session manager stopped")
 
 // demand is one unit of work: run fn against a live client; the errCh
-// receives fn's error (or the connect failure).
+// receives fn's error (or the connect failure). ctx is the caller's: a
+// demand whose caller already gave up is dropped, never connected for.
 type demand struct {
+	ctx   context.Context
 	fn    func(*civ.Client) error
 	errCh chan error
 }
@@ -144,6 +146,7 @@ type Session struct {
 	snap         Snapshot
 	holders      map[string]time.Time // live audio-demand holder -> TTL expiry; written only by Run
 	client       *civ.Client
+	lastFail     time.Time     // end of the last failed login attempt; written only by Run
 	audioRouteCh chan struct{} // same, for the audio PCM router
 	notifyCh     chan struct{}
 }
@@ -408,7 +411,7 @@ func (s *Session) routeAudio(c *civ.Client, done chan struct{}, sink func([]byte
 // connectAndRun submits a work demand, driving idle/error -> connecting if
 // needed, and waits for it to execute or fail.
 func (s *Session) connectAndRun(ctx context.Context, fn func(*civ.Client) error) (*civ.Client, error) {
-	d := demand{fn: fn, errCh: make(chan error, 1)}
+	d := demand{ctx: ctx, fn: fn, errCh: make(chan error, 1)}
 	select {
 	case s.demands <- d:
 	case <-ctx.Done():
@@ -519,6 +522,13 @@ func (s *Session) Run(ctx context.Context) error {
 			return ctx.Err()
 
 		case d := <-s.demands:
+			if err := d.ctx.Err(); err != nil {
+				// The caller already gave up (cmd timeout while an earlier
+				// series ran): connecting for nobody would be a stale
+				// login attempt (KTD-2/R2). The next heartbeat retries.
+				d.errCh <- err
+				continue
+			}
 			s.mu.Lock()
 			live := s.snap.SessionState == StateLive && s.client != nil
 			s.mu.Unlock()
@@ -536,7 +546,7 @@ func (s *Session) Run(ctx context.Context) error {
 			// idle or error: connect on demand. A pending decay stops —
 			// the next demand IS the operator's retry (>= spacing held).
 			stopDecay()
-			err := s.connectWithRetries(ctx)
+			err := s.connectWithRetries(ctx, d.ctx)
 			if err != nil {
 				d.errCh <- err // reject with the observed fact (R2)
 				// A failed connect arms the decay: a stale fault must not
@@ -661,7 +671,27 @@ func (s *Session) notify() {
 // connectWithRetries performs the full Dial with the attempt policy
 // (MaxAttempts attempts, >= AttemptSpacing apart — no login storm under
 // wfview contention, R2). Every attempt is a fresh handshake (R3).
-func (s *Session) connectWithRetries(ctx context.Context) error {
+//
+// The spacing also holds ACROSS series: a series that starts right after
+// a failed one first waits out AttemptSpacing since that failure, so
+// back-to-back demands (one per consumer heartbeat) cannot turn into
+// back-to-back logins. If the demanding caller (dctx) gives up during that
+// wait, no attempt is made and the session state is left as it was.
+func (s *Session) connectWithRetries(ctx, dctx context.Context) error {
+	if !s.lastFail.IsZero() {
+		if wait := time.Until(s.lastFail.Add(s.opts.AttemptSpacing)); wait > 0 {
+			t := time.NewTimer(wait)
+			select {
+			case <-t.C:
+			case <-ctx.Done():
+				t.Stop()
+				return ctx.Err()
+			case <-dctx.Done():
+				t.Stop()
+				return dctx.Err()
+			}
+		}
+	}
 	s.setState(StateConnecting, "")
 	var lastErr error
 	for attempt := 1; attempt <= s.opts.MaxAttempts; attempt++ {
@@ -692,6 +722,7 @@ func (s *Session) connectWithRetries(ctx context.Context) error {
 		})
 		if err != nil {
 			lastErr = err
+			s.lastFail = time.Now()
 			if errors.Is(err, civ.ErrLoginBusy) {
 				// The radio explicitly refused: its LAN session is held.
 				// Retrying into a held session is a login storm — fail

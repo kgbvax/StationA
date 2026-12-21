@@ -52,6 +52,7 @@ func newBridge(c Commander) (*Bridge, *memopub.Recorder) {
 func TestHandleCommand(t *testing.T) {
 	f := &fakeCmd{}
 	b, _ := newBridge(f)
+	b.HandlePAStatus([]byte("online"))
 	b.HandlePAState([]byte(`{"mode":"standby","device_online":true}`))
 	for _, p := range []string{
 		`{"action":"set_inline","value":true}`,
@@ -189,9 +190,17 @@ func TestTuneRefusedWhenPAEnabled(t *testing.T) {
 		{"operate no online field", `{"mode":"operate"}`, 0},
 		{"standby", `{"mode":"standby","device_online":true}`, 1},
 		{"operate but amp offline", `{"mode":"operate","device_online":false}`, 1},
+		// review 2026-12-21 #15: acom maps every non-OPR raw mode to "standby".
+		{"raw STANDBY", `{"mode":"standby","pa_state":"STANDBY","device_online":true}`, 1},
+		{"raw OFF", `{"mode":"standby","pa_state":"OFF","device_online":true}`, 1},
+		{"raw UNKNOWN", `{"mode":"standby","pa_state":"UNKNOWN","device_online":true}`, 0},
+		{"raw ATAC", `{"mode":"standby","pa_state":"ATAC","device_online":true}`, 0},
+		{"raw MENU", `{"mode":"standby","pa_state":"MENU","device_online":true}`, 0},
+		{"raw SERVICE", `{"mode":"standby","pa_state":"SERVICE","device_online":true}`, 0},
 	} {
 		f := &fakeCmd{}
 		b, _ := newBridge(f)
+		b.HandlePAStatus([]byte("online"))
 		if c.pa != "" {
 			b.HandlePAState([]byte(c.pa))
 		}
@@ -203,6 +212,7 @@ func TestTuneRefusedWhenPAEnabled(t *testing.T) {
 	// PA goes operate after standby: gate closes again; empty payload clears.
 	f := &fakeCmd{}
 	b, _ := newBridge(f)
+	b.HandlePAStatus([]byte("online"))
 	b.HandlePAState([]byte(`{"mode":"standby","device_online":true}`))
 	b.HandlePAState([]byte(`{"mode":"operate","device_online":true}`))
 	b.HandleCommand(tune)
@@ -214,11 +224,50 @@ func TestTuneRefusedWhenPAEnabled(t *testing.T) {
 	if got := b.PATopic(); got != "muehle/hf/pa/state" {
 		t.Fatalf("PA topic %s", got)
 	}
+	if got := b.PAStatusTopic(); got != "muehle/hf/pa/status" {
+		t.Fatalf("PA status topic %s", got)
+	}
+}
+
+// Review 2026-12-21 #15: with the PA bridge down (/status offline or never
+// seen) its retained /state is stale; a stale standby must not open the gate.
+func TestTuneRefusedWhenPABridgeNotOnline(t *testing.T) {
+	tune := []byte(`{"action":"tune","value":"auto"}`)
+	for _, c := range []struct {
+		name, status string
+		want         int
+	}{
+		{"status unseen", "", 0},
+		{"status offline", "offline", 0},
+		{"status online", "online", 1},
+	} {
+		f := &fakeCmd{}
+		b, _ := newBridge(f)
+		b.HandlePAState([]byte(`{"mode":"standby","pa_state":"STANDBY","device_online":true}`))
+		if c.status != "" {
+			b.HandlePAStatus([]byte(c.status))
+		}
+		b.HandleCommand(tune)
+		if len(f.calls) != c.want {
+			t.Errorf("%s: %d tunes, want %d", c.name, len(f.calls), c.want)
+		}
+	}
+	// Bridge goes offline after being online: gate closes again.
+	f := &fakeCmd{}
+	b, _ := newBridge(f)
+	b.HandlePAStatus([]byte("online"))
+	b.HandlePAState([]byte(`{"mode":"standby","device_online":false}`))
+	b.HandlePAStatus([]byte("offline"))
+	b.HandleCommand(tune)
+	if len(f.calls) != 0 {
+		t.Fatalf("tuned with PA bridge offline: %v", f.calls)
+	}
 }
 
 func TestTuneRefusalShownInState(t *testing.T) {
 	f := &fakeCmd{}
 	b, p := newBridge(f)
+	b.HandlePAStatus([]byte("online"))
 	b.HandlePAState([]byte(`{"mode":"operate","device_online":true}`))
 	b.HandleCommand([]byte(`{"action":"tune","value":"auto"}`))
 	last := func() map[string]any {

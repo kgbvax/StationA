@@ -2,16 +2,48 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mqtt_client/mqtt_client.dart';
 import 'package:hf_console/mqtt/mqtt_service.dart';
 import 'package:hf_console/store/bus_store.dart';
 
 import '../support/fake_mqtt_service.dart';
+
+/// A client whose connect always fails, recording disconnect() calls.
+class _FailingClient extends MqttClient {
+  _FailingClient(String id) : super('broker.invalid', id);
+  int disconnects = 0;
+
+  @override
+  Future<MqttClientConnectionStatus?> connect([String? username, String? password]) async {
+    throw NoConnectionException('refused');
+  }
+
+  @override
+  void disconnect() => disconnects++;
+}
 
 // Ingestion-batch semantics (review T2): the `updates` listener is
 // broker-bound, so the batch path is exercised through the ingest test seam.
 // The guarantee: one bad payload in a batch must not take out the messages
 // after it, and the rejection is counted, never thrown.
 void main() {
+  test('a failed connect disconnects the dead client and detaches its callbacks', () async {
+    final clients = <_FailingClient>[];
+    final svc = MqttService(BusStore(), clientFactory: (host, port, id) {
+      final c = _FailingClient(id);
+      clients.add(c);
+      return c;
+    });
+    await svc.connect(host: 'broker.invalid', port: 1883, username: 'u', password: 'p', clientId: 'c1');
+    expect(clients, hasLength(1));
+    expect(clients.single.disconnects, 1,
+        reason: 'disconnect() stops the keep-alive ping timer the library armed before the handshake');
+    expect(clients.single.onDisconnected, isNull);
+    expect(clients.single.onConnected, isNull);
+    expect(svc.connected.value, isFalse);
+    svc.dispose();
+  });
+
   test('one bad payload does not abort the rest of its batch', () {
     final store = BusStore();
     final svc = MqttService(store);

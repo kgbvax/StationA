@@ -290,6 +290,12 @@ device**, not inherited from framework behavior. First flash is physical USB
     with `mosquitto_sub -t muehle/uhf/pol-ctrl/cmd -v`); bounce the MQTT
     connection → the local choice survives — no revert to the stale
     retained intent.
+13. **No echo ping-pong**: publish `{"action":"set_pol","value":"cr"}` and
+    press Button A within the same second (or press Button A twice quickly)
+    → the relays settle on one phase that matches the retained `/cmd`; `/cmd`
+    and `/state` stop changing. Only a local change (Button A, web, native
+    API) rewrites the retained `/cmd`; a change driven by a bus `/cmd`,
+    including the node's own echo, never republishes it.
 
 ---
 

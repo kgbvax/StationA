@@ -59,8 +59,39 @@ class PowerPanel extends StatelessWidget {
     // idle/running/standby.
     final seqStep = store.stateValueAs<String>('muehle/hf/power-seq', 'step') ?? '';
 
-    void setPsu(bool on) {
+    // One tap must not take the station down: the off direction of a supply
+    // and the station STOP ask first and say what they cut.
+    Future<bool> confirm(String title, String body, String keyName, String action) async {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title, style: AppTheme.mono(14, weight: FontWeight.w700)),
+          content: Text(body),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              key: ValueKey(keyName),
+              style: AppTheme.actionButton(danger: true),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      );
+      return ok == true;
+    }
+
+    Future<void> setPsu(bool on) async {
       if (!psuOnline) return;
+      if (!on &&
+          !await confirm('PSU 13.8 V off?',
+              'This cuts the 13.8 V supply: the FLEX and the tablet charger lose power, also during a transmission.',
+              'psu-off-confirm', 'Power off')) {
+        return;
+      }
       mqtt.publish(
         cmdTopic('power/psu-13v8'),
         powerSetPayload(on ? 'on' : 'off'),
@@ -80,27 +111,11 @@ class PowerPanel extends StatelessWidget {
     Future<void> setPcMains(bool on) async {
       if (!pcMainsOnline) return;
       // Cutting mains hard-powers-off Windows — confirm, and say so.
-      if (!on) {
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text('Shack PC power off?', style: AppTheme.mono(14, weight: FontWeight.w700)),
-            content: const Text('This cuts mains to bwpc. Shut Windows down first, or unsaved work is lost.'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                key: const ValueKey('pc-mains-off-confirm'),
-                style: AppTheme.actionButton(danger: true),
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Power off'),
-              ),
-            ],
-          ),
-        );
-        if (ok != true) return;
+      if (!on &&
+          !await confirm('Shack PC power off?',
+              'This cuts mains to bwpc. Shut Windows down first, or unsaved work is lost.',
+              'pc-mains-off-confirm', 'Power off')) {
+        return;
       }
       mqtt.publish(
         cmdTopic('power/shack-pc-mains'),
@@ -109,8 +124,12 @@ class PowerPanel extends StatelessWidget {
       );
     }
 
-    void setTrx(bool on) {
+    Future<void> setTrx(bool on) async {
       if (!switchOnline) return;
+      if (!on &&
+          !await confirm('TRX off?', 'This switches the FLEX off, also during a QSO.', 'trx-off-confirm', 'Switch off')) {
+        return;
+      }
       mqtt.publish(
         cmdTopic('hf/switch'),
         switchSetTrxPayload(on ? 'on' : 'off'),
@@ -127,7 +146,15 @@ class PowerPanel extends StatelessWidget {
       );
     }
 
-    void stopStation() {
+    Future<void> stopStation() async {
+      if (!await confirm(
+          'Stop the station?',
+          'The power sequencer takes the station down: it shuts Windows down on bwpc (unsaved logger and WSJT-X '
+              'work is lost, a 75auto session ends) and then cuts the PC mains.',
+          'station-stop-confirm',
+          'Stop')) {
+        return;
+      }
       mqtt.publish(
         cmdTopic('hf/power-seq'),
         powerSeqStopPayload(),

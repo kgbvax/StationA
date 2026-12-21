@@ -32,6 +32,7 @@ const (
 	KindHalt      = "halt"       // 75auto halted TX (Halt)
 	KindNote      = "note"       // free text of the orchestrator (Note)
 	KindPower     = "power"      // RF power setting seen at start (Power)
+	KindBlock0    = "block0"     // block 0 of the block loop starts at T; the warm-up before it is no block
 )
 
 // States of a Call event: the call-change states of 75auto, plus CallActive for the

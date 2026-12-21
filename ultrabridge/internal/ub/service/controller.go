@@ -168,9 +168,24 @@ func (c *Controller) Retract(ctx context.Context) error {
 
 // SetFrequency tunes (and so extends) the elements. Refused with ErrLocked
 // while the antenna-mode lock is active.
+//
+// mode "" means "keep the current direction": the change-frequency packet always
+// carries a direction byte, so the controller must know the current one. Before
+// the first successful Refresh (ModeName "") or when the device reported an
+// unknown orientation, SetFrequency refreshes first and refuses the command if the
+// direction is still unknown. An empty mode never falls through to forward: a
+// retained frequency /cmd that runs right after a restart must not flip a reversed
+// beam back.
 func (c *Controller) SetFrequency(ctx context.Context, frequencyKHz uint16, mode string) error {
 	if err := c.checkExtend("frequency", "khz", frequencyKHz); err != nil {
 		return err
+	}
+	if mode == "" {
+		cur, err := c.currentDirection(ctx)
+		if err != nil {
+			return err
+		}
+		mode = cur
 	}
 	modeByte, err := protocol.ParseMode(mode)
 	if err != nil {
@@ -197,6 +212,25 @@ func (c *Controller) SetFrequency(ctx context.Context, frequencyKHz uint16, mode
 		return nil
 	}
 	return c.sendFrequency(ctx, frequencyKHz, modeByte)
+}
+
+// currentDirection returns the current element direction (forward, reverse or
+// bidirectional). It refreshes from the device when the direction is not known yet
+// and returns an error when it is still unknown after that.
+func (c *Controller) currentDirection(ctx context.Context) (string, error) {
+	known := func(name string) bool {
+		return name == "forward" || name == "reverse" || name == "bidirectional"
+	}
+	if name := c.State().ModeName; known(name) {
+		return name, nil
+	}
+	if err := c.Refresh(ctx); err != nil {
+		return "", fmt.Errorf("current direction unknown: %w", err)
+	}
+	if name := c.State().ModeName; known(name) {
+		return name, nil
+	}
+	return "", fmt.Errorf("current direction unknown (device reports %q)", c.State().ModeName)
 }
 
 // sendFrequency issues the raw RCU-06 change-frequency command (frequency + direction in

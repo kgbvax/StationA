@@ -586,8 +586,9 @@ no RF-relay sequencing), but the surface class is the same — a LAN endpoint th
 actuates real hardware:
 
 - **web_server (HTTP, port 80, LAN-reachable)** — *mitigated*: **digest** auth
-  (username/password via gitignored secrets; the ant-switch precedent of a bare
-  `web_server:` with no auth is deliberately not inherited). Digest is chosen
+  (username/password via gitignored secrets). The ant-switch had a bare
+  `web_server:` with no auth until its config was fixed on 2026-12-21 (digest auth,
+  OTA password and the API key from secrets; live once station-at1 is reflashed). Digest is chosen
   over basic so the password never crosses the LAN reversibly. The FlexRadio
   power relay is not exposed here at all (`internal: true`).
 - **OTA (ESPHome OTA)** — *mitigated*: OTA password set via secrets; the first

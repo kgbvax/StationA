@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -343,5 +344,48 @@ func TestSetRFPower_EnforcerBackstop(t *testing.T) {
 	want := []txCmd{{knobRF, 80}, {knobRF, 40}}
 	if got := fc.txCmds(); !reflect.DeepEqual(got, want) {
 		t.Errorf("sent %v, want %v", got, want)
+	}
+}
+
+// The radio may not echo a client's own `transmit set` back as a transmit
+// status (it does not for `slice tune`, sdr-wire-protocol.md). An accepted
+// reply must therefore update the bridge's transmit state by itself: the
+// enforcer then sees the ceiling met and stops resending, and /state shows the
+// new rf_power_w.
+func TestHandleReply_AcceptedTransmitSetUpdatesState(t *testing.T) {
+	b, pub, fc := newLimitBridge(t, MechanismBoth)
+	b.HandleCommand(cmdJSON("set_rf_power_limit", "40"))
+	feedTransmit(t, b, "S0|transmit rfpower=100 tunepower=50 max_power_level=100")
+	t0 := time.Now()
+	b.enforceLimit(t0)
+	sent := fc.txCmds()
+	if len(sent) == 0 {
+		t.Fatal("enforcer sent nothing over the ceiling")
+	}
+	// The radio answers R<seq>|0| for each command and sends no status.
+	for _, c := range sent {
+		b.HandleReply(flexradio.Reply{Seq: 1, Command: fmt.Sprintf("transmit set %s=%d", c.knob, c.level)})
+	}
+	b.enforceLimit(t0.Add(powerLimitResend + time.Millisecond))
+	if got := fc.txCmds(); len(got) != len(sent) {
+		t.Errorf("enforcer resent after accepted replies: %v", got[len(sent):])
+	}
+	snap, ok := lastState(pub.Messages(), testStateTopic)
+	if !ok || snap.RFPowerW == nil || *snap.RFPowerW != 40 {
+		t.Errorf("rf_power_w after accepted transmit set = %v, want 40", snap.RFPowerW)
+	}
+
+	// An accepted operator setpoint shows on /state the same way.
+	b.HandleReply(flexradio.Reply{Seq: 2, Command: "transmit set rfpower=25"})
+	snap, _ = lastState(pub.Messages(), testStateTopic)
+	if snap.RFPowerW == nil || *snap.RFPowerW != 25 {
+		t.Errorf("rf_power_w after set_rf_power 25 = %v, want 25", snap.RFPowerW)
+	}
+
+	// A refused transmit set leaves the state alone.
+	b.HandleReply(flexradio.Reply{Seq: 3, Code: 0x50000016, Command: "transmit set rfpower=90"})
+	snap, _ = lastState(pub.Messages(), testStateTopic)
+	if snap.RFPowerW == nil || *snap.RFPowerW != 25 {
+		t.Errorf("rf_power_w after refused set = %v, want 25", snap.RFPowerW)
 	}
 }

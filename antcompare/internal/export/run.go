@@ -113,7 +113,8 @@ func (q Quality) notes() []string {
 
 // blocksOf cuts the run into maximal runs of slots with one stable A or B port. A slot
 // belongs to a block when the port is stable over [S, S+13.2 s]; any other slot ends
-// the current block.
+// the current block. In an antcompare test the blocks begin at Block0: the warm-up
+// before it is no block, so block 0 is as long as the others.
 func blocksOf(tl Timeline) []analysis.Block {
 	var out []analysis.Block
 	if tl.A.Port == "" {
@@ -127,8 +128,12 @@ func blocksOf(tl Timeline) []analysis.Block {
 			cur, callFromTX = nil, false
 		}
 	}
-	first := floorSlot(tl.Start.Unix())
-	if first < tl.Start.Unix() {
+	from0 := tl.Start
+	if tl.Block0.After(from0) {
+		from0 = tl.Block0
+	}
+	first := floorSlot(from0.Unix())
+	if first < from0.Unix() {
 		first += SlotSeconds
 	}
 	for s := first; !time.Unix(s, 0).After(tl.End); s += SlotSeconds {

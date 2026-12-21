@@ -15,11 +15,14 @@ const SlotSeconds = 15
 // moment of a recorded session.
 type Timeline struct {
 	Start, End time.Time
-	Band       string
-	A, B       session.Antenna
-	ports      []change // ant-switch selected, time ordered
-	txs        []interval
-	freqs      []freqAt
+	// Block0 is the start of block 0 in an antcompare test (zero if not recorded):
+	// the slots before it are the warm-up and the wait for the block boundary.
+	Block0 time.Time
+	Band   string
+	A, B   session.Antenna
+	ports  []change // ant-switch selected, time ordered
+	txs    []interval
+	freqs  []freqAt
 
 	// The two-call test: the calls named in the start event, and the calls that
 	// WSJT-X reported as active (time ordered).
@@ -60,12 +63,16 @@ type freqAt struct {
 	hz int64
 }
 
+// block0NotePrefix starts the orchestrator note that marks block 0.
+const block0NotePrefix = "block 0 starts at "
+
 // NewTimeline builds a timeline from session events. A TX interval still open at
 // the end is closed at the last event.
 func NewTimeline(evs []session.Event) Timeline {
 	var tl Timeline
 	tl.Quality.Halts = map[string]int{}
 	var txOpen *time.Time
+	var block0Note time.Time
 	for _, e := range evs {
 		if tl.Start.IsZero() || e.T.Before(tl.Start) {
 			tl.Start = e.T
@@ -108,9 +115,16 @@ func NewTimeline(evs []session.Event) Timeline {
 					tl.Quality.OddTx++
 				}
 			}
+		case session.KindBlock0:
+			tl.Block0 = e.T
 		case session.KindNote:
 			if e.Note != "" {
 				tl.Quality.Notes = append(tl.Quality.Notes, e.Note)
+			}
+			// Sessions from before the block0 event mark block 0 only with this
+			// note, written just after the boundary slot began.
+			if strings.HasPrefix(e.Note, block0NotePrefix) && block0Note.IsZero() {
+				block0Note = time.Unix(floorSlot(e.T.Unix()), 0)
 			}
 		case session.KindPort:
 			tl.ports = append(tl.ports, change{e.T, e.Port})
@@ -125,6 +139,9 @@ func NewTimeline(evs []session.Event) Timeline {
 				txOpen = nil
 			}
 		}
+	}
+	if tl.Block0.IsZero() {
+		tl.Block0 = block0Note
 	}
 	if txOpen != nil {
 		tl.txs = append(tl.txs, interval{*txOpen, tl.End})

@@ -49,7 +49,12 @@ class MqttService {
   // this window (one keep-alive cycle plus the pong watchdog).
   static const _livenessWindow = Duration(seconds: _keepAlive + _noResponsePeriod);
 
-  MqttService(this.store) {
+  /// Builds the client for each connect attempt; tests pass a fake.
+  final MqttClient Function(String host, int port, String clientId) _createClient;
+
+  MqttService(this.store,
+      {@visibleForTesting MqttClient Function(String host, int port, String clientId)? clientFactory})
+      : _createClient = clientFactory ?? createMqttClient {
     store.onStateLost = refetchState;
   }
 
@@ -195,11 +200,19 @@ class MqttService {
       connected.value = false;
       store.markDisconnected();
       final id = clientId ?? 'hf-console-${DateTime.now().millisecondsSinceEpoch}';
-      final client = createMqttClient(_host!, _port!, id);
+      final client = _createClient(_host!, _port!, id);
       _configure(client, id);
       try {
         await client.connect();
       } catch (_) {
+        // The library built its keep-alive before the handshake; its ping
+        // timer re-arms forever until disconnect() stops it. Detach first so
+        // the dead client's onDisconnected cannot touch `connected` or the
+        // retry, then disconnect so no timer outlives this attempt.
+        _detach(client);
+        try {
+          client.disconnect();
+        } catch (_) {}
         // Failed initial connects never arm the library's autoReconnect —
         // only our own retry brings the link back from here.
         if (!_disposed && !_paused) _scheduleRetry();

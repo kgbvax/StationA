@@ -597,7 +597,7 @@ func (c *Client) onCmd(_ paho.Client, msg paho.Message) {
 		switch cmd.Action {
 		case "frequency":
 			khz := uint16(cmd.FreqHz / 1000)
-			err = c.ctrl.SetFrequency(c.ctx, khz, c.ctrl.State().ModeName)
+			err = c.ctrl.SetFrequency(c.ctx, khz, "") // "" = keep the current direction
 		case "direction", "mode": // "mode" accepted as a deprecated alias for "direction"
 			err = c.ctrl.SetMode(c.ctx, cmd.Value)
 		case "band":
@@ -606,7 +606,7 @@ func (c *Client) onCmd(_ paho.Client, msg paho.Message) {
 				c.logger().Warn("unknown band in cmd", "band", cmd.Value)
 				break
 			}
-			err = c.ctrl.SetFrequency(c.ctx, khz, c.ctrl.State().ModeName)
+			err = c.ctrl.SetFrequency(c.ctx, khz, "") // "" = keep the current direction
 		case "retract":
 			err = c.ctrl.Retract(c.ctx)
 		default:

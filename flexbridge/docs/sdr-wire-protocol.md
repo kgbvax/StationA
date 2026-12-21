@@ -66,6 +66,11 @@ Update 2026-11-14: **the radio does not echo a client's own change.** A client t
 (recorded on the FLEX-8400, SmartSDR 4.3.16: flexbridge tuned to 14.280 MHz at 16:38:32, its
 `/state` stayed on 14.226 MHz until a second client's `sub slice all` dump at 16:39:46). The
 bridge therefore applies an accepted `slice tune`/`slice set` to its own slice model.
+It does the same for an accepted `transmit set rfpower=|tunepower=|max_power_level=`
+(`applyAcceptedTransmitCmd`). Whether the radio echoes `transmit` status to the client that
+sent it has not been checked live; if it does, the echo carries the same values and changes
+nothing. Without this, a missing echo would leave `/state.rf_power_w` on the old value and the
+ceiling enforcer would resend its `transmit set` every tick and Warn "radio has not confirmed".
 Commands carry a fresh seq each, and the bridge logs every refused reply as a Warn. Also
 recorded: `sub interlock all` is answered `R…|500000A3|Invalid subscription object name`,
 and interlock status still arrives.
