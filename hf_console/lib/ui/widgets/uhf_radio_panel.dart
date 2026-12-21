@@ -121,13 +121,15 @@ class _UhfRadioPanelState extends State<UhfRadioPanel> {
     return v is String ? v : null;
   }
 
-  void _sendToggle({required bool on, required _Pending? pending, required String noConfirmText, required String payload}) {
+  /// [monitor] tells the two buttons apart: true for MONITOR, false for
+  /// RADIO AUDIO.
+  void _sendToggle({required bool monitor, required String payload}) {
     final store = _store;
     if (store == null) return;
     // Record the pending against the ts we published under; the demand
     // flip or /state.error settles it (KTD15 — the readback is the truth).
     final p = _Pending(_stateTs(store));
-    if (identical(pending, _capturePending)) {
+    if (!monitor) {
       _capturePending = p;
       if (_localErr == _noConfirmCapture) {
         _localErr = null;
@@ -211,9 +213,7 @@ class _UhfRadioPanelState extends State<UhfRadioPanel> {
                   key: const ValueKey('uhf-capture-btn'),
                   onPressed: bridgeUp
                       ? () => _sendToggle(
-                          on: !audioDemand,
-                          pending: _capturePending,
-                          noConfirmText: _noConfirmCapture,
+                          monitor: false,
                           payload: audioDemand
                               ? uhfRadioAudioOffPayload()
                               : uhfRadioAudioOnPayload())
@@ -231,9 +231,7 @@ class _UhfRadioPanelState extends State<UhfRadioPanel> {
                   key: const ValueKey('uhf-monitor-btn'),
                   onPressed: bridgeUp
                       ? () => _sendToggle(
-                          on: !monitor,
-                          pending: _monitorPending,
-                          noConfirmText: _noConfirmMonitor,
+                          monitor: true,
                           payload: monitor
                               ? uhfRadioMonitorOffPayload()
                               : uhfRadioMonitorOnPayload())

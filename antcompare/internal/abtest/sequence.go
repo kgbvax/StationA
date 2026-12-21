@@ -479,8 +479,9 @@ func (o *orch) boundary(ctx context.Context, st *run.Station, p run.Plan) error 
 	}
 	// After a grid shift the request slots no longer line up with the end: a block
 	// that cannot get its full length before the end is not started, so the last
-	// block is never short (the current block runs on to the end instead).
-	if !o.cfg.NoAutoop && run.SlotIndex(p.Slot)+int64(o.cfg.Block) > run.SlotIndex(o.endAt) {
+	// block is never short (the current block runs on to the end instead). p.Slot is
+	// the request slot b-3, so the new block fills slots p+3 .. p+3+Block-1.
+	if !o.cfg.NoAutoop && run.SlotIndex(p.Slot)+3+int64(o.cfg.Block) > run.SlotIndex(o.endAt) {
 		return nil
 	}
 	if o.cfg.NoAutoop {

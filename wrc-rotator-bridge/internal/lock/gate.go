@@ -72,7 +72,7 @@ const (
 // Device is what the gate wraps: the commander plus the position readback.
 type Device interface {
 	rotor.Commander
-	CurrentAz() float64
+	Readback() (az float64, ok bool)
 }
 
 // Gate is a rotor.Commander that enforces the antenna-mode lock.
@@ -345,12 +345,15 @@ func (g *Gate) Step() {
 }
 
 // SetAz implements rotor.Commander: refused while locked.
+// The lock check runs under moveMu: checked before it, a lock arriving while
+// this call waits for moveMu would let the park write (Step) land first and
+// this stale target after it.
 func (g *Gate) SetAz(az float64) error {
+	g.moveMu.Lock()
+	defer g.moveMu.Unlock()
 	if err := g.refuse("set_az", "az", az); err != nil {
 		return err
 	}
-	g.moveMu.Lock()
-	defer g.moveMu.Unlock()
 	return g.inner.SetAz(az)
 }
 
@@ -415,12 +418,13 @@ func (g *Gate) SetAzOverride(az float64, override string) error {
 }
 
 // Jog implements rotor.Commander: refused while locked (open-ended motion).
+// Like SetAz, the lock check runs under moveMu.
 func (g *Gate) Jog(dir string) error {
+	g.moveMu.Lock()
+	defer g.moveMu.Unlock()
 	if err := g.refuse("jog", "dir", dir); err != nil {
 		return err
 	}
-	g.moveMu.Lock()
-	defer g.moveMu.Unlock()
 	return g.inner.Jog(dir)
 }
 
@@ -498,8 +502,10 @@ func writeFileAtomic(path string, data []byte) error {
 	return err
 }
 
-// CurrentAz passes the readback through (GS-232 / PstRotator queries).
-func (g *Gate) CurrentAz() float64 { return g.inner.CurrentAz() }
+// Readback passes the device readback and its validity through (GS-232 /
+// PstRotator queries); ok is false while the WRC is offline or before its
+// first status frame.
+func (g *Gate) Readback() (az float64, ok bool) { return g.inner.Readback() }
 
 // refuse returns rotor.ErrLocked (logging one Warn per refusal streak) while
 // locked, nil otherwise.

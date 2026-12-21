@@ -153,3 +153,63 @@ func TestOnConfigFiltersNodePrefix(t *testing.T) {
 		t.Fatalf("queued %d jobs for a station config, want 1", n)
 	}
 }
+
+// recPub records publishes (no blocking).
+type recPub struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (r *recPub) Publish(topic string, _ byte, _ bool, _ []byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, topic)
+	return nil
+}
+
+// TestEndSyncSkipsUntrustedReplay: the sync pass must not sweep when the meta-filter
+// subscription failed or a job was dropped during the pass; a missing /meta then means
+// "not delivered", not "gone". With a clean pass the sweep runs and removes the slot.
+func TestEndSyncSkipsUntrustedReplay(t *testing.T) {
+	paMeta := []byte(`{"schema":"1.0","role":"pa","expose":{"fields":[{"key":"temp_c","name":"T","type":"number"}]}}`)
+	ownMeta := []byte(`{"schema":"1.0","role":"discovery"}`)
+	for _, tc := range []struct {
+		name        string
+		metaOK      bool
+		dropInPass  bool
+		wantCleared bool
+	}{
+		{"meta subscribe failed", false, false, false},
+		{"job dropped", true, true, false},
+		{"clean pass", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pub := &recPub{}
+			eng := engine.NewEngine("homeassistant", "")
+			eng.SetPub(pub)
+			eng.OnMeta("muehle/hf/pa/meta", paMeta)
+			c := &Client{eng: eng, site: "muehle", jobs: make(chan func(), 1)}
+
+			gen := make(chan uint64, 1)
+			before := c.dropped.Load()
+			gen <- eng.BeginSync()
+			eng.OnMeta("muehle/hf/discovery/meta", ownMeta) // pa's /meta not replayed
+			if tc.dropInPass {
+				c.enqueue(func() {})
+				c.enqueue(func() {}) // queue of 1 is full: dropped
+			}
+			pub.calls = nil
+			c.endSync(gen, tc.metaOK, before)
+
+			cleared := false
+			for _, topic := range pub.calls {
+				if topic == "homeassistant/sensor/muehle-hf-pa/temp_c/config" {
+					cleared = true
+				}
+			}
+			if cleared != tc.wantCleared {
+				t.Errorf("pa cleared = %v, want %v (calls %v)", cleared, tc.wantCleared, pub.calls)
+			}
+		})
+	}
+}

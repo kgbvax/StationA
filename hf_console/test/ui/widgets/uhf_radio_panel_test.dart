@@ -157,6 +157,23 @@ void main() {
       expect(find.text('ERR'), findsOneWidget);
       expect(find.text('no bus confirmation (radio audio)'), findsOneWidget);
     });
+
+    testWidgets('an unanswered MONITOR tap times out to the monitor ERR',
+        (tester) async {
+      final store = BusStore();
+      final mqtt = FakeMqttService(store);
+      store.setUhfRadio(sessionState: 'idle');
+
+      await pumpPanel(tester, store: store, mqtt: mqtt);
+      await tester.tap(find.byKey(const ValueKey('uhf-monitor-btn')));
+      await tester.pumpAndSettle();
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      expect(find.text('no bus confirmation (monitor)'), findsOneWidget);
+      expect(find.text('no bus confirmation (radio audio)'), findsNothing);
+    });
   });
 
   group('status surface', () {

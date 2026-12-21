@@ -198,8 +198,8 @@ func connectMQTT(ctx context.Context, cfg config.Config, b *bridge.Bridge, pub *
 // with exponential backoff until ctx is cancelled.
 func devLoop(ctx context.Context, cfg config.Config, b *bridge.Bridge, dev *tgxl.Device, log *slog.Logger) error {
 	const maxBackoff = 60 * time.Second
-	const healthyRun = time.Minute // a run that lived this long was a healthy link
-	backoff := 2 * time.Second
+	const initialBackoff = 2 * time.Second
+	backoff := initialBackoff
 	var lost logging.Streak // one Warn per outage, not per retry (TGXL powered off)
 
 	for {
@@ -222,9 +222,14 @@ func devLoop(ctx context.Context, cfg config.Config, b *bridge.Bridge, dev *tgxl
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if time.Since(start) >= healthyRun {
+		ran := time.Since(start) // run duration only, not the sleep below
+		if ran >= healthyRun {
 			lost.Reset()
 		}
+		// A healthy run restarts the escalation, before the sleep, so a short
+		// blip after days of uptime reconnects fast instead of waiting the
+		// maxBackoff that earlier drops built up (as acom1200s-pa-bridge does).
+		backoff = backoffAfterRun(backoff, initialBackoff, ran)
 		lost.Fail(log, "TGXL run ended", "err", runErr)
 		b.SetDeviceOnline(false, fmt.Sprintf("tgxl: %v", runErr))
 		if !sleepCtx(ctx, backoff) {
@@ -261,6 +266,18 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	case <-t.C:
 		return true
 	}
+}
+
+// healthyRun: a run that lived this long was a healthy link.
+const healthyRun = time.Minute
+
+// backoffAfterRun returns the wait before the next reconnect: initial after a
+// healthy run, else the current (escalated) backoff.
+func backoffAfterRun(cur, initial, ran time.Duration) time.Duration {
+	if ran >= healthyRun {
+		return initial
+	}
+	return cur
 }
 
 func scaleBackoff(cur, max time.Duration) time.Duration {

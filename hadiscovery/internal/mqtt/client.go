@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
@@ -51,6 +52,11 @@ type Client struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	jobs   chan func()
+
+	// dropped counts jobs enqueue discarded because the queue was full. The sync pass
+	// compares it across the pass: a dropped /meta job means "not delivered", not "gone",
+	// so the pass ends without clearing.
+	dropped atomic.Uint64
 }
 
 // New connects to the broker, registers the last-will, and subscribes to the meta filter
@@ -95,16 +101,11 @@ func New(ctx context.Context, cfg config.Config, eng *engine.Engine) (*Client, e
 		// Open the sync pass before subscribing so every retained /meta and config the
 		// broker replays is queued behind BeginSync; sweep once the replay has settled.
 		gen := make(chan uint64, 1)
-		sharedmqtt.Enqueue(c.jobs, func() { gen <- c.eng.BeginSync() })
-		c.subscribeAll()
+		droppedBefore := c.dropped.Load()
+		c.enqueue(func() { gen <- c.eng.BeginSync() })
+		metaOK := c.subscribeAll()
 		time.AfterFunc(syncSettle, func() {
-			sharedmqtt.Enqueue(c.jobs, func() {
-				select {
-				case g := <-gen:
-					c.eng.Sweep(g)
-				default: // BeginSync job was dropped; no pass to end
-				}
-			})
+			c.enqueue(func() { c.endSync(gen, metaOK, droppedBefore) })
 		})
 	})
 
@@ -127,6 +128,37 @@ func (c *Client) Close() {
 	}
 	c.cancel()
 	sharedmqtt.DisconnectOffline(c.client, c.selfTopic("status"), 250)
+}
+
+// endSync ends the sync pass opened on connect. It sweeps only when the /meta replay can be
+// trusted: the meta-filter subscription succeeded and no job was dropped during the pass.
+// Otherwise it ends the pass without clearing; the next connect runs a new pass.
+func (c *Client) endSync(gen <-chan uint64, metaOK bool, droppedBefore uint64) {
+	var g uint64
+	select {
+	case g = <-gen:
+	default: // BeginSync job was dropped; no pass to end
+		return
+	}
+	switch {
+	case !metaOK:
+		c.eng.AbortSync(g, "meta-filter subscription failed")
+	case c.dropped.Load() != droppedBefore:
+		c.eng.AbortSync(g, "jobs dropped during the pass")
+	default:
+		c.eng.Sweep(g)
+	}
+}
+
+// enqueue queues f on the jobs worker, like sharedmqtt.Enqueue, and counts a drop when
+// the queue is full.
+func (c *Client) enqueue(f func()) {
+	select {
+	case c.jobs <- f:
+	default:
+		c.dropped.Add(1)
+		slog.Warn("[mqtt] jobs queue full: dropping job (worker saturated)")
+	}
 }
 
 // syncSettle is how long after subscribing the sync pass waits before sweeping. The broker
@@ -160,8 +192,10 @@ func (c *Client) Publish(topic string, qos byte, retained bool, payload []byte) 
 
 // --- subscriptions ----------------------------------------------------------
 
-func (c *Client) subscribeAll() {
-	c.subscribe(c.cfg.MQTT.MetaFilter, c.onMeta)
+// subscribeAll subscribes everything and reports whether the meta-filter subscription
+// succeeded; the sync pass must not sweep on a replay that could not arrive.
+func (c *Client) subscribeAll() bool {
+	metaOK := c.subscribe(c.cfg.MQTT.MetaFilter, c.onMeta)
 	// HA birth: when Home Assistant (re)starts it publishes "online" here; we re-publish
 	// all discovery so its registry is repopulated.
 	c.subscribe("homeassistant/status", c.onHAStatus)
@@ -169,6 +203,7 @@ func (c *Client) subscribeAll() {
 	// published that no current /meta renders. Subscribed after the meta filter so the
 	// broker replays configs behind the metas.
 	c.subscribe(c.cfg.MQTT.DiscoveryPrefix+"/+/+/+/config", c.onConfig)
+	return metaOK
 }
 
 // onConfig forwards discovery configs under this deployment's node ids
@@ -182,7 +217,7 @@ func (c *Client) onConfig(_ paho.Client, msg paho.Message) {
 		return
 	}
 	payload := append([]byte(nil), msg.Payload()...)
-	sharedmqtt.Enqueue(c.jobs, func() { c.eng.OnConfig(topic, payload) })
+	c.enqueue(func() { c.eng.OnConfig(topic, payload) })
 }
 
 // nodePrefix is the sanitized "<site>-" every node id of this deployment starts with.
@@ -193,12 +228,12 @@ func (c *Client) onMeta(_ paho.Client, msg paho.Message) {
 	// handler, but we run the engine work later, off this goroutine.
 	topic := msg.Topic()
 	payload := append([]byte(nil), msg.Payload()...)
-	sharedmqtt.Enqueue(c.jobs, func() { c.eng.OnMeta(topic, payload) })
+	c.enqueue(func() { c.eng.OnMeta(topic, payload) })
 }
 
 func (c *Client) onHAStatus(_ paho.Client, msg paho.Message) {
 	payload := string(msg.Payload()) // string copy; outlives the handler
-	sharedmqtt.Enqueue(c.jobs, func() { c.eng.OnHAStatus(payload) })
+	c.enqueue(func() { c.eng.OnHAStatus(payload) })
 }
 
 // --- own meta ---------------------------------------------------------------
@@ -223,16 +258,26 @@ func (c *Client) publishMeta() {
 
 // --- publish helpers --------------------------------------------------------
 
-func (c *Client) subscribe(topic string, handler paho.MessageHandler) {
+// subscribe subscribes topic and reports success. A SUBACK timeout, a token error or a
+// SUBACK failure code (0x80, which paho v1 does not surface as tok.Error) all count as
+// failed.
+func (c *Client) subscribe(topic string, handler paho.MessageHandler) bool {
 	tok := c.client.Subscribe(topic, 1, handler)
 	if !waitToken(tok, "subscribe", topic) {
-		return
+		return false
 	}
 	if err := tok.Error(); err != nil {
 		slog.Error("[mqtt] subscribe failed", "topic", topic, "err", err)
-		return
+		return false
+	}
+	if st, ok := tok.(*paho.SubscribeToken); ok {
+		if code, ok := st.Result()[topic]; ok && code == 0x80 {
+			slog.Error("[mqtt] subscribe refused by broker", "topic", topic, "suback", code)
+			return false
+		}
 	}
 	slog.Info("[mqtt] subscribed", "topic", topic)
+	return true
 }
 
 func (c *Client) publishJSON(topic string, v any, qos byte, retained bool) {

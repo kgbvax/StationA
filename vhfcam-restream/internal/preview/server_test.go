@@ -164,7 +164,7 @@ func TestRadioStatusEndpoint(t *testing.T) {
 		c.Dir = dir
 		return c
 	}, nil, slog.New(slog.NewTextHandler(io.Discard, nil))).WithStatus(func() RadioStatus {
-		return ComputeStatus(true, true, true, true)
+		return ComputeStatus(true, true, true, true, true)
 	})
 	h := s.Handler()
 
@@ -201,24 +201,34 @@ func TestRadioStatusEndpointZeroesWithoutSource(t *testing.T) {
 func TestComputeStatusTable(t *testing.T) {
 	cases := []struct {
 		name                                          string
-		bridge, held, ready, audio                    bool
+		bridge, held, known, ready, audio             bool
 		wantBridge, wantSession, wantRadio, wantAudio string
 		wantHintSub                                   string
 	}{
-		{"all good", true, true, true, true, "on", "on", "on", "on", ""},
-		{"bridge down", false, false, false, false, "off", "unk", "unk", "off", "bridge unreachable"},
-		{"no session (free / wfview holds)", true, false, false, false, "on", "off", "unk", "off", "no radio session"},
-		{"standby: held but deaf", true, true, false, false, "on", "on", "warn", "off", "in standby? try Power on"},
-		{"ready but no audio", true, true, true, false, "on", "on", "on", "off", "no audio arriving"},
+		{"all good", true, true, true, true, true, "on", "on", "on", "on", ""},
+		{"bridge down", false, false, true, false, false, "off", "unk", "unk", "off", "bridge unreachable"},
+		{"no session (free / wfview holds)", true, false, true, false, false, "on", "off", "unk", "off", "no radio session"},
+		{"standby: held but deaf", true, true, true, false, false, "on", "on", "warn", "off", "in standby? try Power on"},
+		{"ready but no audio", true, true, true, true, false, "on", "on", "on", "off", "no audio arriving"},
+		// Serial monitor off (scmino default): radio_responding is never
+		// published, so the Radio LED is unknown and audio is the signal.
+		{"monitor off, audio flowing", true, true, false, false, true, "on", "on", "unk", "on", ""},
+		{"monitor off, no audio", true, true, false, false, false, "on", "on", "unk", "off", "no audio arriving"},
 	}
 	for _, tc := range cases {
-		st := ComputeStatus(tc.bridge, tc.held, tc.ready, tc.audio)
+		st := ComputeStatus(tc.bridge, tc.held, tc.known, tc.ready, tc.audio)
 		if st.Leds.Bridge != tc.wantBridge || st.Leds.Session != tc.wantSession ||
 			st.Leds.Radio != tc.wantRadio || st.Leds.Audio != tc.wantAudio {
 			t.Errorf("%s: leds = %+v", tc.name, st.Leds)
 		}
 		if !strings.Contains(st.Hint, tc.wantHintSub) {
 			t.Errorf("%s: hint %q missing %q", tc.name, st.Hint, tc.wantHintSub)
+		}
+		if tc.wantHintSub == "" && st.Hint != "" {
+			t.Errorf("%s: hint %q, want none", tc.name, st.Hint)
+		}
+		if !tc.known && strings.Contains(st.Hint, "Power on") {
+			t.Errorf("%s: hint %q suggests Power on while the radio state is unknown", tc.name, st.Hint)
 		}
 	}
 }

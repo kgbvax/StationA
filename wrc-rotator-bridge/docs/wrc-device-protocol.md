@@ -115,8 +115,9 @@ Edge behaviors (normative. They match the deployed protocol as legacy clients ob
 - `S`, `SA` and `SE` all stop the rotator (`SA`/`SE` since 2026-12-11).
 - The line reader stops at the first `\r` or `\n` and does not read a following `\n`. (A
   `\r\n` pair leaves the `\n` in place. The next read then sees a harmless empty line.)
-- The azimuth used in `C` replies is the last WRC status frame. If the process has never
-  reached the WRC since start, replies are `+0000+0000`.
+- The azimuth used in `C` replies is the last WRC status frame, and only while the WRC
+  WebSocket is connected. Before the first status frame after a connect, and while the WRC is
+  offline, replies are `+0000+0000` (never a frozen last-known heading).
 - Commands funnel into the same serialized WRC write path as MQTT. Resulting motion surfaces
   in `/state`.
 
@@ -132,7 +133,8 @@ with tolerant (whitespace-flexible) pattern rules.
 
 - `AZ?` (for example `<PST>AZ?</PST>`) → position query. Reply
   `<PST><AZIMUTH>aaa</AZIMUTH></PST>` (integer azimuth) as a UDP datagram to the **source IP,
-  port + 1** (12041 by default) — the PSTRotator reply convention.
+  port + 1** (12041 by default) — the PSTRotator reply convention. While the WRC is offline,
+  or before its first status frame after a connect, there is no reply.
 - `<AZIMUTH>-?\d+(\.\d+)?</AZIMUTH>` → rotate to that azimuth. Negatives and decimals
   allowed; elevation ignored. Pattern is whitespace-flexible.
 - `<STOP>…</STOP>` → stop motion, no response. `<PARK>…</PARK>` → logged, ignored (no park
@@ -212,14 +214,15 @@ moving.
 Code-check verdict: still open by design — `internal/rotor/protocol.go` `IsMoving` uses
 `strings.Contains`.
 
-## [defect] Backoff never resets on success
+## [fixed 2026-12-21] Backoff never reset on success
 First backoff 2 s, growth factor 1.5×, cap 60 s (sequence: 2 s, 3 s, 4.5 s, 6.75 s, … capped
-at 60 s). The backoff resets ONLY on process restart — it does not reset after a successful
-connection. Alternating success and long failure drives the retry interval to the 60 s cap
-and keeps it there until restart.
+at 60 s). Before 2026-12-21 the backoff reset only on process restart, so after a handful of
+drops over the days every later blip waited the full 60 s.
 
-Code-check verdict: still open — `cmd/wrc-rotator-bridge/main.go` `wsLoop`/`scaleBackoff`
-(`maxBackoff = 60s`, `backoff = 2s`, scaled after each failure only).
+Now: when a WRC run lasted at least 1 minute, the backoff goes back to 2 s before the sleep,
+so the reconnect after a healthy run is fast. A link that keeps failing within a minute still
+escalates to 60 s and stays there (same rule as acom1200s-pa-bridge). Code:
+`cmd/wrc-rotator-bridge/main.go` `wsLoop` / `resetBackoffAfterHealthyRun`.
 
 ## [defect] Reconnect transient flattening
 Between a successful re-dial and the first status frame, the device rebuilds the cached state
@@ -289,8 +292,8 @@ CLAUDE.md, the MQTT API doc, or the shared docs:
 - **Exit codes are normative**: 0 on SIGTERM/SIGINT, 2 on config errors (missing/malformed
   config, validation failure), 1 on runtime failure (MQTT connect failure at boot is fatal —
   the service supervisor restarts it after 5 s).
-- **WRC reconnect backoff**: first backoff 2 s, growth factor 1.5×, cap 60 s; backoff resets
-  only on process restart (see the [defect] section for the reset-on-success question).
+- **WRC reconnect backoff**: first backoff 2 s, growth factor 1.5×, cap 60 s; the backoff
+  goes back to 2 s after a run that lasted at least 1 minute.
 - **`/cmd` dispatch pipeline**: the MQTT receive-path handler must only enqueue the raw
   payload onto a bounded queue of capacity **8**; a single worker parses and executes
   commands one at a time, strictly FIFO; on overflow the excess command is dropped with a

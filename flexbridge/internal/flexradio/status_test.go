@@ -210,6 +210,29 @@ func TestParseTransmit(t *testing.T) {
 	}
 }
 
+func TestParseTransmit_TuneFlag(t *testing.T) {
+	if ts := ParseTransmit("tune=1 tune_mode=single_tone"); !ts.HasTuneOn || !ts.TuneOn {
+		t.Errorf("tune=1: got %+v, want TuneOn", ts)
+	}
+	if ts := ParseTransmit("tune_mode=single_tone"); ts.HasTuneOn {
+		t.Errorf("no tune=: got %+v, want HasTuneOn false", ts)
+	}
+}
+
+func TestATUStatus_Tuning(t *testing.T) {
+	for in, want := range map[string]bool{
+		"status=TUNE_IN_PROGRESS": true,
+		"status=tune_in_progress": true,
+		"status=TUNE_SUCCESSFUL":  false,
+		"status=TUNE_BYPASS":      false,
+		"":                        false,
+	} {
+		if got := ParseATU(in).Tuning(); got != want {
+			t.Errorf("ParseATU(%q).Tuning() = %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestParseDrive(t *testing.T) {
 	n, ok := ParseDrive("drive=75 status=Available")
 	if !ok || n != 75 {

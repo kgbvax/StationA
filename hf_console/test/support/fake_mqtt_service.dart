@@ -6,6 +6,10 @@ import 'package:hf_console/store/bus_store.dart';
 class FakeMqttService extends MqttService {
   final List<PublishRecord> publishes = [];
 
+  /// False: the client is not connected, [publish] sends nothing and
+  /// returns false, like [MqttService.publish].
+  bool publishOk = true;
+
   FakeMqttService([BusStore? store]) : super(store ?? BusStore());
 
   @override
@@ -20,6 +24,7 @@ class FakeMqttService extends MqttService {
   @override
   bool publish(String topic, String payload,
       {required bool retain, MqttQos qos = MqttQos.atLeastOnce}) {
+    if (!publishOk) return false;
     publishes.add(PublishRecord(topic, payload, retain));
     return true;
   }

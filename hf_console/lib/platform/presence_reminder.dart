@@ -154,6 +154,11 @@ class PresenceReminder {
   bool _scheduled = false;
   bool _disposed = false;
 
+  /// Moves on with every schedule and cancel decision. A schedule that
+  /// waited (for the permission prompt, for example) goes on only while
+  /// its decision is still the newest one.
+  int _gen = 0;
+
   PresenceReminder({required this.store, required this.notifier}) {
     store.addListener(update);
   }
@@ -206,28 +211,33 @@ class PresenceReminder {
     }
     if (at.isBefore(now.add(_minAhead))) {
       if (_scheduled) {
+        _gen++;
         _scheduled = false;
         notifier.cancel();
       }
       return;
     }
     _scheduled = true;
-    _schedule(at, before);
+    _schedule(++_gen, at, before);
   }
 
-  Future<void> _schedule(DateTime at, Duration before) async {
-    if (!await notifier.ensurePermission() || _disposed) return;
+  Future<void> _schedule(int gen, DateTime at, Duration before) async {
+    if (!await notifier.ensurePermission() || _disposed || gen != _gen) return;
     final min = before.inMinutes;
     await notifier.schedule(
       at,
       '75AUTO presence',
       'The presence time ends in $min min. Open the console and tap RENEW PRESENCE, or 75auto halts.',
     );
+    // A cancel decided while the schedule was on its way can reach the
+    // plugin first. Cancel again so the late schedule does not stay.
+    if (gen != _gen && !_scheduled) await notifier.cancel();
   }
 
   void _clear() {
     _decidedEnd = null;
     _decidedLead = null;
+    _gen++;
     if (!_scheduled) return;
     _scheduled = false;
     notifier.cancel();

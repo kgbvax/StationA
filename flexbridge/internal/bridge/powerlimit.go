@@ -240,10 +240,20 @@ func (b *Bridge) handleTransmit(f flexradio.Frame) {
 		b.state.maxPowerLevel = some(ts.MaxPowerLevel)
 		changed = true
 	}
+	powerChanged := changed
+	// tune=1 is the TUNE carrier (SmartSDR's TUNE button): drives state.tuning.
+	if ts.HasTuneOn {
+		b.txTune = ts.TuneOn
+		if b.recomputeTuning() {
+			changed = true
+		}
+	}
 	snap := b.state
 	b.mu.Unlock()
 	if changed {
 		b.publishStateSnapshot(snap)
+	}
+	if powerChanged {
 		b.kickLimit()
 	}
 }

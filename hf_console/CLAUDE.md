@@ -320,7 +320,10 @@ vertical scroll (DX map on top, then every control panel) via the
 `shortestSide < 600` branch in `_HfPage`; tablets keep the side-by-side grid.
 On both, the HF page's DVK keyer (`DvkPanel`: the memory keys + STOP) sits at
 the bottom left, pinned and never scrolled: on tablets it closes the left pane
-under the antenna stack, on phones it is a bar under the scroll column. Band
+under the antenna stack, on phones it is a bar under the scroll column. A
+DVK auto-repeat loop (long press on a key, `DvkAutoRepeat`) is shown and stopped
+only there, so a change to another page pauses an armed loop and cuts its own
+message off; it stays armed, and a tap on the key back on the HF page resumes it. Band
 row, RX antenna (`RxAntennaButton`, ANT 1 ↔ RX A via flexbridge `select_rx`,
 label from `/state.rx_input`; RX A on a band above 40m — 30m and up, the
 listened-on `rx_band` in split — pulses amber like the Ultrabeam 180°) and mic profiles are the TRX card (`TrxPanel`)

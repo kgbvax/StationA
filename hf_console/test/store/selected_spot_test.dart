@@ -95,4 +95,38 @@ void main() {
     expect(selectedChipVisible(null, now), isFalse); // nothing keyed
     expect(selectedChipVisible(<String, dynamic>{}, now), isFalse); // empty call
   });
+
+  test('wrong-typed fields are skipped, never thrown', () {
+    final bad = <String, dynamic>{
+      'call': 'AB1CDE',
+      'ts': 12345,
+      'freq_hz': '14074000',
+      'band': 20,
+      'mode': true,
+      'locator': 7,
+      'lat': '52.1',
+      'lng': <String, dynamic>{},
+      'azimuth': '45',
+      'distance_km': <int>[],
+      'country_prefix': 1,
+      'name': 2,
+      'source': 3.5,
+    };
+    final sel = SelectedSpot.fromSelected(bad)!;
+    expect(sel.call, 'AB1CDE');
+    expect(sel.freqHz, isNull);
+    expect(sel.band, '');
+    expect(sel.mode, '');
+    expect(sel.locator, '');
+    expect(sel.lat, isNull);
+    expect(sel.lng, isNull);
+    expect(sel.azimuth, isNull);
+    expect(sel.distanceKm, isNull);
+    expect(sel.countryPrefix, '');
+    expect(sel.name, '');
+    expect(sel.source, '');
+    expect(sel.tsMs, 0);
+    expect(SelectedSpot.fromSelected({'call': 42}), isNull);
+    expect(selectedChipVisible({'call': 42, 'ts': 1}, 0), isFalse);
+  });
 }

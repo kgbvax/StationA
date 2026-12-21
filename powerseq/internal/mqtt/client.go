@@ -37,8 +37,9 @@ import (
 )
 
 // publishTimeout bounds a paho Publish's Wait so a broker outage surfaces as an
-// error instead of stalling the runner on a never-completing QoS-1 token.
-const publishTimeout = 10 * time.Second
+// error instead of stalling the runner on a never-completing QoS-1 token. A
+// var so a test can shorten it.
+var publishTimeout = 10 * time.Second
 
 // Publisher adapts a paho client to the seq.Publisher interface (QoS 1). Its
 // Wait is bounded so a disconnect mid-sequence cannot wedge the runner. Client
@@ -66,7 +67,10 @@ func (p *Publisher) Publish(topic string, retained bool, payload []byte) error {
 	}
 	tok := cl.Publish(topic, 1, retained, payload)
 	if !tok.WaitTimeout(publishTimeout) {
-		return fmt.Errorf("publish %s: timed out after %s", topic, publishTimeout)
+		// Not "not sent": paho keeps the QoS-1 packet in its outbound store
+		// and resends it after an auto-reconnect (clean session or not), so
+		// the slot can still get this /cmd after the sequence faulted.
+		return fmt.Errorf("publish %s unconfirmed: no PUBACK after %s, it may still be delivered after a reconnect", topic, publishTimeout)
 	}
 	return tok.Error()
 }

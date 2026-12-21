@@ -162,8 +162,9 @@ func DBmToWatts(dbm float64) uint16 {
 }
 
 // ReturnLossToSWR converts the API's "swr [dB]" (return loss) into an SWR
-// ratio, clamped to [1, 99] and rounded to 0.01. A non-negative or absent value
-// (idle, e.g. -60 with no carrier is a huge RL → 1.00) maps to 1.
+// ratio, clamped to [1, 99] and rounded to 0.01. The sign is ignored: a large
+// |RL| (idle, e.g. -60 with no carrier) maps to 1.00, and 0 dB (total
+// reflection, also what an absent field parses to) maps to 99.
 func ReturnLossToSWR(db float64) float64 {
 	rl := math.Abs(db)
 	gamma := math.Pow(10, -rl/20)

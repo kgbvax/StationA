@@ -76,7 +76,12 @@ sudo systemctl kill -s SIGHUP vhfcam-restream
 
 SIGHUP re-reads the config and restarts ffmpeg. A failed reload (malformed
 file) keeps the current config *and* the current stream running. `log_level`
-changes are picked up on the next service restart only.
+changes are picked up on the next service restart only. The page's YouTube
+start/stop buttons (`yt_start`/`yt_stop`) do not re-read the config: they flip
+the runtime switch and restart the YouTube sink (`Supervisor.Kick`), so stop
+works with a broken config file and pending file edits wait for a SIGHUP
+(until 2026-12-21 they went through the reload, and a failed reload left
+YouTube streaming; `TestKickStopsDisabledSinkWithoutReload`).
 
 ## Overlay (operational-data burn-in)
 
@@ -103,7 +108,10 @@ load ~+0.8; keep the HD profile clean — 1080p software x264 is not budgeted).
   Stale → `---`, never a frozen value. FREQ shows OscarWatch's
   radio-corrected `↓downlink ↑uplink` (MHz, 3 decimals) while a satellite is
   tracked, else the IC-9700's own `freq_hz`, else `FREQ ---` (user,
-  2026-10-07); recordings are named after the same frequency
+  2026-10-07). The radio's `freq_hz` is gated on the bridge's serial monitor
+  (`monitor` and `radio_responding` true), not on `device_online`, which
+  means "audio capture live" since the receive-only pivot; with the monitor
+  off (the scmino default) FREQ stays `---` unless a satellite is tracked; recordings are named after the same frequency
   (`Overlay.FreqHz`: the downlink while tracking). The SAT field
   (`SO-50 2100 km`, right-aligned, name capped at 8 chars so it cannot run
   into FREQ) is empty unless a satellite is tracked and the sat-track
@@ -175,6 +183,16 @@ which copies the preview's segments (see Recording):
    token that never completed, the heartbeat goroutine hung, and the audio
    stopped about 60 s after every later connect click
    (`TestPublishRadioCmdDoesNotHangWhileConnecting`).
+   **Status LEDs** (`/api/radio-status`, `preview.ComputeStatus`): Bridge,
+   Session, Radio, Audio. The Radio LED needs the bridge's serial monitor:
+   with `monitor:false` in the radio `/state` (the scmino default,
+   `serial.device` unset) the bridge never publishes `radio_responding`, so
+   the Radio LED is grey (unknown) and the hint only says when no audio
+   arrives. The "try Power on" standby hint appears only while the monitor
+   is on (until 2026-12-21 it showed on every connect, and the bridge
+   rejects `power_on` without `serial.device`). The Power on button stays
+   on the page; without `serial.device` the bridge rejects it in its
+   `/state.error`.
 
 ## Recording
 

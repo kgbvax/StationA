@@ -21,6 +21,25 @@ func TestRigSnapshotSplit(t *testing.T) {
 	}
 }
 
+// In split the TX mode comes from the TX slice, not from VFO A.
+func TestRigSnapshotSplitTXMode(t *testing.T) {
+	b, _ := newTestBridge(t)
+	b.mu.Lock()
+	b.slices = map[int]flexradio.SliceStatus{
+		0: {Index: 0, Letter: "A", FreqHz: 14025000, Mode: "CW", Active: true},
+		1: {Index: 1, Letter: "B", FreqHz: 14195000, Mode: "DIGU", TX: true},
+	}
+	b.state.split = true
+	b.mu.Unlock()
+	s := b.RigSnapshot()
+	if s.Mode != "cw" || s.Wire != "CW" {
+		t.Errorf("VFO A mode = %q/%q, want cw/CW", s.Mode, s.Wire)
+	}
+	if s.TXMode != "data" || s.TXWire != "DIGU" {
+		t.Errorf("TX mode = %q/%q, want data/DIGU", s.TXMode, s.TXWire)
+	}
+}
+
 func TestRigSetGuards(t *testing.T) {
 	b := &Bridge{}
 	if err := b.RigSetFreq(100); !errors.Is(err, ErrRigRange) {

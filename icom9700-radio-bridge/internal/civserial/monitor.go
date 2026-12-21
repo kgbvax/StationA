@@ -76,6 +76,7 @@ type Monitor struct {
 	mu         sync.Mutex
 	on         bool
 	stopped    bool
+	running    bool // a run() loop is alive (at most one: it owns the port)
 	st         State
 	port       Port  // set while a session is connected
 	poll       *poll // in-flight meter read
@@ -130,13 +131,23 @@ func (m *Monitor) SetMonitor(on bool) error {
 		return nil
 	}
 	m.on = on
+	start := false
 	if on {
 		m.deafStreak = 0 // a stale standby signature must not survive a toggle
+		// A quick off->on can arrive before the previous loop noticed the
+		// off (it checks at tick/sleep boundaries). That loop then sees
+		// on==true again and keeps going; starting a second one would open
+		// the same port twice. run() clears running under mu only when it
+		// really exits, so this check and its exit cannot interleave.
+		if !m.running {
+			m.running = true
+			start = true
+		}
 	}
 	m.mu.Unlock()
-	if on {
+	if start {
 		go m.run()
-	} else {
+	} else if !on {
 		m.nudge() // /state drops the telemetry fields immediately
 	}
 	return nil
@@ -237,17 +248,21 @@ func (m *Monitor) setState(f func(*State)) {
 func (m *Monitor) run() {
 	for {
 		m.mu.Lock()
-		on, stopped, port := m.on, m.stopped, m.port
-		m.mu.Unlock()
-		if stopped || !on {
+		if m.stopped || !m.on {
+			// Exit decision and running=false under one lock hold: a
+			// concurrent SetMonitor(true) either sees running==true (and
+			// this loop continues, because it re-reads on) or starts a
+			// fresh loop after this one has let go.
+			port := m.port
+			m.port = nil
+			m.running = false
+			m.mu.Unlock()
 			if port != nil {
-				m.mu.Lock()
-				m.port = nil
-				m.mu.Unlock()
 				port.Close()
 			}
 			return
 		}
+		m.mu.Unlock()
 
 		port, err := m.opts.Open()
 		if err != nil {

@@ -48,7 +48,7 @@ user `hf`, client ID `muehle-hf-tuner`.
 | `fwd` | forward watts, from dBm (`10^((dBm-30)/10)`, < 1 W reads 0) |
 | `ptt` | PTT asserted on the tuner |
 | `settling` | an autotune is in progress (raised before the carrier) |
-| `fault` | `tune timeout` (tuning > 20 s) or `<cmd>: code N` (non-zero TGXL reply); cleared by the next successful command / tune |
+| `fault` | `tune timeout` (tuning > 20 s; logged once per tune, cleared when the tuner reports tuning=0 or by the next tune) or `<cmd>: code N` (non-zero TGXL reply; cleared by the next successful command / tune) |
 | `message` | TGXL warning/info text (`M|` line); omitted when cleared |
 | `relay_c1/l/c2` | matching-network relay positions 0–255 (diagnostic) |
 | `device_online`, `error` | the TGXL link (distinct from `/status`) |

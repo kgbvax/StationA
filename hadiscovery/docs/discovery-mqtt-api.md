@@ -238,10 +238,15 @@ restart; ubctrl did). A single central consumer makes rebirth uniform across all
   lose their discovery, and every recorded hadiscovery config that no current `/meta`
   renders is cleared (empty retained). Configs from other publishers (zigbee2mqtt, legacy
   embedded bridge discovery) are never touched. One hadiscovery per site prefix is assumed.
+  The sweep clears nothing (it logs a `sync pass skipped` warning) when the `/meta` replay
+  cannot be trusted: the meta-filter subscription failed (timeout, error or SUBACK 0x80),
+  a queued job was dropped during the pass because the jobs queue was full, or no `/meta`
+  at all arrived (hadiscovery's own `/meta` always matches the filter). A missing `/meta`
+  then means "not delivered", not "gone"; the next connect runs a new pass.
 - **Logging:** every publish that changes a slot logs `discovery published`/`discovery
   updated` (slot, entities, cleared); each sweep logs `discovery in sync` (slots, entities,
-  slots_removed, orphans_cleared) and one line per orphan cleared. A byte-identical
-  re-delivery logs nothing.
+  slots_removed, orphans_cleared) or `sync pass skipped` (reason), and one line per orphan
+  cleared. A byte-identical re-delivery logs nothing.
 - **No expose block:** a slot that publishes `/meta` without `expose` gets a single
   `binary_sensor` diagnostic entity (object id `online`) reading `<addr>/status`, tagged
   `entity_category: diagnostic`, so it is at least visible in HA as a liveness device.

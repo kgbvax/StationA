@@ -41,7 +41,7 @@ func (f *fakeDev) Jog(dir string) error {
 	f.jogs = append(f.jogs, dir)
 	return nil
 }
-func (f *fakeDev) CurrentAz() float64 { return f.az }
+func (f *fakeDev) Readback() (float64, bool) { return f.az, true }
 
 type clock struct{ t time.Time }
 
@@ -710,5 +710,44 @@ func TestNudgeStaysInTravel(t *testing.T) {
 	}
 	if len(d.sets) != 2 {
 		t.Fatalf("sets %v", d.sets)
+	}
+}
+
+// A set_az or jog that waits for moveMu (a write in flight) checks the lock
+// after it gets moveMu: a lock that arrives while it waits refuses it, so a
+// stale target can never land after the park write.
+func TestMoveRechecksLockAfterWaitingForWrite(t *testing.T) {
+	g, d, _ := newGate(0)
+	entered, release := make(chan struct{}), make(chan struct{})
+	first := true
+	d.onSet = func() {
+		if first {
+			first = false
+			close(entered)
+			<-release
+		}
+	}
+	firstDone := make(chan error)
+	go func() { firstDone <- g.SetAz(90) }() // unlocked: passes, write in flight
+	<-entered
+	setDone, jogDone := make(chan error), make(chan error)
+	go func() { setDone <- g.SetAz(120) }()
+	go func() { jogDone <- g.Jog("fwd") }()
+	time.Sleep(50 * time.Millisecond) // both now wait for moveMu
+	g.Apply([]byte(storm))
+	close(release)
+	if err := <-firstDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-setDone; !errors.Is(err, rotor.ErrLocked) {
+		t.Errorf("set_az waiting across the lock: %v, want ErrLocked", err)
+	}
+	if err := <-jogDone; !errors.Is(err, rotor.ErrLocked) {
+		t.Errorf("jog waiting across the lock: %v, want ErrLocked", err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.sets) != 1 || len(d.jogs) != 0 {
+		t.Fatalf("sets=%v jogs=%v, want only the first set_az", d.sets, d.jogs)
 	}
 }

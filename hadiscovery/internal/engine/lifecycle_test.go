@@ -554,11 +554,68 @@ func TestSweepStaleGenerationIgnored(t *testing.T) {
 		t.Error("stale-generation sweep ran")
 	}
 	eng.OnConfig("homeassistant/sensor/muehle-x/y/config", cfgPayload("hadiscovery"))
+	ownMeta, ownTopic := metaFor("discovery", nil) // hadiscovery's own /meta is always replayed
+	eng.OnMeta(ownTopic, ownMeta)
 	res, ok := eng.Sweep(cur)
 	if !ok || res.OrphansCleared != 1 {
 		t.Errorf("current sweep = %+v %v, want 1 orphan cleared", res, ok)
 	}
 	if _, ok := eng.Sweep(cur); ok {
 		t.Error("second sweep for the same pass ran")
+	}
+}
+
+// TestSweepSkippedWhenNoMetaDelivered: a pass in which no /meta arrived at all (the meta
+// subscription delivered nothing, for example an ACL deny) must not read that as "every slot
+// is gone": it clears neither known slots nor recorded configs.
+func TestSweepSkippedWhenNoMetaDelivered(t *testing.T) {
+	eng := NewEngine("homeassistant", "")
+	pub := &fakePub{}
+	eng.SetPub(pub)
+	payload, topic := metaFor("radio", []expose.Field{{Key: "freq_hz", Type: "number"}})
+	eng.OnMeta(topic, payload)
+
+	gen := eng.BeginSync()
+	eng.OnConfig("homeassistant/sensor/muehle-hf-radio/freq_hz/config", cfgPayload("hadiscovery"))
+	eng.OnConfig("homeassistant/sensor/muehle-hf-pa/temp_c/config", cfgPayload("hadiscovery"))
+	pub.calls = nil
+	res, ok := eng.Sweep(gen)
+	if !ok || !res.Skipped || res.SlotsRemoved != 0 || res.OrphansCleared != 0 {
+		t.Errorf("result = %+v %v, want a skipped pass", res, ok)
+	}
+	if len(pub.calls) != 0 {
+		t.Errorf("calls = %+v, want nothing cleared", pub.calls)
+	}
+	if addrs := eng.KnownAddrs(); len(addrs) != 1 {
+		t.Errorf("known = %v, want radio kept", addrs)
+	}
+}
+
+// TestAbortSyncClearsNothing: the bus layer aborts a pass whose /meta replay it cannot trust
+// (failed meta subscription, dropped jobs); nothing is cleared and the pass is closed, so a
+// late Sweep for it is ignored.
+func TestAbortSyncClearsNothing(t *testing.T) {
+	eng := NewEngine("homeassistant", "")
+	pub := &fakePub{}
+	eng.SetPub(pub)
+	pRadio, tRadio := metaFor("radio", []expose.Field{{Key: "freq_hz", Type: "number"}})
+	eng.OnMeta(tRadio, pRadio)
+	eng.OnMeta("muehle/hf/pa/meta", []byte(`{"schema":"1.0","role":"pa","expose":{"fields":[{"key":"temp_c","name":"T","type":"number"}]}}`))
+
+	gen := eng.BeginSync()
+	eng.OnMeta(tRadio, pRadio) // pa's /meta "missing" (its job was dropped)
+	eng.OnConfig("homeassistant/sensor/muehle-hf-old/x/config", cfgPayload("hadiscovery"))
+	pub.calls = nil
+	if !eng.AbortSync(gen, "test") {
+		t.Fatal("abort for the current generation was ignored")
+	}
+	if len(pub.calls) != 0 {
+		t.Errorf("calls = %+v, want nothing cleared", pub.calls)
+	}
+	if _, ok := eng.Sweep(gen); ok {
+		t.Error("sweep after abort ran")
+	}
+	if addrs := eng.KnownAddrs(); len(addrs) != 2 {
+		t.Errorf("known = %v, want both slots kept", addrs)
 	}
 }

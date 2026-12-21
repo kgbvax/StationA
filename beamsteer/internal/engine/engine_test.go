@@ -379,6 +379,32 @@ func TestHeldReverseRedecidedAfterQSYTo6m(t *testing.T) {
 	}
 }
 
+// A held 180° that re-decides into a rotation while the rotator is offline
+// is dropped, like Goto: no set_az to a rotator beamsteer treats as offline.
+func TestHeldReverseRedecidedRotatorOfflineDropped(t *testing.T) {
+	e, pub := newEngine(t)
+	live(e, 90, "forward")
+	e.SetEnabled(true)
+	e.RadioState([]byte(`{"band":"20m","tx":"tx","device_online":true}`))
+	e.Goto(270) // behind: reverse, held during TX
+	e.RotatorState([]byte(`{"az":90,"moving":false,"device_online":false}`))
+	antState(e, "forward", "6m", false)
+	e.RadioState([]byte(`{"band":"6m","tx":"rx","device_online":true}`))
+	if got := dirs(pub); len(got) != 0 {
+		t.Fatalf("dirs = %v, want none", got)
+	}
+	if r := pub.cmds(rotCmd); len(r) != 0 {
+		t.Fatalf("rotator cmds = %+v, want none (rotator offline)", r)
+	}
+	st := lastState(t, pub)
+	if _, held := st["pending"]; held {
+		t.Fatal("pending still set after drop")
+	}
+	if l := st["last"].(map[string]any); !strings.Contains(l["reason"].(string), "rotator offline") {
+		t.Fatalf("last.reason = %v", l["reason"])
+	}
+}
+
 func TestArrivalAndStopRetireCommandedTarget(t *testing.T) {
 	e, pub := newEngine(t)
 	live(e, 90, "forward")

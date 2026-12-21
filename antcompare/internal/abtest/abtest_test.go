@@ -863,3 +863,46 @@ func TestOnTimeSwitchHasNoLateNote(t *testing.T) {
 		t.Errorf("last block %s, want about %s or more", gap, 6*15*time.Second)
 	}
 }
+
+// With the grid shifted by the late call confirmations, the request slots no longer
+// line up with the end: the last block must still get all its CQ periods (counted from
+// the TX lines, not from the restore command, which comes after the cleanup).
+func TestLastBlockGetsAllCQPeriods(t *testing.T) {
+	for _, d := range []int{20, 21, 22, 23} {
+		t.Run(fmt.Sprint(d), func(t *testing.T) {
+			h := newHarness(t, autoop.FakeOptions{}, func(c *Config) {
+				c.Block = 8
+				c.Duration = time.Duration(d) * time.Minute
+			})
+			if _, err := h.run(); err != nil {
+				t.Fatalf("%v\n%s", err, h.fake.Describe())
+			}
+			block0 := h.block0Start()
+			var runs []int
+			last := ""
+			for _, e := range kinds(h.events(), session.KindTxLine) {
+				if e.T.Before(block0) {
+					continue
+				}
+				f := strings.Fields(e.TxLine.Text)
+				if len(f) < 2 {
+					continue
+				}
+				if f[1] != last {
+					runs = append(runs, 0)
+					last = f[1]
+				}
+				runs[len(runs)-1]++
+			}
+			if len(runs) < 3 {
+				t.Fatalf("only %d blocks: %v", len(runs), runs)
+			}
+			// Block 0 starts mid-run; every later block has Block/2 own (even) periods.
+			for i, n := range runs[1:] {
+				if n < 8/2 {
+					t.Errorf("block %d: %d TX periods, want at least %d (runs %v)", i+1, n, 8/2, runs)
+				}
+			}
+		})
+	}
+}

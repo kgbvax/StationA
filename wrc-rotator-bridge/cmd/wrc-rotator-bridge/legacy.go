@@ -15,7 +15,7 @@ import (
 type controller interface {
 	SetAz(az float64) error
 	Stop() error
-	CurrentAz() float64
+	Readback() (az float64, ok bool)
 }
 
 var (
@@ -53,7 +53,7 @@ func (h pstHandler) Readback(ax pstrotator.Axis) (float64, bool) {
 	if ax != pstrotator.AZ {
 		return 0, false
 	}
-	return h.ctrl.CurrentAz(), true
+	return h.ctrl.Readback() // no reply while the WRC readback is invalid
 }
 
 // gsHandler adapts the lock gate to the shared GS-232B TCP server. The HF
@@ -78,5 +78,6 @@ func (h gsHandler) Stop() {
 }
 
 func (h gsHandler) Readback() (az, el float64, azOK, elOK bool) {
-	return h.ctrl.CurrentAz(), 0, true, false
+	az, azOK = h.ctrl.Readback() // 000 while the WRC readback is invalid
+	return az, 0, azOK, false
 }

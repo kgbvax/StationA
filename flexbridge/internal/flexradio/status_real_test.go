@@ -266,6 +266,13 @@ func TestParseTransmit_RealFirmware(t *testing.T) {
 	if g := got[1]; !g.HasRF || g.RFPower != 37 || !g.HasTune || g.TunePower != 10 || g.HasMax {
 		t.Errorf("frame 2 = %+v, want rfpower=37 tunepower=10", g)
 	}
+	// tune= is the TUNE carrier flag (frame 1 carries tune=0, frame 2 none).
+	if g := got[0]; !g.HasTuneOn || g.TuneOn {
+		t.Errorf("frame 1 tune flag = %+v, want present and off", g)
+	}
+	if g := got[1]; g.HasTuneOn {
+		t.Errorf("frame 2 tune flag = %+v, want absent", g)
+	}
 }
 
 // SmartSDR client ownership (sub client all). Frame shapes follow FlexLib's

@@ -194,6 +194,67 @@ func TestRadioLinkRespondingDeploySkew(t *testing.T) {
 	}
 }
 
+// Receive-only bridge with the serial monitor off (scmino default): it
+// publishes monitor:false and never radio_responding, so "responding" is not
+// knowable — and a stale responding=true from an earlier snapshot must not
+// carry over.
+func TestRadioLinkMonitorOff(t *testing.T) {
+	o, _ := newTestOverlay(t)
+	now := time.Now()
+	o.setUp(true)
+	o.applyStatus(statusOf(testCfg("").TopicRadio), "online")
+	ts := now.Format(time.RFC3339)
+
+	o.apply(testCfg("").TopicRadio, []byte(`{"monitor":true,"radio_responding":true,"device_online":true,"session_state":"live","ts":"`+ts+`"}`))
+	if rl := o.RadioLink(); !rl.RespondingKnown || !rl.Responding {
+		t.Fatalf("monitor on + responding: %+v", rl)
+	}
+	o.apply(testCfg("").TopicRadio, []byte(`{"monitor":false,"device_online":true,"session_state":"live","ts":"`+ts+`"}`))
+	rl := o.RadioLink()
+	if rl.RespondingKnown {
+		t.Error("monitor:false must make Responding unknowable")
+	}
+	if rl.Responding {
+		t.Error("responding carried over after the monitor went off")
+	}
+	if !rl.DeviceOnline {
+		t.Error("capture session live should read device online")
+	}
+
+	// Older bridge without the monitor field: knowable (deploy-skew shim).
+	o2, _ := newTestOverlay(t)
+	o2.setUp(true)
+	o2.applyStatus(statusOf(testCfg("").TopicRadio), "online")
+	o2.apply(testCfg("").TopicRadio, []byte(`{"device_online":true,"ts":"`+ts+`"}`))
+	if !o2.RadioLink().RespondingKnown {
+		t.Error("old bridge without monitor field should stay knowable")
+	}
+}
+
+// The bridge gates freq_hz on the serial monitor, not on the capture session:
+// a valid frequency shows while no audio capture runs (device_online false),
+// and hides when the monitor is off.
+func TestRenderFreqGatedOnMonitorNotCapture(t *testing.T) {
+	o, _ := newTestOverlay(t)
+	now := time.Now()
+	o.setUp(true)
+	o.applyStatus(statusOf(testCfg("").TopicRadio), "online")
+	ts := now.Format(time.RFC3339)
+
+	o.apply(testCfg("").TopicRadio, []byte(`{"monitor":true,"radio_responding":true,"freq_hz":437775000,"device_online":false,"session_state":"idle","ts":"`+ts+`"}`))
+	if texts := o.render(now); texts["freq"] != "437.775 MHz" {
+		t.Errorf("monitor on, no capture: freq = %q, want 437.775 MHz", texts["freq"])
+	}
+	if hz, ok := o.FreqHz(); !ok || hz != 437775000 {
+		t.Errorf("FreqHz = %d, %v", hz, ok)
+	}
+
+	o.apply(testCfg("").TopicRadio, []byte(`{"monitor":false,"device_online":true,"session_state":"live","ts":"`+ts+`"}`))
+	if texts := o.render(now); texts["freq"] != "FREQ ---" {
+		t.Errorf("monitor off: freq = %q, want FREQ ---", texts["freq"])
+	}
+}
+
 // FreqHz agrees with the burned-in text: known only while the radio slot is
 // fresh and the snapshot carries a frequency.
 func TestFreqHzMatchesOverlay(t *testing.T) {

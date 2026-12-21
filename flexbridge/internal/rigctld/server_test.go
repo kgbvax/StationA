@@ -25,7 +25,7 @@ func (f *fakeRig) RigSetMode(m string) error {
 }
 
 func newTest() (*Server, *fakeRig) {
-	r := &fakeRig{snap: bridge.RigSnapshot{Online: true, VFOHz: 14074000, TXHz: 14074000, Mode: "usb"}}
+	r := &fakeRig{snap: bridge.RigSnapshot{Online: true, VFOHz: 14074000, TXHz: 14074000, Mode: "usb", TXMode: "usb"}}
 	return New(r, "test", nil), r
 }
 
@@ -81,9 +81,11 @@ func TestOfflineAndSplit(t *testing.T) {
 			t.Errorf("offline %q = %q", in, got)
 		}
 	}
-	r.snap = bridge.RigSnapshot{Online: true, VFOHz: 14025000, TXHz: 14195000, Mode: "cw", Split: true, TX: true}
+	r.snap = bridge.RigSnapshot{Online: true, VFOHz: 14025000, TXHz: 14195000, Mode: "cw", Wire: "CW",
+		TXMode: "usb", TXWire: "USB", Split: true, TX: true}
 	for in, want := range map[string]string{
 		"f": "14025000\n", "i": "14195000\n", "s": "1\nVFOB\n", "t": "1\n", "m": "CW\n500\n",
+		"x": "USB\n2400\n", // split TX mode is the TX slice's, not VFO A's
 	} {
 		if got, _ := s.Handle(in); got != want {
 			t.Errorf("split %q = %q want %q", in, got, want)

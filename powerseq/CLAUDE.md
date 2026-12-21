@@ -79,6 +79,9 @@ emission + own `/state`).
    `power-seq/status`, subscribes the derived `/status` + `/state` topics + own
    `/cmd`, routes observations to the sequencer, publishes `/meta` on
    (re)connect, bounds `Publish` so a broker outage cannot stall the runner.
+   A `/cmd` without a PUBACK within 10 s faults the step as `publish ...
+   unconfirmed`: paho keeps the packet and may still deliver it after a
+   reconnect, so the slot can switch after the sequence faulted.
 4. `internal/config` — TOML config (incl. the `[[startup]]`/`[[shutdown]]`
    step lists), flags, `POWERSEQ_MQTT_*` env overrides, sequence validation.
 
@@ -313,7 +316,8 @@ idempotent, backs the file up first (`config.toml.pre-migrate-<ts>`) and the
 migrated file must pass `powerseq -check` with the new binary before the
 service is stopped — otherwise the backup is restored and the deploy aborts.
 Migrations: 1. idle shutdown (`shutdown_minutes`, env `SHUTDOWN_MINUTES`
-default 120, + `[[idle_shutdown]]` = the live `[[shutdown]]` + bwpc sleep);
+default 120, + `[[idle_shutdown]]` = the live `[[shutdown]]` without its
+shack PC steps (wol, anything on `power/shack-pc*`) + bwpc sleep);
 2. auto_start chain (`[mqtt]` `auto_op_slot`/`auto_op_beat_s`/`pa_slot` + the
 example `[[auto_start]]` list; its bwpc `wol` step copies mac/broadcast/poke
 from the live `[[startup]]` wol step, so the real MAC stays); 3. PC shutdown
@@ -322,7 +326,14 @@ deploy winpc-power-bridge with the `shutdown` action first); 4. PC first on
 start (`[[startup]]` reordered to `pc-mains-on`, `pc-mains-settle` 10 s,
 `pc-boot`, `psu-on`; `psu-settle` dropped; skipped when the live list has
 no `psu-on` < `psu-settle` < `pc-boot`).
-Add future migrations to that script as their own idempotent block.
+Migrations are sticky: each one that ran, or whose section was already
+there, leaves a `# migrated: N` comment line at the top of the config, and a
+migration with its line present never runs again, so a section the operator
+removed (for example the idle shutdown) is not added back by the next deploy.
+Keep those lines. A config from before them gets them on its next deploy (a
+comment-only change, backed up and validated like any migration).
+Add future migrations to that script as their own idempotent block, with its
+own marker number.
 
 The unit is hardened like tgxl-tuner-bridge (network-only):
 `ProtectSystem=strict`, `PrivateDevices=true` (no serial devices),

@@ -93,3 +93,12 @@ func TestGS232LockedRefusesMovePassesStopAndQuery(t *testing.T) {
 		t.Errorf("M090 after unlock -> sets = %v, want [90]", sets)
 	}
 }
+
+// Without a valid WRC readback, C reports 000 (the shared server's contract),
+// never a fabricated or frozen azimuth.
+func TestGS232InvalidReadbackReportsZero(t *testing.T) {
+	send := gsSession(t, &fakeController{az: 270, noAz: true})
+	if got := send("C2"); got != "+0000+0000\r" {
+		t.Errorf("C2 with invalid readback = %q, want +0000+0000\\r", got)
+	}
+}

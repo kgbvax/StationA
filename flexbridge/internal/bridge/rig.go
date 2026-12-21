@@ -27,13 +27,16 @@ var rigModeWire = map[string]string{
 // RigSnapshot is the radio state as a CAT client sees it. Frequency and mode
 // both describe VFO A (the slice CAT clients call VFO A: the active slice, or
 // slice A while split), so a client that sets a frequency and a mode changes
-// one slice. TXHz is the transmit slice's frequency.
+// one slice. TXHz, TXMode and TXWire describe the transmit slice (the same
+// slice as VFO A unless split).
 type RigSnapshot struct {
 	Online bool
 	VFOHz  int64
 	TXHz   int64
 	Mode   string // canonical (cw, usb, lsb, am, fm, data); "" unknown
 	Wire   string // the slice's SmartSDR mode string upper-cased (DIGU, DIGL, ...)
+	TXMode string // TX slice mode, canonical; "" unknown
+	TXWire string // TX slice SmartSDR mode string upper-cased
 	TX     bool
 	Split  bool
 }
@@ -48,6 +51,7 @@ func (b *Bridge) RigSnapshot() RigSnapshot {
 		VFOHz:  s.freqHz,
 		TXHz:   s.freqHz,
 		Mode:   s.mode,
+		TXMode: s.mode,
 		TX:     s.txing,
 		Split:  s.split,
 	}
@@ -58,6 +62,12 @@ func (b *Bridge) RigSnapshot() RigSnapshot {
 		snap.Wire = strings.ToUpper(sl.Mode)
 		if m := flexradio.NormalizeMode(sl.Mode); m != "" {
 			snap.Mode = m
+		}
+	}
+	if sl, ok := resolveActiveSlice(b.slices); ok && s.deviceOnline {
+		snap.TXWire = strings.ToUpper(sl.Mode)
+		if m := flexradio.NormalizeMode(sl.Mode); m != "" {
+			snap.TXMode = m
 		}
 	}
 	return snap

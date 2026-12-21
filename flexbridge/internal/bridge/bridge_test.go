@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -214,8 +215,8 @@ func TestBridge_TuningStateFromATU(t *testing.T) {
 	seedSlice(t, b, "14.025000")
 	pub.Reset()
 
-	// ATU starts tuning.
-	f1, _ := flexradio.ParseFrame("S0|atu status=Tuning active=1")
+	// ATU starts tuning (FlexLib ATU status vocabulary).
+	f1, _ := flexradio.ParseFrame("S0|atu status=TUNE_IN_PROGRESS atu_enabled=1")
 	b.HandleStatus(f1)
 	snap, ok := lastState(pub.Messages(), testStateTopic)
 	if !ok {
@@ -227,7 +228,7 @@ func TestBridge_TuningStateFromATU(t *testing.T) {
 
 	// ATU finishes.
 	pub.Reset()
-	f2, _ := flexradio.ParseFrame("S0|atu status=Tuned active=0")
+	f2, _ := flexradio.ParseFrame("S0|atu status=TUNE_SUCCESSFUL atu_enabled=1")
 	b.HandleStatus(f2)
 	snap, ok = lastState(pub.Messages(), testStateTopic)
 	if !ok {
@@ -235,6 +236,56 @@ func TestBridge_TuningStateFromATU(t *testing.T) {
 	}
 	if snap.Tuning {
 		t.Error("tuning should be false after ATU Tuned state")
+	}
+}
+
+// SmartSDR's TUNE button keys the carrier and reports it as tune=1 on the
+// transmit topic (frame shape from the FLEX-8400 capture in
+// flexradio/status_real_test.go). That must drive /state.tuning.
+func TestBridge_TuningFromTransmitTune(t *testing.T) {
+	b, pub := newTestBridge(t)
+	seedSlice(t, b, "14.025000")
+	pub.Reset()
+
+	f, _ := flexradio.ParseFrame("S5E719E98|transmit tx_rf_power_changes_allowed=1 tune=1 tune_mode=single_tone mon_available=1 max_power_level=100")
+	b.HandleStatus(f)
+	snap, ok := lastState(pub.Messages(), testStateTopic)
+	if !ok || !snap.Tuning {
+		t.Fatalf("transmit tune=1: tuning = %v (published %v), want true", snap.Tuning, ok)
+	}
+
+	pub.Reset()
+	f, _ = flexradio.ParseFrame("S5E719E98|transmit tx_rf_power_changes_allowed=1 tune=0 tune_mode=single_tone mon_available=1 max_power_level=100")
+	b.HandleStatus(f)
+	snap, ok = lastState(pub.Messages(), testStateTopic)
+	if !ok || snap.Tuning {
+		t.Fatalf("transmit tune=0: tuning = %v (published %v), want false", snap.Tuning, ok)
+	}
+}
+
+// tuning is the OR of its sources: a radio tuning=0 must not clear the flag
+// while the ATU still runs a tune cycle.
+func TestBridge_TuningIsOrOfSources(t *testing.T) {
+	b, pub := newTestBridge(t)
+	seedSlice(t, b, "14.025000")
+	for _, line := range []string{
+		"S0|atu status=TUNE_IN_PROGRESS atu_enabled=1",
+		"S0|radio tuning=0",
+	} {
+		f, _ := flexradio.ParseFrame(line)
+		b.HandleStatus(f)
+	}
+	b.mu.RLock()
+	tuning := b.state.tuning
+	b.mu.RUnlock()
+	if !tuning {
+		t.Fatal("radio tuning=0 cleared tuning while the ATU is still tuning")
+	}
+	pub.Reset()
+	f, _ := flexradio.ParseFrame("S0|atu status=TUNE_SUCCESSFUL atu_enabled=1")
+	b.HandleStatus(f)
+	if snap, ok := lastState(pub.Messages(), testStateTopic); !ok || snap.Tuning {
+		t.Fatalf("all sources idle: tuning = %v (published %v), want false", snap.Tuning, ok)
 	}
 }
 
@@ -515,6 +566,9 @@ type fakeCommander struct {
 	tuneCall       []tuneCall
 	txCall         []txCmd
 	sliceCall      []string
+
+	onSetBand func() // runs inside SetBand (simulates the radio read loop racing the /cmd worker)
+	bandErr   error  // returned by SetBand
 }
 
 type rxAntCall struct {
@@ -613,9 +667,13 @@ func (f *fakeCommander) DVKStop(id int) error {
 
 func (f *fakeCommander) SetBand(handle string, band int) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.bandCall = append(f.bandCall, bandCall{handle, band})
-	return nil
+	hook, err := f.onSetBand, f.bandErr
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return err
 }
 
 func (f *fakeCommander) SetMicProfile(name string) error {
@@ -1617,9 +1675,136 @@ func TestSetBand_HoldConfirmedOnlyByCommandedPan(t *testing.T) {
 	f, _ = flexradio.ParseFrame("S0|display pan 0x40000000 band=12")
 	b.HandleStatus(f)
 	b.mu.RLock()
-	confirmed = b.bandTx != nil && b.bandTx.confirmed
+	released := b.bandTx == nil
 	b.mu.RUnlock()
-	if !confirmed {
-		t.Error("commanded pan reporting 12m did not confirm the band change")
+	if !released {
+		t.Error("commanded pan reporting 12m did not release the band-transition hold")
+	}
+}
+
+// A handshake whose `info` reply carried no serial still brings the link
+// online: /state device_online=true and the rigctld view online, but no /meta
+// (it needs the identity).
+func TestMarkOnline_WithoutIdentity(t *testing.T) {
+	pub := memopub.New()
+	b := New(Config{Site: "test", Station: "hf", Slot: "radio", AvailTopic: "test/hf/radio/status"}, pub, &testLogger{t})
+	b.MarkOnline()
+	snap, ok := lastState(pub.Messages(), testStateTopic)
+	if !ok || !snap.DeviceOnline {
+		t.Fatalf("device_online = %v (published %v), want true", snap.DeviceOnline, ok)
+	}
+	for _, m := range pub.Messages() {
+		if strings.HasSuffix(m.Topic, "/meta") {
+			t.Errorf("unexpected /meta publish without a radio identity: %s", m.Topic)
+		}
+	}
+	if !b.RigSnapshot().Online {
+		t.Error("RigSnapshot().Online = false after MarkOnline")
+	}
+	// Idempotent: a second call publishes nothing.
+	pub.Reset()
+	b.MarkOnline()
+	if _, ok := lastState(pub.Messages(), testStateTopic); ok {
+		t.Error("MarkOnline republished /state with device_online unchanged")
+	}
+}
+
+// The radio read loop can process the first slice frame after `display pan
+// ... band=` (old frequency, new pan) before the /cmd worker runs again after
+// the write. The hold must already be armed then.
+func TestHandleCommand_SetBand_HoldArmedBeforeWrite(t *testing.T) {
+	b, pub := newTestBridge(t)
+	fc := &fakeCommander{}
+	b.SetCommander(fc)
+	seedPan(t, b, "0x40000000", 10)
+	handleLine(t, b, "S0|slice 0 0 RF_frequency=28.300000 mode=USB active=1")
+	// The slice sat on 15m before: the transient frame below derives 10m
+	// against a published 15m.
+	handleLine(t, b, "S0|slice 0 0 RF_frequency=21.225000 mode=USB active=1")
+	pub.Reset()
+	fc.onSetBand = func() {
+		handleLine(t, b, "S0|slice 0 0 RF_frequency=28.300000 mode=USB active=1")
+	}
+	b.HandleCommand(cmdJSON("set_band", "40m"))
+	if snap, ok := lastState(pub.Messages(), testStateTopic); ok && snap.Band != "15m" {
+		t.Fatalf("transient frame during the SetBand write published band=%q", snap.Band)
+	}
+}
+
+// A refused SetBand write must not leave the hold armed.
+func TestHandleCommand_SetBand_WriteErrorClearsHold(t *testing.T) {
+	b, _ := newTestBridge(t)
+	fc := &fakeCommander{bandErr: errors.New("write failed")}
+	b.SetCommander(fc)
+	seedPan(t, b, "0x40000000", 20)
+	b.HandleCommand(cmdJSON("set_band", "40m"))
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.bandTx != nil {
+		t.Errorf("hold still armed after a failed SetBand: %+v", *b.bandTx)
+	}
+}
+
+// Pan confirm re-derives the band from the tracked slices: a slice frame
+// suppressed under the hold (new freq, old band kept) must not stay published.
+func TestHandleCommand_SetBand_ConfirmRederivesBand(t *testing.T) {
+	b, pub := newTestBridge(t)
+	fc := &fakeCommander{}
+	b.SetCommander(fc)
+	seedPan(t, b, "0x40000000", 40)
+	handleLine(t, b, "S0|slice 0 0 RF_frequency=7.100000 mode=LSB active=1")
+	b.HandleCommand(cmdJSON("set_band", "60m"))
+	// Band-stack frequency outside the canonical 60m edges: derived band is
+	// not 60m, so the hold keeps 40m.
+	handleLine(t, b, "S0|slice 0 0 RF_frequency=5.405000 mode=USB active=1")
+	if snap, _ := lastState(pub.Messages(), testStateTopic); snap.FreqHz != 5_405_000 || snap.Band != "40m" {
+		t.Fatalf("under hold: freq_hz=%d band=%q, want 5405000/40m", snap.FreqHz, snap.Band)
+	}
+	pub.Reset()
+	handleLine(t, b, "S0|display pan 0x40000000 band=60 in_use=1")
+	snap, ok := lastState(pub.Messages(), testStateTopic)
+	if !ok || snap.Band == "40m" {
+		t.Fatalf("after pan confirm: band=%q (published %v), want re-derived (not 40m)", snap.Band, ok)
+	}
+}
+
+// Hold expiry without a pan confirm: the heartbeat releases the hold and
+// re-derives the band.
+func TestStateHeartbeat_ReleasesExpiredBandHold(t *testing.T) {
+	b, pub := newTestBridge(t)
+	fc := &fakeCommander{}
+	b.SetCommander(fc)
+	seedPan(t, b, "0x40000000", 40)
+	handleLine(t, b, "S0|slice 0 0 RF_frequency=7.100000 mode=LSB active=1")
+	b.mu.Lock()
+	b.bandTx = &bandTransition{target: "60m", pan: "0x40000000", deadline: time.Now().Add(time.Hour)}
+	b.mu.Unlock()
+	handleLine(t, b, "S0|slice 0 0 RF_frequency=5.405000 mode=USB active=1")
+	b.mu.Lock()
+	b.bandTx.deadline = time.Now() // expired, never confirmed
+	b.mu.Unlock()
+	pub.Reset()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { b.StateHeartbeat(ctx, 5*time.Millisecond); close(done) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if snap, ok := lastState(pub.Messages(), testStateTopic); ok && snap.Band != "40m" {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatal("heartbeat did not re-derive the band after the hold expired")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.bandTx != nil {
+		t.Error("expired hold not cleared")
 	}
 }

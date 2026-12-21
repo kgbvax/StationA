@@ -6,6 +6,15 @@
 # migration checks for its own marker first; an up-to-date config is left
 # byte-for-byte untouched.
 #
+# Applied migrations are sticky: a migration that ran, or whose section was
+# already there, adds one `# migrated: N` comment line at the top of the
+# file, and a migration whose line is present never runs again. So an
+# operator can remove a migrated section (for example the idle shutdown:
+# shutdown_minutes and [[idle_shutdown]]) and the next deploy does not add it
+# back. A config from
+# before these lines gets them on its first deploy with this script (a
+# comment-only change, backed up and validated like any migration).
+#
 # Usage: migrate-config.sh <config.toml>
 #   exit 0 = nothing to do or migrated (prints "migrated: ..." per change)
 #   exit 1 = error (file unchanged)
@@ -17,7 +26,10 @@
 #      no [[idle_shutdown]] gets `shutdown_minutes` in [idle] and an
 #      [[idle_shutdown]] list = its own [[shutdown]] steps + a bwpc sleep
 #      (power/shack-pc sleep, not retained). Copying the live [[shutdown]]
-#      keeps any site edits to it.
+#      keeps any site edits to it. The shack PC steps of [[shutdown]] (a wol
+#      step and every step that names power/shack-pc or power/shack-pc-mains,
+#      i.e. the migration 3 teardown) are not copied: the idle shutdown never
+#      shuts bwpc down or cuts its mains, it only puts bwpc to sleep.
 #   2. auto_start chain (2026-11-27): a config with no [[auto_start]] and no
 #      auto_op_slot gets auto_op_slot, auto_op_beat_s and pa_slot in [mqtt]
 #      and the example [[auto_start]] list (bwpc wake, the four programs on
@@ -43,18 +55,26 @@ SHUTDOWN_MINUTES="${SHUTDOWN_MINUTES:-120}"
 [ -f "$CFG" ] || { echo "migrate-config: $CFG not found" >&2; exit 1; }
 
 has() { grep -Eq "$1" "$CFG"; }
+# marked N: migration N already ran on this file (sticky, see the header).
+marked() { grep -Eq "^# migrated: $1( |$)" "$CFG"; }
+APPLIED=""   # migrations to mark at the end (ran now, or section already there)
 
 # --- 1. idle shutdown -------------------------------------------------------
-if has '^[[:space:]]*\[\[idle_shutdown\]\]' || has '^[[:space:]]*shutdown_minutes[[:space:]]*='; then
-  : # already migrated (or hand-configured)
+if marked 1; then
+  : # applied before (the section may have been removed on purpose)
+elif has '^[[:space:]]*\[\[idle_shutdown\]\]' || has '^[[:space:]]*shutdown_minutes[[:space:]]*='; then
+  APPLIED="$APPLIED 1" # already migrated (or hand-configured)
 elif ! has '^[[:space:]]*\[\[standby\]\]' || ! has '^[[:space:]]*\[\[shutdown\]\]' || ! has '^[[:space:]]*\[idle\]'; then
   echo "migrate-config: no [[standby]]/[[shutdown]]/[idle] — idle shutdown not added"
 else
   TMP="$(mktemp)"
   trap 'rm -f "$TMP"' EXIT
   awk -v mins="$SHUTDOWN_MINUTES" '
+    # A [[shutdown]] block is copied unless it is a shack PC step (wol, or
+    # it names power/shack-pc*): the idle shutdown only sleeps bwpc.
     function flush_block() {
-      if (nblk > 0) { blocks = blocks "\n[[idle_shutdown]]\n" blk; nblk = 0; blk = "" }
+      if (nblk > 0 && !skip) blocks = blocks "\n[[idle_shutdown]]\n" blk
+      nblk = 0; blk = ""; skip = 0
     }
     {
       line = $0
@@ -68,6 +88,7 @@ else
         print "# Full power-down after this long without activity (> timeout_minutes)."
         print "# Added by migrate-config.sh; 0 disables (remove [[idle_shutdown]] too)."
         print "shutdown_minutes = " mins
+        if (in_shut) flush_block()   # [idle] after the last [[shutdown]] block
         in_shut = 0
         next
       }
@@ -82,7 +103,7 @@ else
       }
       if (in_shut && trimmed != "" && substr(trimmed, 1, 1) != "#") {
         blk = blk line "\n"; nblk++
-        if (trimmed ~ /^name[ \t]*=[ \t]*"pc-sleep"/) has_sleep = 1
+        if (trimmed ~ /^kind[ \t]*=[ \t]*"wol"/ || trimmed ~ /"power\/shack-pc/) skip = 1
       }
       print line
     }
@@ -93,7 +114,6 @@ else
       print "# The [[shutdown]] steps plus a shack PC sleep, run from standby once"
       print "# [idle] shutdown_minutes have passed since the last activity."
       printf "%s", blocks
-      if (has_sleep) exit
       print ""
       print "[[idle_shutdown]]"
       print "name = \"pc-sleep\""
@@ -105,12 +125,15 @@ else
     }
   ' "$CFG" > "$TMP"
   cat "$TMP" > "$CFG"   # in place: keeps owner + mode of the 0600 file
-  echo "migrated: idle shutdown (shutdown_minutes = ${SHUTDOWN_MINUTES}, [[idle_shutdown]] = [[shutdown]] + pc-sleep)"
+  echo "migrated: idle shutdown (shutdown_minutes = ${SHUTDOWN_MINUTES}, [[idle_shutdown]] = [[shutdown]] without the PC steps + pc-sleep)"
+  APPLIED="$APPLIED 1"
 fi
 
 # --- 2. auto_start chain ----------------------------------------------------
-if has '^[[:space:]]*\[\[auto_start\]\]' || has '^[[:space:]]*auto_op_slot[[:space:]]*='; then
-  : # already migrated (or hand-configured)
+if marked 2; then
+  : # applied before (the section may have been removed on purpose)
+elif has '^[[:space:]]*\[\[auto_start\]\]' || has '^[[:space:]]*auto_op_slot[[:space:]]*='; then
+  APPLIED="$APPLIED 2" # already migrated (or hand-configured)
 elif ! has '^[[:space:]]*\[mqtt\]'; then
   echo "migrate-config: no [mqtt] — auto_start chain not added"
 else
@@ -182,11 +205,14 @@ else
   ' "$CFG" > "$TMP2"
   cat "$TMP2" > "$CFG"   # in place: keeps owner + mode of the 0600 file
   echo "migrated: auto_start chain ([mqtt] auto_op_slot/auto_op_beat_s/pa_slot + [[auto_start]])"
+  APPLIED="$APPLIED 2"
 fi
 
 # --- 3. PC shutdown on stop ---------------------------------------------------
-if has '^[[:space:]]*action[[:space:]]*=[[:space:]]*"shutdown"'; then
-  : # already migrated (or hand-configured)
+if marked 3; then
+  : # applied before (the steps may have been removed on purpose)
+elif has '^[[:space:]]*action[[:space:]]*=[[:space:]]*"shutdown"'; then
+  APPLIED="$APPLIED 3" # already migrated (or hand-configured)
 elif ! has '^[[:space:]]*\[\[shutdown\]\]'; then
   echo "migrate-config: no [[shutdown]] — PC shutdown not added"
 else
@@ -247,11 +273,14 @@ else
   ' "$CFG" > "$TMP3"
   cat "$TMP3" > "$CFG"   # in place: keeps owner + mode of the 0600 file
   echo "migrated: PC shutdown on stop ([[shutdown]] + pc-wake, wait-pc-online, pc-shutdown, wait-pc-off, pc-mains-off)"
+  APPLIED="$APPLIED 3"
 fi
 
 # --- 4. PC first on start -----------------------------------------------------
-if has '^[[:space:]]*name[[:space:]]*=[[:space:]]*"pc-mains-settle"'; then
-  : # already migrated (or hand-configured)
+if marked 4; then
+  : # applied before
+elif has '^[[:space:]]*name[[:space:]]*=[[:space:]]*"pc-mains-settle"'; then
+  APPLIED="$APPLIED 4" # already migrated (or hand-configured)
 else
   TMP4="$(mktemp)"
   trap 'rm -f "${TMP:-}" "${TMP2:-}" "${TMP3:-}" "$TMP4"' EXIT
@@ -298,7 +327,23 @@ else
   ' "$CFG" > "$TMP4"; then
     cat "$TMP4" > "$CFG"   # in place: keeps owner + mode of the 0600 file
     echo "migrated: PC first on start ([[startup]] pc-mains-on, pc-mains-settle, pc-boot, psu-on, ...)"
+    APPLIED="$APPLIED 4"
   else
     echo "migrate-config: [[startup]] has no psu-on < psu-settle < pc-boot — PC-first order not applied"
   fi
+fi
+
+# --- sticky markers ---------------------------------------------------------
+# At the top of the file, before the first table, so deleting a section at the
+# end of the file does not take a marker with it.
+if [ -n "$APPLIED" ]; then
+  TMP5="$(mktemp)"
+  trap 'rm -f "${TMP:-}" "${TMP2:-}" "${TMP3:-}" "${TMP4:-}" "$TMP5"' EXIT
+  {
+    for n in $APPLIED; do
+      printf '# migrated: %s (migrate-config.sh; keep this line, it stops the migration from adding a removed section again)\n' "$n"
+    done
+    cat "$CFG"
+  } > "$TMP5"
+  cat "$TMP5" > "$CFG"   # in place: keeps owner + mode of the 0600 file
 fi

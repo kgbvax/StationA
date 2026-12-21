@@ -183,3 +183,56 @@ func TestWriteTimeoutTearsDown(t *testing.T) {
 		t.Fatal("Run did not return after the write teardown")
 	}
 }
+
+// Readback is valid only while connected and after a status frame: not on
+// connect before the first frame, and not after the link drops (the
+// last-known azimuth stays in Snapshot for /state).
+func TestReadbackValidity(t *testing.T) {
+	sendFrame := make(chan struct{})
+	drop := make(chan struct{})
+	srv := fakeWRC(t, func(t *testing.T, c *websocket.Conn) {
+		<-sendFrame
+		b, _ := json.Marshal(RotorStatus{State: "stopped", Az: 211, TDeg: 211})
+		if err := c.WriteMessage(websocket.TextMessage, b); err != nil {
+			t.Errorf("write status: %v", err)
+		}
+		<-drop
+		_ = c.UnderlyingConn().Close()
+	})
+	d := New(wsURL(srv), false, &testLogger{t})
+	if _, ok := d.Readback(); ok {
+		t.Fatal("Readback ok before any connect")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan State, 4)
+	runErr := make(chan error, 1)
+	go func() { runErr <- d.Run(ctx, func(st State) { got <- st }) }()
+
+	waitOnline(t, d, 3*time.Second)
+	if _, ok := d.Readback(); ok {
+		t.Error("Readback ok after connect but before the first frame")
+	}
+	close(sendFrame)
+	select {
+	case <-got:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no telemetry within 3s")
+	}
+	if az, ok := d.Readback(); !ok || az != 211 {
+		t.Errorf("Readback = %v, %v, want 211, true", az, ok)
+	}
+	close(drop)
+	select {
+	case <-runErr:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not return after the drop")
+	}
+	if _, ok := d.Readback(); ok {
+		t.Error("Readback ok after the WRC link dropped")
+	}
+	if az := d.Snapshot().Az; az != 211 {
+		t.Errorf("Snapshot().Az = %v after drop, want last-known 211", az)
+	}
+}

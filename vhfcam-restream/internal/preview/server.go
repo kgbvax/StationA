@@ -155,7 +155,7 @@ reflectMute(); // autoplay starts muted — show it
 
 function setLed(id, state) {
   const d = document.getElementById(id);
-  d.classList.remove('on', 'off');
+  d.classList.remove('on', 'off', 'warn', 'unk');
   d.classList.add(state);
 }
 async function pollStatus() {
@@ -280,6 +280,7 @@ type RadioStatus struct {
 	BridgeOnline bool   `json:"bridge_online"` // icom9700-radio-bridge reachable (its /status LWT over our MQTT link)
 	SessionHeld  bool   `json:"session_held"`  // the bridge holds a live CI-V session (for us, via the audio demand)
 	RadioReady   bool   `json:"radio_ready"`   // the radio answers CI-V (false while held = standby)
+	RadioKnown   bool   `json:"radio_known"`   // radio_ready is knowable (the bridge's serial monitor is on)
 	AudioStream  bool   `json:"audio_stream"`  // real radio PCM arriving at this host
 	Youtube      bool   `json:"youtube"`       // the YouTube sink is running
 	Hint         string `json:"hint"`
@@ -301,12 +302,16 @@ type Leds struct {
 }
 
 // ComputeStatus is the pure indicator decision (table-tested): map the radio
-// facts onto the four LEDs and the operator hint.
-func ComputeStatus(bridgeOnline, sessionHeld, radioReady, audioStream bool) RadioStatus {
+// facts onto the four LEDs and the operator hint. radioKnown=false (the
+// bridge's serial monitor is off, the scmino default) means radioReady
+// carries no information: the Radio LED reads unknown and the audio stream
+// is the only readiness signal — never the "try Power on" standby hint.
+func ComputeStatus(bridgeOnline, sessionHeld, radioKnown, radioReady, audioStream bool) RadioStatus {
 	st := RadioStatus{
 		BridgeOnline: bridgeOnline,
 		SessionHeld:  sessionHeld,
 		RadioReady:   radioReady,
+		RadioKnown:   radioKnown,
 		AudioStream:  audioStream,
 	}
 	st.Leds.Bridge = map[bool]string{true: "on", false: "off"}[bridgeOnline]
@@ -323,7 +328,14 @@ func ComputeStatus(bridgeOnline, sessionHeld, radioReady, audioStream bool) Radi
 			st.Hint = "no radio session (wfview may hold it, or connect failed)"
 		} else {
 			st.Leds.Session = "on"
-			if radioReady {
+			if !radioKnown {
+				// Serial monitor off: nobody reads CI-V, so the radio's
+				// state is unknown; only the audio stream says it works.
+				st.Leds.Radio = "unk"
+				if !audioStream {
+					st.Hint = "no audio arriving — radio off or in standby, or the radio UDP audio path is broken"
+				}
+			} else if radioReady {
 				st.Leds.Radio = "on"
 			} else {
 				// Held but deaf: the standby signature. The green session
@@ -331,7 +343,7 @@ func ComputeStatus(bridgeOnline, sessionHeld, radioReady, audioStream bool) Radi
 				st.Leds.Radio = "warn"
 				st.Hint = "radio not answering CI-V — in standby? try Power on"
 			}
-			if radioReady && !audioStream {
+			if radioKnown && radioReady && !audioStream {
 				st.Hint = "radio answers but no audio arriving — check the radio UDP audio path"
 			}
 		}

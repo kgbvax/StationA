@@ -57,6 +57,12 @@ type Bridge struct {
 	clients     map[string]flexradio.ClientStatus // SmartSDR clients tracked via `sub client all`, keyed by normalized handle
 	micProfiles map[string]struct{}               // mic profile names from `profile mic info` → `profile mic list=` status frames
 	tuStatus    flexradio.ATUStatus
+	// The three sources of state.tuning, ORed by recomputeTuning: the ATU
+	// running a tune cycle, the radio-level tuning= flag, and the TUNE carrier
+	// (transmit tune=1, what SmartSDR's TUNE button keys).
+	atuTuning   bool
+	radioTuning bool
+	txTune      bool
 	state       radioState
 	bandTx      *bandTransition // nil when no band transition is in progress
 	splitRx     int             // slice A index while split (valid only while state.split)
@@ -326,6 +332,23 @@ func (b *Bridge) SetDevice(d ha.Device) {
 	}
 }
 
+// MarkOnline marks the radio link online in /state after a successful
+// handshake, whether or not the radio identified itself. SetDevice does the
+// same when the `info` reply carried a serial; this covers a refused or
+// unparsable `info` reply, where the radio is still fully controllable and
+// /state, the heartbeat and the rigctld emulation must not report it offline.
+// Publishes /state only when device_online changes.
+func (b *Bridge) MarkOnline() {
+	b.mu.Lock()
+	changed := !b.state.deviceOnline
+	b.state.deviceOnline = true
+	snap := b.state
+	b.mu.Unlock()
+	if changed {
+		b.publishStateSnapshot(snap)
+	}
+}
+
 // Reset clears runtime radio state on disconnect/reconnect so stale values
 // aren't carried over and all fields are republished on reconnect. It also
 // publishes a /state snapshot with device_online=false (and zeroed radio
@@ -341,6 +364,7 @@ func (b *Bridge) Reset() {
 	b.micProfiles = make(map[string]struct{})
 	b.interlock = flexradio.InterlockStatus{}
 	b.tuStatus = flexradio.ATUStatus{}
+	b.atuTuning, b.radioTuning, b.txTune = false, false, false
 	limit := b.state.rfPowerLimit
 	b.state = radioState{}       // deviceOnline defaults false
 	b.state.rfPowerLimit = limit // the ceiling outlives the radio link (powerlimit.go)
@@ -376,6 +400,10 @@ func (b *Bridge) StateHeartbeat(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			// A band-transition hold whose deadline passed without a pan
+			// confirm is released here, so the band is re-derived even when
+			// no further slice frame arrives.
+			b.releaseBandHold(b.expiredBandHold(time.Now()))
 			b.mu.RLock()
 			live := b.state.deviceOnline
 			snap := b.state
@@ -886,12 +914,17 @@ func (b *Bridge) handlePan(f flexradio.Frame) {
 	// suppressing legitimate retunes once the new band is reached. Only the pan
 	// the command went to counts: another GUI client's pan already on that band
 	// must not release the hold.
+	var confirmed *bandTransition
 	if b.bandTx != nil && p.Band != 0 && p.Handle == b.bandTx.pan {
 		if bandLabel, ok := flexradio.BandLabelForNumber(p.Band); ok && bandLabel == b.bandTx.target {
 			b.bandTx.confirmed = true
+			confirmed = b.bandTx
 		}
 	}
 	b.mu.Unlock()
+	if confirmed != nil {
+		b.releaseBandHold(confirmed)
+	}
 	if !existed {
 		// Info-level so a default (info) log confirms the pan subscription is
 		// delivering without bumping log.level to debug.
@@ -960,6 +993,47 @@ func isPanRemoval(f flexradio.Frame) bool {
 		return true
 	}
 	return false
+}
+
+// releaseBandHold ends the band-transition hold tx (if it is still the
+// current one) and re-derives /state from the tracked slices. Without this the
+// last snapshot taken under the hold (new freq_hz, old band) would stay
+// published, and be republished by the heartbeat, until the next slice frame,
+// which on a quiet radio may never come. Called when the commanded pan
+// confirms the band and, from StateHeartbeat, when the hold's deadline passed.
+// Must be called without b.mu held.
+func (b *Bridge) releaseBandHold(tx *bandTransition) {
+	b.mu.Lock()
+	if tx == nil || b.bandTx != tx {
+		b.mu.Unlock()
+		return
+	}
+	b.bandTx = nil
+	changed := b.updateActiveSliceState()
+	snap := b.state
+	collapse, cmd := b.collapse, b.commander
+	b.collapse = nil
+	b.mu.Unlock()
+
+	if changed {
+		b.publishStateSnapshot(snap)
+	}
+	if collapse != nil && cmd != nil {
+		b.log.Warnf("split band change: slice %d (A) moved %s -> %s while slice %d transmits on %s; collapsing split",
+			collapse.rx, collapse.fromBand, collapse.toBand, collapse.tx, collapse.txBand)
+		b.collapseSplit(cmd, collapse.rx, collapse.tx)
+	}
+}
+
+// expiredBandHold returns the current band-transition hold if its deadline
+// has passed, else nil.
+func (b *Bridge) expiredBandHold(now time.Time) *bandTransition {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if tx := b.bandTx; tx != nil && !now.Before(tx.deadline) {
+		return tx
+	}
+	return nil
 }
 
 // updateActiveSliceState updates b.state from the current TX/active slice.
@@ -1145,17 +1219,27 @@ func resolveActiveSlice(slices map[int]flexradio.SliceStatus) (flexradio.SliceSt
 	return flexradio.SliceStatus{}, false
 }
 
+// recomputeTuning sets state.tuning to the OR of its live sources (ATU tune
+// cycle, radio tuning=, transmit tune=) so one source clearing cannot hide
+// another that is still active. Must be called with b.mu held. Returns true
+// if state.tuning changed.
+func (b *Bridge) recomputeTuning() bool {
+	t := b.atuTuning || b.radioTuning || b.txTune
+	if b.state.tuning == t {
+		return false
+	}
+	b.state.tuning = t
+	return true
+}
+
 // handleATU updates the tuning flag when the ATU transitions into or out of
-// active tuning.
+// a tune cycle (FlexLib status TUNE_IN_PROGRESS).
 func (b *Bridge) handleATU(f flexradio.Frame) {
 	st := flexradio.ParseATU(joinArgsFields(f))
 	b.mu.Lock()
 	b.tuStatus = st
-	newTuning := st.Status == "tuning"
-	changed := b.state.tuning != newTuning
-	if changed {
-		b.state.tuning = newTuning
-	}
+	b.atuTuning = st.Tuning()
+	changed := b.recomputeTuning()
 	snap := b.state
 	b.mu.Unlock()
 
@@ -1173,9 +1257,11 @@ func (b *Bridge) handleRadio(f flexradio.Frame) {
 		b.state.drive = drive
 		changed = true
 	}
-	if tuning, ok := flexradio.ParseRadioTuning(fs); ok && b.state.tuning != tuning {
-		b.state.tuning = tuning
-		changed = true
+	if tuning, ok := flexradio.ParseRadioTuning(fs); ok {
+		b.radioTuning = tuning
+		if b.recomputeTuning() {
+			changed = true
+		}
 	}
 	snap := b.state
 	b.mu.Unlock()
@@ -1315,18 +1401,27 @@ func (b *Bridge) HandleCommand(payload []byte) {
 		}
 		handle := target.pan
 		b.log.Infof("cmd set_band: band=%s (n=%d) pan=%s client=%s", bandLabel, bandNum, handle, target.client)
+		// Arm the band-transition hold BEFORE the write: the radio read loop runs
+		// on its own goroutine and may process the radio's first slice frame
+		// (old frequency on the new pan) before this goroutine runs again. While
+		// active, slice-derived band changes that do not match the target are
+		// suppressed so antennaselect does not see the transient old frequency
+		// as a tuning intent. The hold is released when the commanded panadapter
+		// reports the requested band, or when the deadline expires (whichever
+		// comes first); see releaseBandHold.
+		hold := &bandTransition{target: bandLabel, pan: handle, deadline: time.Now().Add(bandTransitionHold)}
+		b.mu.Lock()
+		b.bandTx = hold
+		b.mu.Unlock()
 		if err := cmd.SetBand(handle, bandNum); err != nil {
 			b.log.Warnf("cmd set_band: %v", err)
+			b.mu.Lock()
+			if b.bandTx == hold {
+				b.bandTx = nil
+			}
+			b.mu.Unlock()
 			return
 		}
-		// Arm the band-transition hold. While active, slice-derived band changes
-		// that do not match the target are suppressed so antennaselect does not
-		// see the transient old frequency as a tuning intent. The hold is released
-		// when a tracked panadapter reports the requested band, or when the
-		// deadline expires (whichever comes first).
-		b.mu.Lock()
-		b.bandTx = &bandTransition{target: bandLabel, pan: handle, deadline: time.Now().Add(bandTransitionHold)}
-		b.mu.Unlock()
 
 	case c.Action == "set_mode":
 		// Mode change on the slice /state reports (TX slice, else active). The

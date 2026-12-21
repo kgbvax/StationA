@@ -270,8 +270,10 @@ comment. Harmless (bounded to one retry), but a *slow* device causes serial-port
 every timeout. A rebuild must decide deliberately: keep this or distinguish timeouts from
 port faults (see the open decision below).
 
-Verdict: still open — `internal/ub/transport/device.go:115,144` treat any read/write error
-as a port fault eligible for one reopen.
+Verdict: resolved — the port now has a 500 ms read window, and a silent window
+(`errReadTimeout`) is not a port fault: no reopen. Since 2026-12-21 (review finding 18)
+`Exchange` keeps reading through silent windows until the 2 s / 5 s
+exchange deadline, so a slow ACK is not reported as "no response from device".
 
 ## [defect] freq_hz truncation/wrap on MQTT frequency commands
 
@@ -281,7 +283,9 @@ range validation on the MQTT path (unlike the web path's 1..65535 kHz check). Fr
 stays inside the uint16 kHz domain (max 65535 kHz = 65.535 MHz); a rebuild must add an
 explicit `0 < freq_hz ≤ 65535000` check.
 
-Verdict: still open — `internal/mqtt/client.go:488` still truncates without a range check.
+Verdict: fixed 2026-12-21 (review finding 19) — `onCmd` in `internal/mqtt/client.go` rejects a
+`frequency` cmd whose `freq_hz` is outside 1800000..54000000 (the `/meta` range; a missing
+`freq_hz` is 0 and is rejected too) with a Warn, and clears the retained `/cmd`.
 
 ## [defect] No command acknowledgment channel
 
@@ -381,9 +385,10 @@ causes port churn with a merely slow device.
 
 ## [decision] Range-validation design on the MQTT path, coupled to the missing ack channel
 
-An explicit `0 < freq_hz ≤ 65535000` check is required on the MQTT `frequency` action;
-whether out-of-range commands are dropped silently or surfaced somehow stays an open
-design decision coupled to the missing-acknowledgment defect (there is no ack channel).
+The MQTT `frequency` action now rejects `freq_hz` outside 1800000..54000000 (2026-12-21).
+A rejected command is logged as a Warn and its retained `/cmd` is cleared; how a rejection
+reaches the sender stays an open design decision coupled to the missing-acknowledgment
+defect (there is no ack channel).
 
 ## [decision] Unknown device-side behaviors to settle with the hardware
 

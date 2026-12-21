@@ -134,7 +134,7 @@ func main() {
 		logger.With("component", componentName, "subcomponent", "preview")).
 		WithStatus(func() preview.RadioStatus {
 			rl := ov.RadioLink()
-			st := preview.ComputeStatus(rl.BridgeOnline, rl.DeviceOnline, rl.Responding, audioStatus.Alive())
+			st := preview.ComputeStatus(rl.BridgeOnline, rl.DeviceOnline, rl.RespondingKnown, rl.Responding, audioStatus.Alive())
 			st.Youtube = ytEnabled.Load()
 			st.AudioHolders = demand.Holders()
 			return st
@@ -242,11 +242,11 @@ func main() {
 			}
 		case "yt_start":
 			ytEnabled.Store(true)
-			ytSup.Reload()
+			ytSup.Kick() // not Reload: a broken on-disk config must not block the toggle
 			return nil
 		case "yt_stop":
 			ytEnabled.Store(false)
-			ytSup.Reload()
+			ytSup.Kick()
 			return nil
 		}
 		return radioPublish(action)

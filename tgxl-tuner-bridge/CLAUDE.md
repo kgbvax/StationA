@@ -26,7 +26,7 @@ Flags: `-config` (default `/etc/tgxl-tuner-bridge/config.toml`), `-log.level`, `
 TGXL TCP :9010 → `internal/tgxl` → `internal/bridge` → MQTT.
 
 1. `cmd/tgxl-tuner-bridge/main.go` — flags, config, MQTT connect + LWT, bounded `/cmd` worker,
-   reconnect loop with backoff (`devLoop`), UDP discovery when `tuner.address` is empty.
+   reconnect loop with backoff (`devLoop`; 2 s growing x1.5 to 60 s, back to 2 s after a run of 1 min or more), UDP discovery when `tuner.address` is empty.
 2. `internal/tgxl` — `protocol.go` (pure: framing, R/S/M/V parsing, unit conversions),
    `device.go` (dial, banner/AUTH, `info`, 250 ms `status` poll, seq-matched replies, state folding,
    settling/tune tracking), `discovery.go` (UDP 9010).
@@ -34,7 +34,7 @@ TGXL TCP :9010 → `internal/tgxl` → `internal/bridge` → MQTT.
 4. `internal/config` — TOML + `TGXL_TUNER_BRIDGE_*` env.
 
 Protocol: `C<seq>|cmd args\n` → `R<seq>|<code>|<msg>`; `status` answers `S<seq>|status k=v …`;
-`M|text` are async messages (empty = cleared). The TGXL is polled, not streamed (no subscribe on :9010; the
+`M|text` are async messages (empty = cleared); an unsolicited `S0|state …` push is overlaid on the last full status and ignored before the first one. The TGXL is polled, not streamed (no subscribe on :9010; the
 radio-side meter relay lacks `peak` and stops RL in bypass, so it is not used). Poll rate is adaptive,
 like AetherSDR: `tuner.poll_interval` (250 ms) while receiving, `tuner.tx_poll_interval` (50 ms) while
 `pttA`/`pttB` is 1; one request in flight, a lost reply is abandoned after 1 s. A 3 s read

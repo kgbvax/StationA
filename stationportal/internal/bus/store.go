@@ -87,9 +87,12 @@ func (s *Store) Update(topic string, payload []byte, now time.Time) {
 	case "status":
 		sl.Status, sl.StatusAt = strings.TrimSpace(string(payload)), now
 	case "state":
-		sl.StateAt = now
+		// A clear forgets the plane (zero StateAt), so a slot whose planes are all
+		// cleared is removed below instead of staying as a ghost entry.
+		sl.StateAt = time.Time{}
 		sl.DeviceOnline = nil
 		if len(payload) > 0 {
+			sl.StateAt = now
 			var st struct {
 				DeviceOnline *bool `json:"device_online"`
 			}

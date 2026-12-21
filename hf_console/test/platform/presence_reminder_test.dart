@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hf_console/platform/presence_reminder.dart';
@@ -12,8 +14,11 @@ class _Notifier implements PresenceNotifier {
   int cancels = 0;
   bool granted = true;
 
+  /// When set, ensurePermission waits for it: the open permission prompt.
+  Completer<bool>? prompt;
+
   @override
-  Future<bool> ensurePermission() async => granted;
+  Future<bool> ensurePermission() async => prompt != null ? prompt!.future : granted;
 
   @override
   Future<void> schedule(DateTime at, String title, String body) async => scheduled.add((at, body));
@@ -65,6 +70,7 @@ void main() {
 
   test('a renewal moves the reminder', () => run(() async {
         live({});
+        await Future<void>.delayed(Duration.zero);
         live({'presence_end_ms': busyNowMs + 900000});
         await Future<void>.delayed(Duration.zero);
         expect(n.scheduled, hasLength(2));
@@ -114,6 +120,7 @@ void main() {
 
   test('off schedules nothing and cancels a scheduled one', () => run(() async {
         live({});
+        await Future<void>.delayed(Duration.zero);
         r.setLead(null);
         expect(n.cancels, 1);
         live({'presence_end_ms': busyNowMs + 900000});
@@ -126,6 +133,30 @@ void main() {
         live({});
         await Future<void>.delayed(Duration.zero);
         expect(n.scheduled, isEmpty);
+      }));
+
+  test('a cancel while the permission prompt is open wins over the late schedule', () => run(() async {
+        n.prompt = Completer<bool>();
+        live({});
+        // The operator stops the session while the prompt is still open.
+        live({
+          'session': {...busyAutoOpDoc()['session'] as Map<String, dynamic>, 'state': 'ended'},
+        });
+        n.prompt!.complete(true);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(n.scheduled, isEmpty);
+      }));
+
+  test('a renewal while the permission prompt is open schedules only the newest end', () => run(() async {
+        n.prompt = Completer<bool>();
+        live({});
+        live({'presence_end_ms': busyNowMs + 900000});
+        n.prompt!.complete(true);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(n.scheduled, hasLength(1));
+        expect(n.scheduled.single.$1, _t0.add(const Duration(seconds: 900 - 300)));
       }));
 
   test('the stored lead', () {

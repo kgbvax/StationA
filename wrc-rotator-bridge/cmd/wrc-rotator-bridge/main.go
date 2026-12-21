@@ -298,26 +298,48 @@ func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (paho
 // exponential backoff until ctx is cancelled.
 func wsLoop(ctx context.Context, cfg config.Config, b *bridge.Bridge, dev *rotor.Device,
 	telemetry func(rotor.State), offline func(), log *slog.Logger) error {
-	const maxBackoff = 60 * time.Second
-	backoff := 2 * time.Second
+	backoff := initialBackoff
 
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 
+		runStart := time.Now()
 		runErr := dev.Run(ctx, telemetry)
+		ran := time.Since(runStart) // run duration only, not the backoff sleep
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		log.Warn("WRC run ended", "err", runErr)
 		b.SetDeviceOnline(false, fmt.Sprintf("wrc: %v", runErr))
 		offline()
+		// Reset before the sleep, so the reconnect after a healthy run is fast.
+		backoff = resetBackoffAfterHealthyRun(backoff, ran)
 		if !sleepCtx(ctx, backoff) {
 			return ctx.Err()
 		}
 		backoff = scaleBackoff(backoff, maxBackoff)
 	}
+}
+
+const (
+	initialBackoff     = 2 * time.Second
+	maxBackoff         = 60 * time.Second
+	healthyRunForReset = time.Minute
+)
+
+// resetBackoffAfterHealthyRun returns initialBackoff when the run lasted at
+// least healthyRunForReset, else cur. A run that lasted a while was a healthy
+// episode; without the reset the backoff sits at maxBackoff after a few short
+// drops over the days, and every later blip leaves the rotator offline (and a
+// pending park waiting) for a full minute. A link that keeps failing fast
+// still escalates to maxBackoff (same rule as acom1200s-pa-bridge).
+func resetBackoffAfterHealthyRun(cur, ran time.Duration) time.Duration {
+	if ran >= healthyRunForReset {
+		return initialBackoff
+	}
+	return cur
 }
 
 // availabilityTopic returns the LWT topic: <site>/<station>/<slot>/status.

@@ -378,7 +378,10 @@ void main() {
   group('mode, target, presence', () {
     testWidgets('a tap on the current band aims the HF rotator at its beam sector', (tester) async {
       // The busy document: the radio is on 20m, its beam sector is SW.
-      final (_, mqtt) = await _pump(tester);
+      final (store, mqtt) = await _pump(tester);
+      store.setOnline('muehle/hf/rotator');
+      // The band list rebuilds on the 250 ms tick of the page.
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(_k('auto-band-20m'), warnIfMissed: false);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
@@ -391,13 +394,36 @@ void main() {
 
     testWidgets('under a storm lock the current band moves nothing and says why', (tester) async {
       final (store, mqtt) = await _pump(tester);
+      store.setOnline('muehle/hf/rotator');
       store.setAntMode('storm');
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(_k('auto-band-20m'), warnIfMissed: false);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(mqtt.publishes, isEmpty);
       expect(tester.widget<Text>(_k('auto-band-aim-message')).data, startsWith('Rotator not moved: '));
+    });
+
+    testWidgets('with the HF rotator bridge offline the current band does not aim', (tester) async {
+      final (_, mqtt) = await _pump(tester);
+      await tester.tap(_k('auto-band-20m'), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(mqtt.publishes, isEmpty);
+      expect(_k('auto-band-aim-message'), findsNothing);
+    });
+
+    testWidgets('a publish that sends nothing does not claim the rotator moved', (tester) async {
+      final (store, mqtt) = await _pump(tester);
+      store.setOnline('muehle/hf/rotator');
+      // The band list rebuilds on the 250 ms tick of the page.
+      await tester.pump(const Duration(milliseconds: 300));
+      mqtt.fail = true;
+      await tester.tap(_k('auto-band-20m'), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Rotator to SW · 225°'), findsNothing);
+      expect(tester.widget<Text>(_k('auto-band-aim-message')).data, 'Rotator not moved: no MQTT link');
     });
 
     test('the middle of each compass sector', () {

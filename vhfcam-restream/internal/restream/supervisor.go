@@ -58,7 +58,7 @@ func New(cfg config.Config, reload reloadFn, log *slog.Logger) *Supervisor {
 }
 
 // WithEnabled gates the sink: when fn returns false the supervisor idles (and
-// stops the in-flight run on the next reload). nil = always enabled.
+// stops the in-flight run on the next Kick or reload). nil = always enabled.
 func (s *Supervisor) WithEnabled(fn func() bool) *Supervisor {
 	s.enabledFn = fn
 	return s
@@ -97,6 +97,26 @@ func (s *Supervisor) Reload() {
 	}
 }
 
+// Kick restarts the sink without re-reading the config: it cancels the
+// in-flight run and wakes the idle or backoff wait, so the run loop checks
+// the enabled gate again at once. The YouTube start/stop buttons use it, so
+// a stop works even when the config file on disk is broken, and a pending
+// on-disk edit is not applied behind the operator's back (that stays SIGHUP).
+func (s *Supervisor) Kick() { s.restart() }
+
+// restart cancels the in-flight run (no-op mid-backoff or idle) and wakes the
+// run loop so it restarts at once.
+func (s *Supervisor) restart() {
+	s.reloadHit.Store(true)
+	if cancel := s.curCancel.Load(); cancel != nil {
+		(*cancel)()
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
 // cfg returns the current config.
 func (s *Supervisor) cfg() *config.Config { return s.cfgPtr.Load() }
 
@@ -119,15 +139,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 					continue
 				}
 				s.cfgPtr.Store(&nc)
-				s.reloadHit.Store(true)
 				s.log.Info("config reloaded", "quality", nc.Quality)
-				if cancel := s.curCancel.Load(); cancel != nil {
-					(*cancel)() // no-op when no run is in flight (e.g. mid-backoff)
-				}
-				select {
-				case s.wake <- struct{}{}:
-				default:
-				}
+				s.restart()
 			}
 		}
 	}()

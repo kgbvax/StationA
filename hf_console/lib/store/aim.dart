@@ -46,7 +46,8 @@ AimRoute aimRoute(BusStore store, RotatorSurface surface) {
 }
 
 /// Aims [surface] at bearing [deg] (great-circle, degrees true). Returns
-/// whether anything was published.
+/// whether anything was published: false under a lock (see [aimRoute]) and
+/// false when the MQTT link is down and [MqttService.publish] sent nothing.
 ///
 /// With AUTO live, an HF aim is a request to put a lobe on that bearing, not
 /// to turn the boom there: it goes to beamsteer, which flips the Ultrabeam
@@ -61,11 +62,10 @@ AimRoute aimRoute(BusStore store, RotatorSurface surface) {
 bool publishAim(MqttService mqtt, BusStore store, RotatorSurface surface, double deg) {
   if (aimRoute(store, surface) != AimRoute.normal) return false;
   if (surface.stateSlot == hfRotator.stateSlot && beamSteerActive(store)) {
-    mqtt.publish(cmdTopic('hf/beam-steer'), beamSteerAimPayload(deg), retain: false);
-    return true;
+    return mqtt.publish(cmdTopic('hf/beam-steer'), beamSteerAimPayload(deg), retain: false);
   }
-  mqtt.publish(cmdTopic(surface.cmdSlot), surface.aimPayload(deg), retain: cmdRetain[surface.stateSlot] ?? false);
-  return true;
+  return mqtt.publish(cmdTopic(surface.cmdSlot), surface.aimPayload(deg),
+      retain: cmdRetain[surface.stateSlot] ?? false);
 }
 
 /// One maintenance nudge step, degrees. The only motion the console offers
@@ -97,7 +97,6 @@ bool publishNudge(MqttService mqtt, BusStore store, RotatorSurface surface, doub
   final az = store.stateValueAs<num>(surface.stateSlot, 'az')!.toDouble();
   final step = stepDeg.clamp(-maintenanceNudgeStepDeg, maintenanceNudgeStepDeg);
   final target = (az + step).clamp(_hfRotatorMinAz, _hfRotatorMaxAz).roundToDouble();
-  mqtt.publish(cmdTopic(surface.cmdSlot), rotatorAzOverridePayload(target),
+  return mqtt.publish(cmdTopic(surface.cmdSlot), rotatorAzOverridePayload(target),
       retain: cmdRetain[surface.stateSlot] ?? false);
-  return true;
 }

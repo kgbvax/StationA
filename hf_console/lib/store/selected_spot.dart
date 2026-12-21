@@ -80,26 +80,31 @@ class SelectedSpot {
   /// here as well, so a half-written state can never render a bare pin).
   static SelectedSpot? fromSelected(dynamic raw) {
     if (raw is! Map) return null;
-    final call = (raw['call'] as String?)?.trim() ?? '';
+    final call = _str(raw['call'])?.trim() ?? '';
     if (call.isEmpty) return null;
 
-    final ts = DateTime.tryParse((raw['ts'] as String?) ?? '');
+    final ts = DateTime.tryParse(_str(raw['ts']) ?? '');
     return SelectedSpot(
       call: call.toUpperCase(),
-      freqHz: (raw['freq_hz'] as num?)?.toInt(),
-      band: (raw['band'] as String?) ?? '',
-      mode: (raw['mode'] as String?) ?? '',
-      locator: ((raw['locator'] as String?) ?? '').toUpperCase(),
-      lat: (raw['lat'] as num?)?.toDouble(),
-      lng: (raw['lng'] as num?)?.toDouble(),
-      azimuth: (raw['azimuth'] as num?)?.toDouble(),
-      distanceKm: (raw['distance_km'] as num?)?.toDouble(),
-      countryPrefix: ((raw['country_prefix'] as String?) ?? '').toUpperCase(),
-      name: ((raw['name'] as String?) ?? '').trim(),
-      source: (raw['source'] as String?) ?? '',
+      freqHz: _num(raw['freq_hz'])?.toInt(),
+      band: _str(raw['band']) ?? '',
+      mode: _str(raw['mode']) ?? '',
+      locator: (_str(raw['locator']) ?? '').toUpperCase(),
+      lat: _num(raw['lat'])?.toDouble(),
+      lng: _num(raw['lng'])?.toDouble(),
+      azimuth: _num(raw['azimuth'])?.toDouble(),
+      distanceKm: _num(raw['distance_km'])?.toDouble(),
+      countryPrefix: (_str(raw['country_prefix']) ?? '').toUpperCase(),
+      name: (_str(raw['name']) ?? '').trim(),
+      source: _str(raw['source']) ?? '',
       tsMs: ts?.millisecondsSinceEpoch ?? 0,
     );
   }
+
+  // Type guards, not casts: a wrong-typed field from the producer is
+  // skipped instead of throwing inside a widget build.
+  static String? _str(dynamic v) => v is String ? v : null;
+  static num? _num(dynamic v) => v is num ? v : null;
 
   /// Age in seconds against a single [nowMs] snapshot (painters take one
   /// `now` per frame so every readout in the frame agrees).

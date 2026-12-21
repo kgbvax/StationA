@@ -75,7 +75,9 @@ normally cannot re-fire on the next (re)connect — best-effort: a connection dr
 the clear window (execution → clear publish) leaves it retained and replays it once.
 A command published while the bridge is offline also replays once on reconnect
 (retained delivery is QoS-independent). Commands may carry an RFC 3339 `ts`; one older
-than 30 s (or from the future) is dropped before reaching the serial device. On an
+than 30 s (or from the future) is dropped before reaching the serial device. A `frequency`
+command whose `freq_hz` is outside 1800000..54000000 (the `/meta` range; missing = 0) is
+rejected with a Warn and cleared. On an
 initial connect failure the process exits non-zero — systemd's `Restart=on-failure`
 crash-loops it back; the bridge must never run with its MQTT plane silently disabled.
 

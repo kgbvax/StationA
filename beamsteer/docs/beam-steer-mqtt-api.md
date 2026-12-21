@@ -29,8 +29,13 @@ For each logger rotate request with bearing `b`:
 - **Direction changes are held** while ant-ctrl reports `moving`, the radio
   transmits (`hf/radio/state.tx == "tx"`, trusted only when the radio is live),
   or an earlier flip is still in flight. The held change goes out when all
-  clear. A newer request replaces it. A held 180° is dropped if the band is
-  6m by the time it would go out.
+  clear. A newer request replaces it. When the held change can go out, the
+  decision is made again for its bearing: a held 180° is dropped if the band
+  is 6m by then, and the boom turns to the forward target instead. If that
+  new decision needs a rotation but the rotator is offline or its azimuth is
+  unknown, the held change is dropped with the reason
+  `rotator offline: held direction change dropped` (the same guard as a new
+  request).
 - **Commands in flight.** ultrabridge republishes `/state` only on a 2 s poll.
   Until a sibling confirms a command (ant-ctrl at rest in the new direction;
   rotator arrived, or retargeted by someone else), decisions use what was

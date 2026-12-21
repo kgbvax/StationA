@@ -34,7 +34,7 @@ After TCP connect, send each command and read lines until a matching `R1|` reply
 4. `sub interlock all`
 5. `sub atu all`
 6. `sub pan all` — panadapter status (pan handles + band/center); needed to address band changes.
-7. `sub tx all` — transmit status (`rfpower`/`tunepower`/`max_power_level`); needed to enforce the power ceiling. Failure of any of 2–7 stops the connect cycle.
+7. `sub tx all` — transmit status (`rfpower`/`tunepower`/`max_power_level`, and the TUNE flag `tune=`); needed to enforce the power ceiling and to report `tuning`. Failure of any of 2–7 stops the connect cycle.
 8. `info` — awaited but **non-fatal** if it fails. Reply body is comma-separated `key="value"` pairs; extract `model` (e.g. `FLEX-8400`), `chassis_serial` (e.g. `1126-1213-8400-3564`), `firmware_version` (e.g. `3.8.19`); strip a leading `<seq>|` prefix.
 9. `sub dvk all` — **fire-and-forget** (no await). SmartSDR v4+/licensed only; a v3 or unlicensed radio rejects it and that must not break the handshake. The read loop consumes the reply, if any, and drops it. Sent *after* the awaited commands so no reply can look like another reply's.
 10. `profile mic info` — **fire-and-forget**. Undocumented one-shot (used by FlexLib); the radio replies asynchronously with a `profile mic list=...` status frame. Best-effort; on older radios the mic-profile list stays empty.
@@ -89,9 +89,9 @@ The bridge routes on `frame.Topic`:
 
 **`interlock` — transmit state.** `state=<STATE>`, uppercase: `RECEIVING`, `TRANSMITTING`, `READY`, `PTT_REQUESTED`, `ERROR`, else `UNKNOWN`. Only `state=TRANSMITTING` sets the published `tx="tx"`. The `cause=` field is captured but not used downstream.
 
-**`atu` — antenna-tuner status.** `status=<value>` (case-insensitive, e.g. `tuned`, `bypass`, `tuning`); the published `tuning` flag is true iff `status == "tuning"`. The parser also reads `active=1`.
+**`atu` — antenna-tuner status.** `status=<value>` in FlexLib's ATU vocabulary (case-insensitive: `TUNE_IN_PROGRESS`, `TUNE_SUCCESSFUL`, `TUNE_BYPASS`, `TUNE_FAIL`, ...). The ATU source of the published `tuning` flag is true while the status is `TUNE_IN_PROGRESS`. The parser also reads `active=1`. (Before 2026-12-21 the bridge waited for an invented `status=tuning` that the radio never sends.)
 
-**`radio` — radio-wide status.** `drive=<0-100>` → published `drive`. The FLEX-8400 (fw v4.2.20) does **not** send `drive=` on `radio` frames (checked live 2026-10-06), so `drive` stays 0 there; the RF power setting is on the `transmit` topic. `tuning=1|0` drives the same published `tuning` flag as the ATU state (see the [defect] item on last-writer-wins semantics).
+**`radio` — radio-wide status.** `drive=<0-100>` → published `drive`. The FLEX-8400 (fw v4.2.20) does **not** send `drive=` on `radio` frames (checked live 2026-10-06), so `drive` stays 0 there; the RF power setting is on the `transmit` topic. `tuning=1|0` is a second source of the published `tuning` flag. No real-firmware capture shows this field; it is kept as a harmless extra source.
 
 **`transmit` — transmit settings (flows after `sub tx all`).** The radio splits transmit state over several incremental frames with no topic args, e.g. (FLEX-8400, fw v4.2.20, captured 2026-10-06):
 
@@ -100,7 +100,7 @@ S…|transmit tx_rf_power_changes_allowed=1 tune=0 tune_mode=single_tone mon_ava
 S…|transmit freq=14.213000 rfpower=37 tunepower=10 tx_slice_mode=USB hwalc_enabled=0 inhibit=0 …
 ```
 
-Merge only the fields a frame carries. `rfpower` → published `rf_power_w`, `tunepower` → `tune_power_w`, `max_power_level` → `max_power_level_w` (all 0–100 = W on the 100 W FLEX-8400). Frames *with* topic args are not the live transmit state and are ignored. Each change wakes the power-ceiling enforcer.
+Merge only the fields a frame carries. `rfpower` → published `rf_power_w`, `tunepower` → `tune_power_w`, `max_power_level` → `max_power_level_w` (all 0–100 = W on the 100 W FLEX-8400). `tune=1|0` is the TUNE carrier (SmartSDR's TUNE button) and is a source of the published `tuning` flag. Frames *with* topic args are not the live transmit state and are ignored. Each change wakes the power-ceiling enforcer.
 
 **`dvk` — Digital Voice Keyer status (SmartSDR v4+; flows only after `sub dvk all`).** Frame shape: `S<h>|dvk status=<idle|recording|preview|playback|disabled> [id=<N>] [enabled=1|0]`. Memory-library frames carry no `status=` key and feed `/state.dvk_memories` instead: the radio answers `sub dvk all` with one `dvk added id=<N> name="<name>" duration=<ms>` per slot (confirmed live on the FLEX-8400, 2026-10-03; names are double-quoted and may contain spaces), `dvk id=<N> name=… duration=…` updates a slot, and `dvk deleted id=<N>` / `dvk id=<N> deleted` removes it. `idle` or `disabled` must force the active memory id to 0 (cleared) even if the frame carries an id.
 
@@ -118,11 +118,12 @@ The radio reports no band; the bridge derives it from `freq_hz` (edges inclusive
 
 ## [protocol] Band-transition hold (suppresses the set_band transient)
 
-After a successful `set_band`, arm a transition `{target band, deadline = now + 750 ms}` (750 ms is a default). Rationale: SmartSDR switches the panadapter's band immediately but retunes the slice asynchronously, emitting intermediate slice frames that still carry the old frequency (outside the target band). Without suppression the bridge can publish a transient wrong band and the antenna-selection consumer can chatter to the fallback antenna.
+Arm a transition `{target band, commanded pan, deadline = now + 750 ms}` (750 ms is a default) **before** writing the `set_band` command, so a slice frame the read loop processes right after the write is already covered; clear it again if the write fails. Rationale: SmartSDR switches the panadapter's band immediately but retunes the slice asynchronously, emitting intermediate slice frames that still carry the old frequency (outside the target band). Without suppression the bridge can publish a transient wrong band and the antenna-selection consumer can chatter to the fallback antenna.
 
 - While armed, unconfirmed, and before the deadline: suppress slice-derived band changes whose derived band ≠ target (keep the previously published band). Frequency and mode updates that land inside the target band still apply.
-- Release the hold early when any tracked panadapter reports `band == <target's number>`.
+- Release the hold early when the commanded panadapter reports `band == <target's number>`.
 - At deadline expiry the hold is gone; the bridge accepts the next derived band as-is.
+- On release (pan confirm, or the `/state` heartbeat finding the deadline passed) re-derive the band from the tracked slices and publish if it changed. Otherwise a snapshot taken under the hold (new `freq_hz`, old `band`) stays published on a quiet radio until the next slice frame.
 - A second `set_band` during a hold replaces the transition (new target/deadline). Disconnect abandons any pending transition.
 
 ## [protocol] Mode normalization (raw firmware → canonical)
@@ -133,7 +134,7 @@ After a successful `set_band`, arm a transition `{target band, deadline = now + 
 
 On disconnect (not shutdown), `Reset` must clear the slice map, the per-slice band map, the pan map, and the mic-profile set; also the interlock state, the ATU status, the whole published state, the command sender, any pending band transition, and the HA-discovery-per-cycle flag. Then it must **publish** a `/state` snapshot with `device_online=false` and all values zeroed/omitted. This forced publish is mandatory: `/state` is otherwise change-only and can stay frozen on the last live values, hiding the disconnect from consumers that watch only `/state`.
 
-If the `info` reply carried no serial, the bridge skips identity publication entirely (publishes nothing) — `/meta` is written only once per successful radio connect, only after the handshake, only with the radio's real identity from the `info` reply.
+If the `info` reply carried no serial, the bridge skips identity publication (`/meta` and HA discovery) and logs a Warn — `/meta` is written only once per successful radio connect, only after the handshake, only with the radio's real identity from the `info` reply. The link is still marked online (`device_online=true`, heartbeat and rigctld online) after any successful handshake, because the radio takes commands either way.
 
 ## [defect] Clean shutdown leaves retained `online` on `/status`
 
@@ -157,9 +158,9 @@ Update 2026-10-23: drops are now logged (`slog.Warn` "jobs queue full: dropping 
 
 Only an advisory debug log; the radio refuses in CW/data. A consumer can trigger a TX-keying action expecting an effect in a mode where it cannot work. Verdict: **still open** — `internal/bridge/bridge.go` `isVoiceMode` check emits `Debugf` only; command is not blocked.
 
-## [defect] `tuning` is a last-writer-wins OR of two independent sources
+## [fixed] `tuning` was a last-writer-wins write of independent sources
 
-ATU `status=tuning` and radio `tuning=1` each write the same published bool. A radio `tuning=0` frame immediately after an ATU `tuning` frame can clear the flag while the ATU still carries `status=tuning` (narrow race, never observed live). A re-implementation must OR the two live source states instead. Verdict: **still open** — `handleATU` and `handleRadio` in `internal/bridge/bridge.go` each assign `state.tuning` directly.
+The published `tuning` bool has three sources: ATU `status=TUNE_IN_PROGRESS`, radio `tuning=1` and the TUNE carrier `transmit tune=1`. Until 2026-12-21 each handler assigned the bool directly, so a radio `tuning=0` could clear the flag while the ATU was still tuning, and the TUNE carrier was not read at all (SmartSDR's TUNE button showed as plain TX). Verdict: **fixed** — the bridge keeps each source's last value and publishes their OR (`recomputeTuning` in `internal/bridge/bridge.go`).
 
 ## [defect] Reply sequence numbers are ignored
 

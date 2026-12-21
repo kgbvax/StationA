@@ -242,7 +242,7 @@ regardless of how many internal receivers the radio has.
 | `band` | string | — | Canonical band name derived from `freq_hz`; see band table |
 | `mode` | string | — | Canonical mode; see mode table |
 | `tx` | string | — | `"tx"` while transmitting, `"rx"` otherwise |
-| `tuning` | bool | — | `true` while the ATU or radio is actively tuning |
+| `tuning` | bool | — | `true` while the TUNE carrier is keyed (`transmit tune=1`) or the ATU runs a tune cycle (`TUNE_IN_PROGRESS`) |
 | `drive` | integer | % | Parsed from `radio drive=`, which the FLEX-8400 (fw v4.2.20) never sends — always 0 there. Use `rf_power_w` |
 | `device_online` | bool | — | `true` while the radio TCP link is up; `false` on disconnect. `/status` is the MQTT/LWT bridge liveness, not the radio link |
 | `dvk_status` | string | — | DVK operation: `idle` \| `recording` \| `preview` \| `playback` \| `disabled`. SmartSDR v4+; omitted when no DVK status has been reported. `disabled` means no SmartSDR+ license |

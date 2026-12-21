@@ -315,7 +315,7 @@ func (c *Client) metaPayload() map[string]any {
 					"key": "freq_hz", "name": "Frequency", "type": "number",
 					"unit": "Hz", "class": "frequency", "state_class": "measurement",
 					"writable": true,
-					"min":      1800000, "max": 54000000, "step": 1000,
+					"min":      minCmdFreqHz, "max": maxCmdFreqHz, "step": 1000,
 					"command": map[string]any{"action": "frequency", "value_key": "freq_hz", "value_type": "int"},
 				},
 				{
@@ -455,8 +455,8 @@ func (c *Client) PublishDiscovery() {
 		"command_template":    `{"action":"frequency","freq_hz":{{ value | int }}}`,
 		"availability":        avail,
 		"mode":                "box",
-		"min":                 1800000,
-		"max":                 54000000,
+		"min":                 minCmdFreqHz,
+		"max":                 maxCmdFreqHz,
 		"step":                1000,
 		"unit_of_measurement": "Hz",
 		"value_template":      "{{ value_json.freq_hz }}",
@@ -547,6 +547,13 @@ func (c *Client) onAntMode(_ paho.Client, msg paho.Message) {
 // clear-after-execute) cover producers that predate the field.
 const cmdMaxAge = 30 * time.Second
 
+// minCmdFreqHz and maxCmdFreqHz bound a /cmd "frequency" (1.8 to 54 MHz, the
+// range /meta and the HA discovery advertise). onCmd rejects values outside it.
+const (
+	minCmdFreqHz = 1800000
+	maxCmdFreqHz = 54000000
+)
+
 // onCmd is the /cmd handler, extracted so it is unit-testable. It parses the command in the
 // paho handler (non-blocking) and runs the serial I/O + retained-cmd clear on the worker
 // so it never blocks paho's inline dispatch goroutine.
@@ -590,6 +597,14 @@ func (c *Client) onCmd(_ paho.Client, msg paho.Message) {
 			c.clearCmdTopicAsync()
 			return
 		}
+	}
+	if cmd.Action == "frequency" && (cmd.FreqHz < minCmdFreqHz || cmd.FreqHz > maxCmdFreqHz) {
+		// Out of the advertised /meta range (or missing: freq_hz 0). Converting
+		// it to uint16 kHz would wrap (144.3 MHz -> 13228 kHz) or send 0 kHz to
+		// the RCU-06, so reject it before it reaches the device.
+		c.logger().Warn("frequency cmd out of range", "freq_hz", cmd.FreqHz, "min", minCmdFreqHz, "max", maxCmdFreqHz)
+		c.clearCmdTopicAsync()
+		return
 	}
 	c.logger().Info("rx cmd", "action", cmd.Action, "value", cmd.Value, "freq_hz", cmd.FreqHz)
 	sharedmqtt.Enqueue(c.jobs, func() {

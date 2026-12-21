@@ -446,3 +446,52 @@ func TestNoStateFileStartsIdle(t *testing.T) {
 		t.Errorf("phase=%s without a state file, want idle", ph)
 	}
 }
+
+// A ready chain older than ChainReadyHold is restored as no session hold: the
+// first idle check must not record a hold end (that restarted both idle
+// clocks on every powerseq restart). A ready chain inside the window still
+// holds after the restart.
+func TestRestoreStaleReadyChainKeepsIdleClocks(t *testing.T) {
+	now := time.Now()
+	endedAt := now.Add(-3 * time.Hour).UTC()
+	for _, tc := range []struct {
+		name    string
+		chainTS time.Time
+		held    bool
+	}{
+		{"stale", now.Add(-2 * time.Hour), false},
+		{"fresh", now, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			if err := writeStateFile(path, savedState{
+				Version:            stateFileVersion,
+				Phase:              PhaseStandby,
+				RunningSince:       now.Add(-5 * time.Hour).UTC(),
+				StandbySince:       now.Add(-4 * time.Hour).UTC(),
+				SessionHoldEndedAt: endedAt,
+				Chain:              &chainState{State: ChainReady, TS: tc.chainTS.UTC()},
+				SavedAt:            now.UTC(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			s, _, _ := newSeqWithFile(t, chainTestConfig(&wolRec{}), path)
+			s.mu.Lock()
+			held := s.sessionHeld
+			s.mu.Unlock()
+			if held != tc.held {
+				t.Fatalf("restored sessionHeld = %v, want %v", held, tc.held)
+			}
+			if tc.held {
+				return
+			}
+			s.idleDecision(time.Now())
+			s.mu.Lock()
+			got := s.sessionHoldEndedAt
+			s.mu.Unlock()
+			if !got.Equal(endedAt) {
+				t.Errorf("sessionHoldEndedAt = %s after the first idle check, want the saved %s", got, endedAt)
+			}
+		})
+	}
+}

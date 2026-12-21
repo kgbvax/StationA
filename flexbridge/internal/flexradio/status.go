@@ -552,8 +552,14 @@ func ParseInterlock(fieldsStr string) InterlockStatus {
 
 // ATUStatus holds the automatic tuner state we publish.
 type ATUStatus struct {
-	Status string // "Tuned", "Bypass", "Tuning", "Bypass", "Error"
+	Status string // lowercased FlexLib ATU status: tune_in_progress, tune_successful, tune_bypass, tune_fail, ...
 	Active bool
+}
+
+// Tuning reports whether the ATU is running a tune cycle. FlexLib names that
+// state TUNE_IN_PROGRESS (ParseATU lowercases it).
+func (a ATUStatus) Tuning() bool {
+	return a.Status == "tune_in_progress"
 }
 
 // ParseATU parses an "S|atu ..." status body.
@@ -638,17 +644,19 @@ func decodeDVKName(v string) string {
 // so each field carries a presence flag and callers merge only what a frame
 // carries. All three are 0–100; on the 100 W FLEX-8400 that is watts.
 type TransmitStatus struct {
-	RFPower       int // rfpower= (the RF power slider)
-	TunePower     int // tunepower= (the TUNE carrier power slider)
-	MaxPowerLevel int // max_power_level= (radio-side ceiling)
+	RFPower       int  // rfpower= (the RF power slider)
+	TunePower     int  // tunepower= (the TUNE carrier power slider)
+	MaxPowerLevel int  // max_power_level= (radio-side ceiling)
+	TuneOn        bool // tune= (1 while the TUNE carrier is keyed)
 	HasRF         bool
 	HasTune       bool
 	HasMax        bool
+	HasTuneOn     bool
 }
 
-// ParseTransmit extracts rfpower/tunepower/max_power_level from a "transmit"
-// status frame's fields. Absent or non-numeric fields leave their Has* flag
-// false.
+// ParseTransmit extracts rfpower/tunepower/max_power_level and the TUNE flag
+// (tune=0|1) from a "transmit" status frame's fields. Absent or non-numeric
+// fields leave their Has* flag false.
 func ParseTransmit(fieldsStr string) TransmitStatus {
 	f := ParseStatusFields(fieldsStr)
 	var ts TransmitStatus
@@ -663,6 +671,9 @@ func ParseTransmit(fieldsStr string) TransmitStatus {
 	ts.RFPower, ts.HasRF = atoi("rfpower")
 	ts.TunePower, ts.HasTune = atoi("tunepower")
 	ts.MaxPowerLevel, ts.HasMax = atoi("max_power_level")
+	if v, ok := f["tune"]; ok && (v == "0" || v == "1") {
+		ts.TuneOn, ts.HasTuneOn = v == "1", true
+	}
 	return ts
 }
 

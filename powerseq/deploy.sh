@@ -47,9 +47,10 @@
 #
 # Exception — config migrations: when a release needs a new config section,
 # migrate-config.sh adds it to the existing on-device config.toml in place
-# (idempotent; an up-to-date file is left untouched). A migrated file is
-# backed up first (config.toml.pre-migrate-<timestamp>) and validated with the
-# NEW binary (`powerseq -check`) before the service is stopped; a migration
+# (idempotent; an up-to-date file is left untouched; applied migrations leave a
+# `# migrated: N` line at the top so a removed section is not re-added). A
+# migrated file is backed up first (config.toml.pre-migrate-<timestamp>) and
+# validated with the NEW binary (`powerseq -check`) before the service is stopped; a migration
 # that does not validate is rolled back and the deploy aborts with the old
 # service still running.
 #   SHUTDOWN_MINUTES  [idle] shutdown_minutes the idle-shutdown migration adds

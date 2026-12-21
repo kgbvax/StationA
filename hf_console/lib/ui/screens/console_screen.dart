@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 import '../../dxspot/dxspot_service.dart';
 import '../../store/bus_store.dart';
+import '../../store/dvk_auto_repeat.dart';
 import '../../mqtt/mqtt_service.dart';
 import '../../store/wiring.dart';
 import '../theme.dart';
@@ -122,6 +123,11 @@ class _ConsoleScreenState extends State<ConsoleScreen> {
       SharedPreferences.getInstance().then((p) => p.setString(consolePageKey, page)).catchError((_) => false);
     }
     setState(() => _page = page);
+    // The DVK keyer (keys, armed loop and STOP) lives on the HF page only. An
+    // armed auto-repeat loop would go on keying the FLEX with nothing on the
+    // new page to show or stop it, so leaving HF pauses it (cuts its own
+    // message off). It stays armed: back on HF, a tap resumes it.
+    if (page != 'hf') context.read<DvkAutoRepeat>().pause(stopPlayback: true);
     final dx = context.read<DxSpotService>();
     // The SNR gate follows the radio of the page; the band set re-dials.
     dx.modeRadio = dxModeRadioForPage(page);

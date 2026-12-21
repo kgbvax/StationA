@@ -64,8 +64,10 @@ inbound control paths.
    read loop parsing `RotorStatus` into canonical `State`, mutex-guarded
    command writes (`SetAz`/`Stop`/`Jog`) bounded by a 3 s per-write deadline
    (a wedged write tears the connection down so the restart loop redials —
-   STOP must never wedge), thread-safe `Snapshot`/`CurrentAz`
-   for the GS-232 server.
+   STOP must never wedge), thread-safe `Snapshot` and `Readback` (azimuth plus
+   a validity flag: true only while connected and after a status frame, so
+   GS-232 `C` reports 000 and PstRotator `AZ?` gets no reply while the WRC is
+   offline, never a fabricated or frozen heading).
 3. `internal/bridge` — canonical rotator state model + MQTT publishing:
    `/meta` (role `rotator`, `axes [az]`, `expose`), retained `/state` snapshot
    with change-dedup (the `lock` label is part of it), `/cmd` dispatch via a
@@ -91,7 +93,8 @@ inbound control paths.
 
 **Restart loop** (`wsLoop`): dials the WRC, publishes meta, runs the read loop
 until the WebSocket errors or ctx cancels, then marks the device offline and
-backoffs-and-retries. `/status` stays `online` while the bridge retries — only
+backoffs-and-retries (2 s, ×1.5, cap 60 s; back to 2 s after a run of at
+least 1 min). `/status` stays `online` while the bridge retries — only
 `/state.device_online` flips. The initial paho `Connect()` is made ctx-aware
 (bridging `tok.Wait()` through a goroutine + `select` on `ctx.Done()`) so a
 SIGTERM while the broker is unreachable can interrupt the connect — otherwise
@@ -129,7 +132,10 @@ Contract: `../antmode/docs/ant-mode-mqtt-api.md`; decision record:
 - Locked: `set_az`/`fwd`/`rev` (MQTT), `M`/`W` (GS-232, still acked) and
   `<AZIMUTH>` (PSTRotator) are refused with `rotor.ErrLocked` — one Warn per
   refusal streak (`shared/logging.Streak`), callers log nothing extra. `stop`,
-  `S` and `<STOP>` always pass; `C`/`AZ?` always answer.
+  `S` and `<STOP>` always pass; `C`/`AZ?` always answer (subject to a valid
+  readback, see `Readback`). `set_az`/`fwd`/`rev` check the lock after they
+  get `Gate.moveMu`, so a move waiting behind a write in flight cannot land
+  after the park write of a lock that arrived meanwhile.
 - Maintenance with `lock.nudge`: a `/cmd` `set_az` tagged
   `"override":"maintenance"` passes (console intent tagging, not security)
   when its target is within `nudge_max_deg` of the current readback — linear

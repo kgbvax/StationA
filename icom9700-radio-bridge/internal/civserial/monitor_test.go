@@ -341,3 +341,34 @@ func drain(ch <-chan struct{}) {
 }
 
 func testCtx() context.Context { return context.Background() }
+
+// TestQuickOffOnKeepsOneLoop: monitor_off then monitor_on before the loop
+// notices the off must not start a second loop on the same port (review
+// 2026-12-21 #38). With the bug the old loop keeps its port and a second
+// loop opens another one: two ports stay open.
+func TestQuickOffOnKeepsOneLoop(t *testing.T) {
+	h := newSH(t, 0)
+	// A long tick keeps the first loop parked in its select, so it cannot
+	// see the off before the on arrives.
+	h.m.opts.MeterInterval = time.Second
+	h.monitorOn()
+	if err := h.m.SetMonitor(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.m.SetMonitor(true); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	h.openMu.Lock()
+	open := 0
+	for _, p := range h.ports {
+		if !p.isClosed() {
+			open++
+		}
+	}
+	n := h.openN
+	h.openMu.Unlock()
+	if open != 1 || n != 1 {
+		t.Fatalf("open ports = %d, opens = %d; want exactly one loop on one port", open, n)
+	}
+}

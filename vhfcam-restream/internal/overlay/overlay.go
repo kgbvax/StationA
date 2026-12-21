@@ -50,7 +50,13 @@ type radioReading struct {
 	// fallback signal (deploy-skew shim).
 	responding   bool
 	sawRespField bool
-	at           time.Time
+	// monitor: the bridge's serial CI-V monitor is on, so radio_responding
+	// and freq_hz can appear at all. sawMonitor records whether the field
+	// existed — a bridge from before the 2026-09 receive-only pivot omits it
+	// (deploy-skew shim: then device_online gates the fields as before).
+	monitor    bool
+	sawMonitor bool
+	at         time.Time
 }
 
 // satReading is the latest muehle/uhf/sat-track snapshot. The bridge
@@ -140,6 +146,7 @@ func (o *Overlay) apply(topic string, payload []byte) {
 		SessionState    *string  `json:"session_state"`
 		AudioDemand     *bool    `json:"audio_demand"`
 		RadioResponding *bool    `json:"radio_responding"`
+		Monitor         *bool    `json:"monitor"`
 		SatName         *string  `json:"sat_name"`
 		RangeKm         *float64 `json:"range_km"`
 		DownlinkHz      *int64   `json:"downlink_hz"`
@@ -188,10 +195,18 @@ func (o *Overlay) apply(topic string, payload []byte) {
 		if m.RadioResponding != nil {
 			responding, sawResp = *m.RadioResponding, true
 		}
+		monitor, sawMonitor := r.monitor, r.sawMonitor
+		if m.Monitor != nil {
+			monitor, sawMonitor = *m.Monitor, true
+			if !monitor {
+				responding = false // the bridge omits it while the monitor is off
+			}
+		}
 		o.radio = radioReading{
 			freqHz: freqHz, freqPresent: freqPresent, online: m.DeviceOnline,
 			session: session, demand: demand,
 			responding: responding, sawRespField: sawResp,
+			monitor: monitor, sawMonitor: sawMonitor,
 			at: at,
 		}
 	}
@@ -243,12 +258,18 @@ func (o *Overlay) Client() pahomqtt.Client {
 //   - Responding:   the radio answers CI-V. Bridge-published
 //     (radio_responding); with an older bridge the absence of that field
 //     falls back to freq_hz presence (deploy-skew shim).
+//   - RespondingKnown: Responding means something. False while the bridge
+//     reports monitor:false (serial CI-V monitor off, the scmino default):
+//     then the bridge never publishes radio_responding, and a false
+//     Responding is "cannot know", not "radio deaf". True for an older
+//     bridge without the monitor field.
 type RadioLink struct {
-	BridgeOnline bool
-	DeviceOnline bool
-	SessionState string
-	AudioDemand  bool
-	Responding   bool
+	BridgeOnline    bool
+	DeviceOnline    bool
+	SessionState    string
+	AudioDemand     bool
+	Responding      bool
+	RespondingKnown bool
 }
 
 // RadioLink snapshots the radio slot's status truth.
@@ -267,8 +288,9 @@ func (o *Overlay) RadioLink() RadioLink {
 			}
 			return ""
 		}(),
-		AudioDemand: fresh && o.up && o.radUp && o.radio.demand,
-		Responding:  fresh && responding,
+		AudioDemand:     fresh && o.up && o.radUp && o.radio.demand,
+		Responding:      fresh && responding,
+		RespondingKnown: !o.radio.sawMonitor || o.radio.monitor,
 	}
 }
 
@@ -298,7 +320,7 @@ func (o *Overlay) render(now time.Time) map[string]string {
 	} else {
 		texts["el"] = "EL ---"
 	}
-	radioOK := up && radUp && radio.online && now.Sub(radio.at) <= staleAfter
+	radioOK := radioFreqOK(up, radUp, radio, now, staleAfter)
 	texts["freq"] = freqText(satTracked(up, satUp, sat, now, staleAfter), sat, radioOK, radio)
 	if satFresh(up, satUp, sat, now, staleAfter) {
 		texts["sat"] = fmt.Sprintf("%s %.0f km", truncate(*sat.name, satNameMax), *sat.rangeKm)
@@ -347,6 +369,22 @@ func truncate(s string, n int) string {
 	return string(r)
 }
 
+// radioFreqOK: the radio slot may show its frequency. The bridge's
+// device_online means "audio capture session live" since the 2026-09
+// receive-only pivot, and its telemetry is gated on the serial monitor, not
+// on that session — so with a bridge that publishes `monitor`, the gate is
+// monitor on + radio responding, not device_online. An older bridge without
+// the field keeps the device_online gate (deploy-skew shim).
+func radioFreqOK(up, radUp bool, r radioReading, now time.Time, staleAfter time.Duration) bool {
+	if !up || !radUp || now.Sub(r.at) > staleAfter {
+		return false
+	}
+	if r.sawMonitor {
+		return r.monitor && r.responding
+	}
+	return r.online
+}
+
 // freshFreq is the one rule for "the radio frequency is known": the radio slot
 // is fresh and its snapshot carried a real freq_hz (freqPresent=false = the
 // bridge omitted the field, e.g. radio in standby — a carried-over or zero
@@ -370,8 +408,7 @@ func (o *Overlay) FreqHz() (int64, bool) {
 	if satTracked(up, satUp, sat, now, staleAfter) && positive(sat.downlinkHz) {
 		return *sat.downlinkHz, true
 	}
-	radioOK := up && radUp && radio.online && now.Sub(radio.at) <= staleAfter
-	return freshFreq(radioOK, radio)
+	return freshFreq(radioFreqOK(up, radUp, radio, now, staleAfter), radio)
 }
 
 func (o *Overlay) writeTexts(texts map[string]string) error {

@@ -151,11 +151,18 @@ func (d *Device) Exchange(ctx context.Context, com byte, data []byte, timeout ti
 		}
 
 		deadline := time.Now().Add(timeout)
+		silent := false // a read window passed with no byte from the device
 		for {
 			if ctx.Err() != nil {
 				return protocol.Packet{}, ctx.Err()
 			}
 			if time.Now().After(deadline) {
+				if silent {
+					// The deadline passed between a silent read window and
+					// this check: still device silence, keep errReadTimeout
+					// in the chain.
+					return protocol.Packet{}, fmt.Errorf("no response from device: %w", errReadTimeout)
+				}
 				return protocol.Packet{}, fmt.Errorf("timeout waiting for response")
 			}
 
@@ -168,12 +175,20 @@ func (d *Device) Exchange(ctx context.Context, com byte, data []byte, timeout ti
 			}
 
 			// Device silence — the port answered within its read window but
-			// the controller sent nothing (wedged firmware, powered off
-			// head). This is NOT a port fault: reopening a healthy port on
-			// every silent poll would churn the handle every 2 s. Surface
-			// the error so the poll loop marks the device offline and keeps
-			// polling — the first answer flips it back online.
+			// the controller sent nothing (yet). One silent read window
+			// (500 ms on the real port) is shorter than the exchange timeout
+			// (2 s for queries, 5 s for retract and frequency changes), so
+			// keep reading until the exchange deadline: a slow ACK must not
+			// be reported as "no response". This is NOT a port fault:
+			// reopening a healthy port on every silent poll would churn the
+			// handle every 2 s. Once the deadline passes, surface the error
+			// so the poll loop marks the device offline and keeps polling —
+			// the first answer flips it back online.
 			if errors.Is(err, errReadTimeout) {
+				if time.Now().Before(deadline) {
+					silent = true
+					continue
+				}
 				return protocol.Packet{}, fmt.Errorf("no response from device: %w", err)
 			}
 

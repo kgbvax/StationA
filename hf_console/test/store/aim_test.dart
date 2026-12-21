@@ -62,6 +62,14 @@ void main() {
       expect(mqtt.publishes.single.topic, 'muehle/hf/rotator/cmd');
     });
 
+    test('a publish that sends nothing returns false', () {
+      for (final enabled in [true, false]) {
+        final store = storeWith(steerOnline: true, enabled: enabled);
+        final mqtt = FakeMqttService(store)..publishOk = false;
+        expect(publishAim(mqtt, store, hfRotator, 265), isFalse, reason: 'AUTO $enabled');
+      }
+    });
+
     test('link down: never routes to beamsteer', () {
       final store = storeWith(steerOnline: true, enabled: true, linkUp: false);
       expect(beamSteerActive(store), isFalse);
@@ -167,6 +175,12 @@ void main() {
       final mqtt = FakeMqttService(store);
       expect(publishNudge(mqtt, store, hfRotator, -maintenanceNudgeStepDeg), isTrue);
       expect(mqtt.publishes.single.payload, '{"action":"set_az","az":171.0,"override":"maintenance"}');
+    });
+
+    test('a publish that sends nothing returns false', () {
+      final store = maintenance();
+      final mqtt = FakeMqttService(store)..publishOk = false;
+      expect(publishNudge(mqtt, store, hfRotator, maintenanceNudgeStepDeg), isFalse);
     });
 
     test('a step larger than the nudge is bounded to it', () {

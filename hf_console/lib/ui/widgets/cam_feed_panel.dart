@@ -88,6 +88,9 @@ class _CamFeedPanelState extends State<CamFeedPanel> {
     }
     if (_controller != null && _controllerUrl == svc.hlsUrl) return;
     await _teardown();
+    // Another _sync may have created a controller during the await: that
+    // one wins, and the next build checks its URL again. Two would leak one.
+    if (_disposed || _controller != null) return;
     final url = svc.hlsUrl;
     final c = VideoPlayerController.networkUrl(
       Uri.parse(url),
@@ -96,12 +99,20 @@ class _CamFeedPanelState extends State<CamFeedPanel> {
     _controller = c;
     _controllerUrl = url;
     c.addListener(_onPlayerTick);
+    // A later _sync (stream stopped, new cam URL) can tear c down or
+    // replace it during any of the awaits below. Only the current controller
+    // may set _playerReady or be torn down here.
+    bool current() => !_disposed && identical(_controller, c);
     try {
       await c.initialize();
+      if (!current()) return;
       await c.setVolume(_muted ? 0.0 : 1.0);
+      if (!current()) return;
       await c.play();
+      if (!current()) return;
       _playerReady = true;
     } catch (_) {
+      if (!current()) return;
       // Init failed (sink died between probe and play). Drop the controller;
       // the service's probe cycle will re-trigger creation.
       await _teardown();

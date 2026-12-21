@@ -35,6 +35,9 @@ const (
 	// tuneTimeout: tuning=1 held longer than this is a fault (first-time
 	// solutions take 2-12 s per the user guide).
 	tuneTimeout = 20 * time.Second
+	// faultTuneTimeout is the /state fault while tuning=1 outlasts tuneTimeout;
+	// cleared by the first status with tuning=0.
+	faultTuneTimeout = "tune timeout"
 )
 
 // Commander is the tuner control surface the bridge drives from /cmd.
@@ -97,13 +100,15 @@ type Device struct {
 	pmu     sync.Mutex
 	pending map[int]chan Line
 
-	mu          sync.Mutex // guards state + tune tracking + callbacks
-	state       State
-	tuneAt      time.Time // autotune requested
-	tuningSince time.Time // tuning=1 first seen (zero = not seen)
-	onTelemetry func(State)
-	onInfo      func(Info)
-	lastRaw     RawStatus // last full status, base for `state` pushes
+	mu           sync.Mutex // guards state + tune tracking + callbacks
+	state        State
+	tuneAt       time.Time // autotune requested
+	tuningSince  time.Time // tuning=1 first seen (zero = not seen)
+	tuneTimedOut bool      // "tune timeout" already raised for this tune cycle
+	onTelemetry  func(State)
+	onInfo       func(Info)
+	lastRaw      RawStatus // last full status, base for `state` pushes
+	haveRaw      bool      // lastRaw holds a real status (not the zero value)
 }
 
 // New constructs a Device for host:port.
@@ -308,10 +313,17 @@ func (d *Device) dispatch(ln Line) {
 // handleStatePush applies an unsolicited `S0|state k=v ...` frame (sent on
 // state changes: tuning, bypass, operate, antenna, relays). It carries no
 // meters, so it overlays only the keys present onto the last full status.
+//
+// A push before the first full status is dropped: overlaying it on the zero
+// RawStatus would publish swr 99 / fwd 0. The next poll (<= poll interval)
+// carries the same keys anyway.
 func (d *Device) handleStatePush(kv map[string]string, now time.Time) {
 	d.mu.Lock()
-	st := d.lastRaw
+	st, ok := d.lastRaw, d.haveRaw
 	d.mu.Unlock()
+	if !ok {
+		return
+	}
 	num := func(k string) (int, bool) {
 		v, ok := kv[k]
 		if !ok {
@@ -347,7 +359,7 @@ func (d *Device) handleStatePush(kv map[string]string, now time.Time) {
 // handleStatus folds one status poll into the canonical state.
 func (d *Device) handleStatus(st RawStatus, now time.Time) {
 	d.mu.Lock()
-	d.lastRaw = st
+	d.lastRaw, d.haveRaw = st, true
 	s := &d.state
 	if s.PTT != st.PTT {
 		select {
@@ -363,6 +375,14 @@ func (d *Device) handleStatus(st RawStatus, now time.Time) {
 	s.PTT = st.PTT
 	s.RelayC1, s.RelayL, s.RelayC2 = st.RelayC1, st.RelayL, st.RelayC2
 
+	if !st.Tuning {
+		// Tuning is over: a "tune timeout" fault no longer applies.
+		d.tuneTimedOut = false
+		if s.Fault == faultTuneTimeout {
+			s.Fault = ""
+		}
+	}
+
 	switch {
 	case st.Tuning:
 		if d.tuningSince.IsZero() {
@@ -371,8 +391,11 @@ func (d *Device) handleStatus(st RawStatus, now time.Time) {
 		s.Settling = true
 		if now.Sub(d.tuningSince) > tuneTimeout {
 			s.Settling = false
-			s.Fault = "tune timeout"
-			d.log.Warnf("tuner tune timeout")
+			if !d.tuneTimedOut { // once per tune cycle, not per poll
+				d.tuneTimedOut = true
+				s.Fault = faultTuneTimeout
+				d.log.Warnf("tuner tune timeout")
+			}
 		}
 	case !d.tuningSince.IsZero():
 		// tuning ended
@@ -434,6 +457,7 @@ func (d *Device) Tune() error {
 	d.mu.Lock()
 	d.tuneAt = time.Now()
 	d.tuningSince = time.Time{}
+	d.tuneTimedOut = false
 	d.state.Settling = true
 	d.state.Fault = ""
 	snap := d.state

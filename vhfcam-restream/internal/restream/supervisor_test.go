@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,6 +150,64 @@ func TestRunReturnsNilOnShutdown(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Run = %v, want nil", err)
 		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after context cancel")
+	}
+}
+
+// TestKickStopsDisabledSinkWithoutReload: the YouTube stop button flips the
+// enabled gate and calls Kick. The run must stop even when the config file on
+// disk is broken (reload fails), and Kick must not re-read the config at all.
+func TestKickStopsDisabledSinkWithoutReload(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "started")
+	stopped := filepath.Join(dir, "stopped")
+	bin := fakeFFmpeg(t, `trap 'touch `+stopped+`; exit 0' TERM; touch `+marker+`; sleep 60 & wait $!`)
+	s := testSupervisor(t, bin, 60)
+	var reloads atomic.Int32
+	s.reload = func() (config.Config, error) {
+		reloads.Add(1)
+		return config.Config{}, errors.New("malformed config")
+	}
+	var enabled atomic.Bool
+	enabled.Store(true)
+	s.WithEnabled(enabled.Load)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("ffmpeg did not start")
+	}
+
+	enabled.Store(false)
+	s.Kick()
+	deadline = time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(stopped); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := os.Stat(stopped); err != nil {
+		t.Fatal("Kick did not stop the running sink")
+	}
+	if n := reloads.Load(); n != 0 {
+		t.Errorf("Kick re-read the config %d times, want 0", n)
+	}
+
+	cancel()
+	select {
+	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("Run did not return after context cancel")
 	}

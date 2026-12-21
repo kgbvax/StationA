@@ -727,3 +727,40 @@ func TestStateCarriesRetractSeq(t *testing.T) {
 		t.Errorf("a different retract_seq published %d snapshots, want 3", n)
 	}
 }
+
+// TestOnCmdRejectsOutOfRangeFrequency covers review finding 19 (2026-12-21):
+// a frequency /cmd outside the /meta range (1.8 to 54 MHz) must not reach the
+// RCU-06. A missing freq_hz used to send 0 kHz, and a VHF value wrapped in the
+// uint16 kHz conversion (144.3 MHz -> 13228 kHz). The cmd is still cleared.
+func TestOnCmdRejectsOutOfRangeFrequency(t *testing.T) {
+	cases := map[string]string{
+		"missing":  `{"action":"frequency","value":"14200000"}`,
+		"vhf":      `{"action":"frequency","freq_hz":144300000}`,
+		"negative": `{"action":"frequency","freq_hz":-1}`,
+		"below":    `{"action":"frequency","freq_hz":1799000}`,
+	}
+	for name, payload := range cases {
+		t.Run(name, func(t *testing.T) {
+			c, fake, ctrl := cmdTestClient(t)
+			if err := ctrl.SetFrequency(context.Background(), 21225, ""); err != nil {
+				t.Fatalf("warm-up SetFrequency: %v", err)
+			}
+			c.onCmd(nil, fakeMessage{topic: "muehle/hf/ant-ctrl/cmd", payload: []byte(payload)})
+			waitFor(t, 2*time.Second, "retained cmd cleared", func() bool {
+				for _, p := range fake.recorded() {
+					if p.topic == "muehle/hf/ant-ctrl/cmd" && p.retained && p.payload == "" {
+						return true
+					}
+				}
+				return false
+			})
+			// Drain the jobs queue so a wrongly enqueued SetFrequency would have run.
+			done := make(chan struct{})
+			sharedmqtt.Enqueue(c.jobs, func() { close(done) })
+			<-done
+			if got := ctrl.State().FrequencyKHz; got != 21225 {
+				t.Fatalf("FrequencyKHz = %d after out-of-range cmd, want 21225 unchanged", got)
+			}
+		})
+	}
+}

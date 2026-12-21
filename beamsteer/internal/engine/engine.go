@@ -599,7 +599,17 @@ func (e *Engine) flushPending() bool {
 	})
 	if d.RotateTo != nil {
 		// The world changed under the hold (e.g. QSY to 6m: no reverse, so
-		// the boom must turn to the forward target instead).
+		// the boom must turn to the forward target instead). Goto's guard
+		// holds here too: no set_az to a rotator that is offline or whose
+		// azimuth is unknown (the decision would use a stale azimuth).
+		if !e.rotLive() || !e.azKnown {
+			e.log.Warn("held direction change dropped: rotator offline", "direction", p.dir, "bearing", p.bearing)
+			if e.last != nil && e.last.Bearing == p.bearing {
+				e.last.RotateTo, e.last.Direction = nil, ""
+				e.last.Reason = "rotator offline: held direction change dropped"
+			}
+			return true
+		}
 		if e.last != nil && e.last.Bearing == p.bearing {
 			e.decideAndApply(p.bearing, e.last, "after hold")
 		}

@@ -55,6 +55,18 @@ func TestStoreTracksPlanesAndClears(t *testing.T) {
 	if len(s2.Snapshot()) != 0 {
 		t.Fatal("cleared slot should disappear")
 	}
+
+	// A slot that had all three planes disappears once all three are cleared
+	// (a retired component), including its /state.
+	s.Update("muehle/hf/pa/meta", nil, now)
+	s.Update("muehle/hf/pa/status", nil, now)
+	if len(s.Snapshot()) != 1 {
+		t.Fatal("slot with a live /state must stay")
+	}
+	s.Update("muehle/hf/pa/state", nil, now)
+	if snap := s.Snapshot(); len(snap) != 0 {
+		t.Fatalf("fully cleared slot should disappear, got %+v", snap)
+	}
 }
 
 func TestSnapshotIsACopy(t *testing.T) {

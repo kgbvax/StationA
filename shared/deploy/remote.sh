@@ -54,33 +54,47 @@ r_seed_once() {
 # /tmp seed, because fs.protected_regular blocks root from opening another
 # user's file in the sticky /tmp for writing.
 r_inject_toml_password() {
-  local cfg="$1" pw="" f v
+  local cfg="$1"
   shift
   sudo grep -qE '^[[:space:]]*password[[:space:]]*=[[:space:]]*""' "$cfg" || return 0
-  for f in "$@"; do
-    # The env files are 0600 owned by their service users: test readability
-    # through sudo (`[ -r ]` runs as the deploying user and skips every file).
-    sudo test -r "$f" || continue
-    # `|| true`: a readable env file without a password line must not end the
-    # remote block under set -e/pipefail (grep exits 1 then).
-    v=$(sudo grep -hE '^[A-Z0-9_]*MQTT_PASSWORD=' "$f" 2>/dev/null | head -1 | sed -E 's/^[^=]*=//; s/^"(.*)"$/\1/') || true
-    [ -n "$v" ] && pw="$v" && break
-  done
-  if [ -n "$pw" ]; then
-    sudo CFG_PATH="$cfg" HF_PW="$pw" python3 - <<'PY'
-import os, re, pathlib
-pw = os.environ["HF_PW"]
-cfg = pathlib.Path(os.environ["CFG_PATH"])
+  # One root python reads the env files itself and writes the config: the
+  # password never appears in a sudo argv or env assignment, so it is not in
+  # sudo's journal line (ENV=...) or in the process list.
+  local rc=0
+  sudo python3 - "$cfg" "$@" <<'PY' || rc=$?
+import re, sys, pathlib
+cfg = pathlib.Path(sys.argv[1])
+pw = ""
+for f in sys.argv[2:]:
+    try:
+        lines = pathlib.Path(f).read_text().splitlines()
+    except OSError:
+        continue  # missing or unreadable env file: try the next one
+    for line in lines:
+        m = re.match(r'^[A-Z0-9_]*MQTT_PASSWORD=(.*)$', line)
+        if m:
+            v = m.group(1)
+            vm = re.match(r'^"(.*)"$', v)
+            if vm:
+                v = vm.group(1)
+            if v:
+                pw = v
+            break
+    if pw:
+        break
+if not pw:
+    sys.exit(3)
 t = cfg.read_text()
 esc = pw.replace("\\", "\\\\").replace("\"", "\\\"")
-t2, n = re.subn(r"^[ \t]*password[ \t]*=.*$", f'password = "{esc}"', t, count=1, flags=re.MULTILINE)
+t2, n = re.subn(r"^[ \t]*password[ \t]*=.*$", lambda _m: f'password = "{esc}"', t, count=1, flags=re.MULTILINE)
 assert n == 1, "password line not found in config"
 cfg.write_text(t2)  # opens existing file in place — owner/mode (service user, 0600) preserved
 PY
-    echo "   injected hf MQTT password (pulled on-device from an existing service env) into the config."
-  else
-    echo "   !! No hf service env found to copy the password from. Set it on the device: sudo -e $cfg"
-  fi
+  case $rc in
+    0) echo "   injected hf MQTT password (pulled on-device from an existing service env) into the config." ;;
+    3) echo "   !! No hf service env found to copy the password from. Set it on the device: sudo -e $cfg" ;;
+    *) echo "   !! Injecting the hf MQTT password failed (exit $rc). Set it on the device: sudo -e $cfg" ;;
+  esac
 }
 
 # r_stop SERVICE stops the unit if it runs.

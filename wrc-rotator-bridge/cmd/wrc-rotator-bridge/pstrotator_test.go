@@ -21,6 +21,7 @@ import (
 type fakeController struct {
 	mu    sync.Mutex
 	az    float64
+	noAz  bool // readback invalid (WRC offline / no frame yet)
 	sets  []float64
 	stops int
 }
@@ -38,10 +39,10 @@ func (f *fakeController) Stop() error {
 	return nil
 }
 func (f *fakeController) Jog(string) error { return nil }
-func (f *fakeController) CurrentAz() float64 {
+func (f *fakeController) Readback() (float64, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.az
+	return f.az, !f.noAz
 }
 
 func (f *fakeController) Sets() []float64 {
@@ -285,5 +286,19 @@ func TestLockedRefusesAzimuthPassesStopAndQuery(t *testing.T) {
 	waitFor(t, "set_az after unlock", func() bool { return len(dev.Sets()) > 0 })
 	if sets := dev.Sets(); len(sets) != 1 || sets[0] != 90 {
 		t.Errorf("sets after unlock = %v, want [90]", sets)
+	}
+}
+
+// Without a valid WRC readback (bridge start before the first frame, WRC
+// offline) the adapter reports no position: AZ? gets no reply, never a
+// fabricated 0 or a frozen last-known heading.
+func TestReadbackInvalidNoReply(t *testing.T) {
+	h := pstHandler{ctrl: &fakeController{az: 247, noAz: true}, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if _, ok := h.Readback(pstrotator.AZ); ok {
+		t.Error("Readback ok = true with an invalid WRC readback, want false (no reply)")
+	}
+	h = pstHandler{ctrl: &fakeController{az: 247}, log: h.log}
+	if az, ok := h.Readback(pstrotator.AZ); !ok || az != 247 {
+		t.Errorf("Readback = %v, %v, want 247, true", az, ok)
 	}
 }

@@ -223,3 +223,49 @@ func TestExchangeRecoversAfterSilence(t *testing.T) {
 		t.Fatalf("expected no reopen across the outage (silence is not a port fault), got %d calls", openerCalls)
 	}
 }
+
+// TestExchangeWaitsPastOneReadWindow covers review finding 18 (2026-12-21):
+// a single silent read window (500 ms on the real port) must not end the
+// exchange. A reply that arrives after several silent windows but before the
+// exchange timeout (5 s for retract and frequency changes) must be returned,
+// without a reopen.
+func TestExchangeWaitsPastOneReadWindow(t *testing.T) {
+	const window = 20 * time.Millisecond
+	var reply []byte
+	var replyAt time.Time
+	rw := &errRW{}
+	rw.writeFn = func(p []byte) (int, error) {
+		pkt, err := protocol.DecodeFramedBytes(p[1 : len(p)-1])
+		if err == nil {
+			reply = protocol.EncodePacket(protocol.Packet{Seq: pkt.Seq, Com: protocol.ReplyOK})
+			replyAt = time.Now().Add(3 * window) // ACK after three silent windows
+		}
+		return len(p), nil
+	}
+	rw.readFn = func(p []byte) (int, error) {
+		if time.Now().Before(replyAt) || len(reply) == 0 {
+			time.Sleep(window) // one read window of silence
+			return 0, errReadTimeout
+		}
+		n := copy(p, reply)
+		reply = reply[n:]
+		return n, nil
+	}
+	openerCalls := 0
+	opener := func() (byteReadWriteCloser, error) {
+		openerCalls++
+		return rw, nil
+	}
+
+	d := NewDevice(rw, opener)
+	pkt, err := d.Exchange(context.Background(), protocol.CmdRetract, nil, time.Second)
+	if err != nil {
+		t.Fatalf("expected the late reply within the exchange timeout, got: %v", err)
+	}
+	if pkt.Com != protocol.ReplyOK {
+		t.Fatalf("expected ReplyOK, got com=%d", pkt.Com)
+	}
+	if openerCalls != 0 {
+		t.Fatalf("expected no reopen on silence, got %d calls", openerCalls)
+	}
+}

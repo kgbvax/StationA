@@ -68,8 +68,8 @@ func main() {
 func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	// Construct the publisher and bridge BEFORE connecting MQTT so the /cmd
 	// handler is wired before OnConnect fires (OnConnect subscribes to /cmd and
-	// dispatches into the bridge). pub.Client is assigned once the paho client
-	// exists.
+	// dispatches into the bridge). pub.Client is assigned before the connect
+	// (step 1).
 	pub := &sharedmqtt.PahoPublisher{}
 	b := bridge.New(bridge.Config{
 		Site:                cfg.MQTT.Site,
@@ -98,13 +98,17 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		sharedmqtt.Enqueue(jobs, func() { b.HandleCommand(p) })
 	}
 
-	// 1. Connect MQTT with LWT and a /cmd subscription.
-	mqttClient, err := connectMQTT(ctx, cfg, log)
-	if err != nil {
+	// 1. Connect MQTT with LWT and a /cmd subscription. pub.Client is assigned
+	// BEFORE the connect: OnConnect subscribes /cmd on paho's goroutine while
+	// Connect is still returning, and a /cmd arriving in that window runs
+	// HandleCommand (which publishes /state through pub) on the jobs worker.
+	// Assigned after Connect, that was a data race and a nil-interface panic.
+	mqttClient := newMQTTClient(cfg, log)
+	pub.Client = mqttClient
+	if err := sharedmqtt.Connect(ctx, mqttClient); err != nil {
 		return fmt.Errorf("mqtt connect: %w", err)
 	}
 	defer sharedmqtt.DisconnectOffline(mqttClient, availabilityTopic(cfg), 500)
-	pub.Client = mqttClient
 	log.Info("MQTT connected", "broker", cfg.MQTT.Broker)
 
 	// 2. Periodic /state heartbeat while the radio link is live: every other
@@ -138,22 +142,23 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 
 	// 3. Run the radio-connection loop until ctx is cancelled.
-	_, err = radioLoop(ctx, cfg, b, pub, log)
+	_, err := radioLoop(ctx, cfg, b, pub, log)
 	return err
 }
 
 // cmdHandler is set by run() so the paho /cmd subscription callback (wired in
-// connectMQTT's OnConnect, before the bridge reference is otherwise in scope)
+// newMQTTClient's OnConnect, before the bridge reference is otherwise in scope)
 // can dispatch into the bridge. Package var rather than a closure to keep
-// connectMQTT's signature independent of bridge construction order.
+// newMQTTClient's signature independent of bridge construction order.
 var cmdHandler = func(payload []byte) {}
 
 // subTimeout bounds each OnConnect subscribe Wait (review S1f).
 const subTimeout = 10 * time.Second
 
-// connectMQTT establishes the MQTT connection with a Last Will that marks
-// the bridge offline.
-func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (pahomqtt.Client, error) {
+// newMQTTClient builds the paho client with a Last Will that marks the bridge
+// offline and an OnConnect that publishes online and subscribes /cmd. It does
+// not connect.
+func newMQTTClient(cfg config.Config, log *slog.Logger) pahomqtt.Client {
 	clientID := cfg.MQTT.ClientID
 	if clientID == "" {
 		// Derived from the slot address (model §8), so a duplicate connection
@@ -176,16 +181,12 @@ func connectMQTT(ctx context.Context, cfg config.Config, log *slog.Logger) (paho
 		sharedmqtt.Subscribe(c, cmd, 1, sharedmqtt.CmdHandler(log, func(p []byte) { cmdHandler(p) }), subTimeout, log)
 	}
 
-	client := pahomqtt.NewClient(opts)
-	// Context-aware connect: paho's Connect().Wait() blocks ignoring ctx, so a
-	// SIGTERM while the broker is unreachable (or auth is failing) can't
-	// interrupt the connect and systemd must SIGKILL after TimeoutStopSec.
-	// sharedmqtt.Connect bridges the wait through a goroutine + select on
-	// ctx.Done (flexbridge was latent for this; see the stationa memory).
-	if err := sharedmqtt.Connect(ctx, client); err != nil {
-		return nil, err
-	}
-	return client, nil
+	// Not connected here: run() assigns the publisher's client first, then
+	// connects with sharedmqtt.Connect. That connect is context-aware: paho's
+	// Connect().Wait() blocks ignoring ctx, so a SIGTERM while the broker is
+	// unreachable (or auth is failing) could not interrupt it and systemd
+	// would SIGKILL after TimeoutStopSec.
+	return pahomqtt.NewClient(opts)
 }
 
 // availabilityTopic returns the LWT topic: <site>/<station>/<slot>/status.
@@ -320,7 +321,12 @@ func runOnce(ctx context.Context, cfg config.Config, host string, b *bridge.Brid
 			Firmware: info.Firmware,
 		})
 		log.Info("radio identified", "model", info.Model, "serial", info.Serial, "firmware", info.Firmware)
+	} else {
+		// No identity: /meta and HA discovery need the serial and stay
+		// unpublished, but the link is up and the radio takes commands.
+		log.Warn("radio did not report a serial in the info reply; /meta not published")
 	}
+	b.MarkOnline()
 	// The *Client implements flexradio.Commander. Install it so /cmd intent
 	// reaches the radio and the power-ceiling enforcer re-applies a held
 	// ceiling; Reset() clears it on disconnect.

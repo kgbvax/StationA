@@ -71,6 +71,9 @@ class BandSelector extends StatelessWidget {
         ? last.value
         : null;
     final currentValue = entries.where((x) => x.$1.band == current).firstOrNull?.$1.value;
+    // Aim only with the link up and the HF rotator bridge online, like the
+    // compass: a non-retained set_az to a dead bridge is lost.
+    final hfRotatorUp = store.linkUp && (store.slots[hfRotator.stateSlot]?.isOnline ?? false);
     final rows = [
       for (final (e, inTable) in entries)
         _BandRow(
@@ -82,7 +85,7 @@ class BandSelector extends StatelessWidget {
           better: inTable && e.band != current && isBetterBand(e.value, currentValue),
           horizontal: horizontal,
           onTap: e.band == current
-              ? (beamAzimuth(e.beam) != null && store.linkUp ? () => _aim(context, e.beam!) : null)
+              ? (beamAzimuth(e.beam) != null && hfRotatorUp ? () => _aim(context, e.beam!) : null)
               : (on && inTable ? () => cmd.send(AutoControl.band, e.band) : null),
         ),
     ];
@@ -133,7 +136,9 @@ class BandSelector extends StatelessWidget {
     final sent = publishAim(context.read<MqttService>(), store, hfRotator, deg);
     final text = sent
         ? 'Rotator to $beam · ${deg.round()}°'
-        : 'Rotator not moved: ${store.antMode.lockReason}';
+        : aimRoute(store, hfRotator) != AimRoute.normal
+            ? 'Rotator not moved: ${store.antMode.lockReason}'
+            : 'Rotator not moved: no MQTT link';
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(

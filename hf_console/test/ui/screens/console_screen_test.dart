@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hf_console/dxspot/dxspot_service.dart';
 import 'package:hf_console/store/bus_store.dart';
+import 'package:hf_console/store/dvk_auto_repeat.dart';
 import 'package:hf_console/ui/auto/auto_page.dart';
 import 'package:hf_console/ui/screens/console_screen.dart';
 import 'package:hf_console/ui/widgets/ant_mode_panel.dart';
@@ -47,6 +48,32 @@ void main() {
       await tester.tap(find.widgetWithText(InkWell, '75AUTO'));
       await tester.pump(const Duration(milliseconds: 100));
       expect((await SharedPreferences.getInstance()).getString(consolePageKey), '75auto');
+    });
+  });
+
+  group('DVK auto-repeat off the HF page', () {
+    testWidgets('leaving the HF page pauses an armed loop and stops its message', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(3600, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = BusStore()..setRadio()..setPaHealthy();
+      store.markConnected(scheduleGraceNotify: false);
+      final mqtt = FakeMqttService(store);
+      final auto = DvkAutoRepeat(store, mqtt);
+      addTearDown(auto.dispose);
+      await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, dvkAuto: auto, child: const ConsoleScreen()));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      auto.enter(1, 1, 10);
+      expect(auto.phase, DvkAutoPhase.starting);
+      mqtt.resetPublishes();
+
+      await tester.tap(find.widgetWithText(InkWell, '75AUTO'));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(auto.isAuto(1), isTrue, reason: 'still armed');
+      expect(auto.phase, DvkAutoPhase.paused);
+      expect(mqtt.publishes.map((p) => p.payload).join(), contains('dvk_stop'));
+      await tester.pump(const Duration(seconds: 4));
     });
   });
 

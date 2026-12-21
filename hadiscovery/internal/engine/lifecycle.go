@@ -213,9 +213,27 @@ func (e *Engine) OnConfig(topic string, payload []byte) {
 	}
 }
 
-// SweepResult reports what a sync pass changed (for logging and tests).
+// SweepResult reports what a sync pass changed (for logging and tests). Skipped is set when
+// the pass ended without clearing anything because the /meta replay was not trustworthy.
 type SweepResult struct {
 	Slots, Entities, SlotsRemoved, OrphansCleared int
+	Skipped                                       bool
+}
+
+// AbortSync ends the sync pass started by BeginSync(gen) without clearing anything. The bus
+// layer calls it instead of Sweep when the /meta replay cannot be trusted (the meta-filter
+// subscription failed, or a queued /meta job was dropped): a /meta that was not delivered
+// is not a /meta that is gone. A stale generation is ignored.
+func (e *Engine) AbortSync(gen uint64, reason string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.syncing || gen != e.syncGen {
+		return false
+	}
+	e.syncing = false
+	e.seen, e.candidates, e.rendered = nil, nil, nil
+	slog.Warn("[hadiscovery] sync pass skipped; nothing cleared", "reason", reason)
+	return true
 }
 
 // Sweep ends the sync pass started by BeginSync(gen). It removes the discovery of every known
@@ -223,11 +241,22 @@ type SweepResult struct {
 // then clears every recorded hadiscovery config that no current slot renders. It logs one
 // summary line, so the journal shows the service in sync after every connect. A Sweep for an
 // older generation (a reconnect started a new pass meanwhile) is ignored.
+//
+// A pass that saw no /meta at all while it has known slots or recorded configs clears
+// nothing: hadiscovery's own /meta matches the meta filter, so an empty replay means the
+// meta subscription delivered nothing (for example an ACL deny), not that every slot is gone.
 func (e *Engine) Sweep(gen uint64) (SweepResult, bool) {
 	e.mu.Lock()
 	if !e.syncing || gen != e.syncGen {
 		e.mu.Unlock()
 		return SweepResult{}, false
+	}
+	if len(e.seen) == 0 && (len(e.known) > 0 || len(e.candidates) > 0) {
+		e.syncing = false
+		e.seen, e.candidates, e.rendered = nil, nil, nil
+		e.mu.Unlock()
+		slog.Warn("[hadiscovery] sync pass skipped; nothing cleared", "reason", "no /meta delivered during the pass")
+		return SweepResult{Skipped: true}, true
 	}
 	e.syncing = false
 	var gone []string

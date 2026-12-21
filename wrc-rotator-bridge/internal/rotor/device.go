@@ -49,6 +49,10 @@ type Device struct {
 
 	stateMu sync.RWMutex
 	state   State
+	// azValid: the WebSocket is up and at least one status frame arrived on
+	// it, so state.Az is a real readback (not the zero value before the first
+	// frame, nor the last-known value kept across a disconnect).
+	azValid bool
 }
 
 // New constructs a Device for the given WRC WebSocket URL.
@@ -64,10 +68,14 @@ func (d *Device) Snapshot() State {
 	return d.state
 }
 
-// CurrentAz returns the last-known azimuth. It satisfies the gs232.Controller
-// interface for position queries.
-func (d *Device) CurrentAz() float64 {
-	return d.Snapshot().Az
+// Readback returns the azimuth with a validity flag: ok only while the WRC
+// WebSocket is connected and a status frame has arrived on it. Before the
+// first frame and after the link drops, ok is false (GS-232 C then reports
+// 000 and PstRotator AZ? gets no reply, per the shared servers' contract).
+func (d *Device) Readback() (az float64, ok bool) {
+	d.stateMu.RLock()
+	defer d.stateMu.RUnlock()
+	return d.state.Az, d.azValid
 }
 
 // Run dials the WRC, publishes the initial device-online state, and reads
@@ -86,6 +94,7 @@ func (d *Device) Run(ctx context.Context, onTelemetry func(State)) error {
 	d.conn = conn
 	d.writeMu.Unlock()
 	defer d.closeConn()
+	defer d.invalidate()
 
 	d.log.Infof("WRC WebSocket connected: %s", d.url)
 	d.setOnline(true, "")
@@ -114,6 +123,7 @@ func (d *Device) Run(ctx context.Context, onTelemetry func(State)) error {
 		st := FromStatus(status, true)
 		d.stateMu.Lock()
 		d.state = st
+		d.azValid = true
 		d.stateMu.Unlock()
 		if onTelemetry != nil {
 			onTelemetry(st)
@@ -184,6 +194,15 @@ func (d *Device) setOnline(online bool, errMsg string) {
 		DeviceOnline: online,
 		Error:        errMsg,
 	}
+	d.azValid = false // the kept azimuth is not a readback until a frame arrives
+	d.stateMu.Unlock()
+}
+
+// invalidate marks the azimuth readback invalid when the run ends (the
+// last-known value stays in the snapshot for /state).
+func (d *Device) invalidate() {
+	d.stateMu.Lock()
+	d.azValid = false
 	d.stateMu.Unlock()
 }
 

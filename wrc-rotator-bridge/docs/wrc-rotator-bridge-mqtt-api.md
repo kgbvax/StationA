@@ -209,7 +209,7 @@ coherent.
 
 | Command | Meaning | Response |
 |---------|---------|----------|
-| `C` / `C2` | query position | `+0aaa+0000\r` (aaa = current azimuth) |
+| `C` / `C2` | query position | `+0aaa+0000\r` (aaa = current azimuth; `000` while the WRC is offline or before its first status frame) |
 | `Mxxx` | move to azimuth xxx | `\r` |
 | `Wxxx yyy` | set azimuth xxx (elevation yyy ignored) | `\r` |
 | `S` / `SA` / `SE` | stop | `\r` |
@@ -234,7 +234,7 @@ same rotator the bridge does, and the resulting motion surfaces in `/state`.
 | `<PST><AZIMUTH>180</AZIMUTH><ELEVATION>45</ELEVATION></PST>` | rotate to 180° (elevation ignored) | none |
 | `<PST><STOP>1</STOP></PST>` | halt motion | none |
 | `<PST><PARK>1</PARK></PST>` | park | none (no park support; logged) |
-| `<PST>AZ?</PST>` | query position | `<PST><AZIMUTH>aaa</AZIMUTH></PST>` on source IP, port+1 (whole degrees, rounded) |
+| `<PST>AZ?</PST>` | query position | `<PST><AZIMUTH>aaa</AZIMUTH></PST>` on source IP, port+1 (whole degrees, rounded); no reply while the WRC is offline or before its first status frame |
 | `<PST>EL?</PST>` | query elevation | none (azimuth-only rotator) |
 
 The listener is the shared `shared/pstrotator` Server. It accepts case-insensitive

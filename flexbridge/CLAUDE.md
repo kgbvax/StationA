@@ -136,7 +136,7 @@ on a first deploy; a running device needs the section added by hand, then a rest
 4532, the Hamlib default, is taken by `rigctld-ic9700` on scmino. A taken port fails the start.
 
 - Frequency and mode are **VFO A** (`rxInputSlice`: the active slice, slice A in split), so `F`
-  then `M` change one slice. `i`/`x` give the TX slice. `RigSnapshot`, `RigSetFreq`,
+  then `M` change one slice. `i`/`x` give the TX slice's frequency and mode. `RigSnapshot`, `RigSetFreq`,
   `RigSetMode` in `internal/bridge/rig.go` are the only bridge surface; set commands call the
   `Commander` directly under the server's command mutex and report a missing radio or slice
   as `RPRT -9`, never a false success.

@@ -176,8 +176,11 @@ func (s *Sequencer) restore(now time.Time) {
 			s.log.Warnf("restart during an auto_start chain (step %q): not resumed, chain failed", st.Chain.Step)
 		}
 		// A ready chain inside its window holds the idle logic again; the
-		// next idle check sees the hold and records its end.
-		s.sessionHeld = s.chain.State == ChainReady
+		// next idle check sees the hold and records its end. A ready chain
+		// older than the window held nothing at the restart: restoring it as
+		// held would fake a hold end on the first idle check and restart both
+		// idle clocks on every powerseq restart.
+		s.sessionHeld = s.chain.State == ChainReady && now.Sub(s.chain.TS) < s.cfg.ChainReadyHold
 	}
 	// Watch anchors are empty after a restart: the first value of each watch
 	// is a baseline, and readbacks that settle right after the restart are not

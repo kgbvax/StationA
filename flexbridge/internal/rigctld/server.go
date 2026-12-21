@@ -311,7 +311,7 @@ func (s *Server) handle(remote, line string) (string, bool) {
 
 	case "x", "get_split_mode":
 		snap := s.rig.RigSnapshot()
-		name, pass, ok := hamlibMode(snap)
+		name, pass, ok := hamlibModeOf(snap.TXMode, snap.TXWire)
 		if !snap.Online || !ok {
 			return errReply(ext, "get_split_mode", rprtEREJECT), false
 		}
@@ -370,13 +370,19 @@ func (s *Server) handle(remote, line string) (string, bool) {
 // hamlibMode names the VFO A mode the way Hamlib does, with a passband in Hz.
 // The digital modes report as PKTUSB/PKTLSB, what digimode programs ask for.
 func hamlibMode(snap bridge.RigSnapshot) (name string, pass int, ok bool) {
-	switch snap.Wire {
+	return hamlibModeOf(snap.Mode, snap.Wire)
+}
+
+// hamlibModeOf names a slice mode (canonical mode plus the SmartSDR wire
+// string) the way Hamlib does, with a passband in Hz.
+func hamlibModeOf(mode, wire string) (name string, pass int, ok bool) {
+	switch wire {
 	case "DIGU":
 		return "PKTUSB", defaultPass, true
 	case "DIGL":
 		return "PKTLSB", defaultPass, true
 	}
-	switch snap.Mode {
+	switch mode {
 	case "usb":
 		return "USB", defaultPass, true
 	case "lsb":

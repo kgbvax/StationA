@@ -405,3 +405,63 @@ func TestTuneWhileOfflinePushesNothingOnline(t *testing.T) {
 		t.Fatalf("Tune while offline pushed %+v", r.st)
 	}
 }
+
+type countLog struct {
+	nopLog
+	mu    sync.Mutex
+	warns int
+}
+
+func (c *countLog) Warnf(string, ...any) { c.mu.Lock(); c.warns++; c.mu.Unlock() }
+
+// Review 2026-12-21 #31: the tune timeout warns once per tune cycle, and the
+// fault clears once tuning ends.
+func TestTuneTimeoutWarnsOnceAndClears(t *testing.T) {
+	lg := &countLog{}
+	d := New("x", "", time.Second, time.Second, false, lg)
+	var last State
+	d.onTelemetry = func(s State) { last = s }
+	t0 := time.Now()
+	st := RawStatus{Operate: true, Tuning: true}
+	d.handleStatus(st, t0)
+	for i := 1; i <= 50; i++ {
+		d.handleStatus(st, t0.Add(tuneTimeout+time.Duration(i)*50*time.Millisecond))
+	}
+	if last.Fault != "tune timeout" || last.Settling {
+		t.Fatalf("stuck tune: %+v", last)
+	}
+	if lg.warns != 1 {
+		t.Fatalf("warns %d, want 1", lg.warns)
+	}
+	st.Tuning = false
+	d.handleStatus(st, t0.Add(tuneTimeout+5*time.Second))
+	if last.Fault != "" || last.Settling {
+		t.Fatalf("after tuning ended: %+v", last)
+	}
+	// A later stuck tune warns again.
+	st.Tuning = true
+	t1 := t0.Add(time.Minute)
+	d.handleStatus(st, t1)
+	d.handleStatus(st, t1.Add(tuneTimeout+time.Second))
+	if lg.warns != 2 || last.Fault != "tune timeout" {
+		t.Fatalf("second cycle: warns %d, %+v", lg.warns, last)
+	}
+}
+
+// Review 2026-12-21 #32: a state push before the first full status must not
+// publish swr 99 from the zero RawStatus.
+func TestStatePushBeforeFirstStatusIgnored(t *testing.T) {
+	d := New("x", "", time.Second, time.Second, false, nopLog{})
+	pushed := 0
+	var last State
+	d.onTelemetry = func(s State) { pushed++; last = s }
+	d.dispatch(Line{Kind: KindStatus, Msg: "state antA=2 state=1 tuning=0 bypass=0"})
+	if pushed != 0 {
+		t.Fatalf("push before first status published: %+v", last)
+	}
+	d.handleStatus(RawStatus{SWRdB: -60, Operate: true, Antenna: 1}, time.Now())
+	d.dispatch(Line{Kind: KindStatus, Msg: "state antA=2"})
+	if last.Antenna != 2 || last.SWR != 1 {
+		t.Fatalf("push after status: %+v", last)
+	}
+}
