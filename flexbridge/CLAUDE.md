@@ -142,7 +142,10 @@ on a first deploy; a running device needs the section added by hand, then a rest
   as `RPRT -9`, never a false success.
 - Settable modes: USB, LSB, CW (CWR), AM, FM and the digital modes (PKTUSB/RTTY → DIGU,
   PKTLSB/RTTYR → DIGL). Reads report DIGU/DIGL as PKTUSB/PKTLSB. Asking for the mode the slice
-  already has sends nothing.
+  already has sends nothing. `\dump_state` advertises the mode mask `0xc3f` (AM, CW, USB, LSB,
+  RTTY, FM, PKTLSB, PKTUSB) in the ranges and tuning steps, and a 2.4 kHz filter for SSB, RTTY
+  and the PKT modes, so a client that checks the mode list sees the data modes. Not yet tried
+  with WSJT-X in Data/Pkt mode.
 - **No PTT** (`T 1` → `RPRT -11`; `T 0` → `RPRT 0`), no split control (`S 1` → `RPRT -11`;
   `S 0` only while not split). flexbridge never transmits. `ptt_type=0` in `\dump_state`.
 - Not authenticated, 16 sessions, 5 min idle reap, 5 s write deadline (the station no-auth

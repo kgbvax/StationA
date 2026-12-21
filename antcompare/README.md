@@ -24,7 +24,10 @@ the shack PC, not from PSKReporter (see "RX from the 75auto decodes").
   port change while the radio transmits.
 - `run` records `ant-switch/state.selected` (the real port), the `radio/state.tx` edges and
   `freq_hz` to a JSONL session file. On the end, Ctrl-C or SIGTERM, it restores the band
-  choice that was active at the start.
+  choice that was active at the start. `run` refuses an existing `-out` file, so two runs
+  never share one session file. If the Mac stops in the middle of a write (crash, power
+  loss, full disk), the reader drops the cut-off last line with a warning and the events
+  before it still import; a broken line in the middle of the file is still an error.
 - `export` gets the spots from `https://horstreporter.kgbvax.net/api/history`, the
   PSKReporter archive, for the run window plus 10 minutes. A TX spot (others heard you)
   goes to the slot in which you transmitted. An RX spot (you heard others) goes to a slot

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
+	"net/url"
 	"os"
 )
 
@@ -45,10 +47,35 @@ func (s *Server) Routes() http.Handler {
 
 	mux.HandleFunc("GET /api/tree", s.handleTree)
 	mux.HandleFunc("GET /api/stream", s.handleStream)
-	mux.HandleFunc("POST /api/publish", s.handlePublish)
-	mux.HandleFunc("POST /api/clear", s.handleClear)
+	mux.HandleFunc("POST /api/publish", sameOriginJSON(s.handlePublish))
+	mux.HandleFunc("POST /api/clear", sameOriginJSON(s.handleClear))
 
 	return mux
+}
+
+// sameOriginJSON guards the POST routes against cross-site requests (CSRF). A web page
+// in the operator's browser can send a "simple" cross-origin POST (text/plain, no CORS
+// preflight) to testui on the LAN. Requiring Content-Type application/json forces a
+// preflight, which testui never answers with CORS headers, so the browser does not send
+// the request. A request that carries an Origin header must also come from testui's own
+// host. Requests without an Origin header (curl, scripts) are allowed: the LAN exposure
+// itself stays the documented, unauthenticated choice.
+func sameOriginJSON(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || mt != "application/json" {
+			http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || u.Host != r.Host {
+				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+				return
+			}
+		}
+		next(w, r)
+	}
 }
 
 // handleTree returns a one-shot snapshot of the whole slot tree.

@@ -600,6 +600,26 @@ func TestOnConnectSubscribesAntModeQoS0BeforeCmd(t *testing.T) {
 	}
 }
 
+// TestOnConnectSubscribesEachTopicOnce: the connect ritual is the only place
+// that subscribes. Every SUBSCRIBE makes the broker resend the retained
+// message, so a second subscribe to /cmd ran a retained command twice.
+func TestOnConnectSubscribesEachTopicOnce(t *testing.T) {
+	c, fake, _ := cmdTestClient(t)
+	c.onConnect(nil)
+	seen := map[string]int{}
+	for _, s := range fake.recordedSubs() {
+		seen[s.topic]++
+	}
+	for topic, n := range seen {
+		if n != 1 {
+			t.Errorf("%s subscribed %d times per connect, want 1", topic, n)
+		}
+	}
+	if seen["muehle/hf/ant-ctrl/cmd"] != 1 {
+		t.Errorf("/cmd not subscribed by the connect ritual: %v", seen)
+	}
+}
+
 // TestOnCmdRefusedByLockStillClears: a /cmd refused by the antenna-mode lock
 // never reaches the RCU-06, and the retained topic is still cleared (one-shot).
 func TestOnCmdRefusedByLockStillClears(t *testing.T) {

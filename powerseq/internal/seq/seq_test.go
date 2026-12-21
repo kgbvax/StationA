@@ -1849,6 +1849,23 @@ func TestReconnectWaitsForAntModeState(t *testing.T) {
 	runUntil(t, s, func() bool { return phaseIs(s, PhaseIdle) }, time.Second)
 }
 
+// A long hold in running (maintenance at the mast) restarts the standby clock
+// when it ends, like the end of a session hold: lastWatch is stale after the
+// hold, and standby must not cut the antenna power on the first settled tick.
+func TestPowerHoldEndRestartsStandbyClock(t *testing.T) {
+	s, _, _, cancel := newHoldSeq(t, func(c *Config) { c.WatchSettle = time.Millisecond })
+	defer cancel()
+	s.setHold(true)
+	s.setActivity("inactive", time.Time{})
+	time.Sleep(3 * testIdleTimeout)
+	s.setHold(false)
+	ended := time.Now()
+	runUntil(t, s, func() bool { return phaseIs(s, PhaseStandby) }, time.Second)
+	if d := time.Since(ended); d < testIdleTimeout-10*time.Millisecond {
+		t.Fatalf("standby %s after the hold ended, want >= %s", d, testIdleTimeout)
+	}
+}
+
 // A hold longer than the idle-shutdown timeout (maintenance) restarts the
 // idle-shutdown clock when it ends: the station is not powered down on the
 // next tick while the operator is still there.
@@ -1869,4 +1886,182 @@ func TestLongPowerHoldRestartsIdleShutdownClock(t *testing.T) {
 		t.Fatalf("idle shutdown right after the hold ended: phase=%s", mustPhase(s))
 	}
 	runUntil(t, s, func() bool { return phaseIs(s, PhaseIdle) }, time.Second)
+}
+
+// ----- PC teardown on stop: skip when the PC mains are off, power-off check --
+
+func floatPtr(v float64) *float64 { return &v }
+
+// pcTeardown is the shack PC part of the example [[shutdown]] list, with the
+// skip on the PC mains and the apower check before the mains cut.
+func pcTeardown(timeoutS int) []Step {
+	mainsOff := &StateCond{Slot: "power/shack-pc-mains", Field: "power", Value: "off"}
+	return []Step{
+		{Name: "pc-wake", Kind: KindWOL, MAC: "00:11:22:33:44:55", SkipIfState: mainsOff},
+		{Name: "wait-pc-online", Kind: KindWaitStatus, Slots: []string{"power/shack-pc"}, SkipIfState: mainsOff},
+		{Name: "pc-shutdown", Kind: KindCmd, Slot: "power/shack-pc", Action: "shutdown", Value: "now", Retain: boolPtr(false), SkipIfState: mainsOff},
+		{Name: "wait-pc-off", Kind: KindWaitStatus, Slots: []string{"power/shack-pc"}, State: "offline", HoldMs: intPtr(20), SkipIfState: mainsOff},
+		{Name: "wait-pc-power-off", Kind: KindWaitState, Slot: "power/shack-pc-mains", Field: "apower", Below: floatPtr(10), AbsentOK: true, HoldMs: intPtr(20), TimeoutS: intPtr(timeoutS)},
+		{Name: "pc-mains-off", Kind: KindCmd, Slot: "power/shack-pc-mains", Action: "set_power", Value: "off"},
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func newPCSeq(t *testing.T, timeoutS int) (*Sequencer, *recPublisher, *wolRec) {
+	t.Helper()
+	wol := &wolRec{}
+	cfg := baseConfig(exampleStartup(), pcTeardown(timeoutS))
+	cfg.WOL, cfg.Poke = wol.send, wol.poke
+	pub := &recPublisher{}
+	s, err := New(cfg, pub, newTestLogger(t))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	s.SetBrokerOnline(true)
+	startRun(t, s, context.Background())
+	return s, pub, wol
+}
+
+// A stop on a station that is already off (PC mains off and reported by a
+// live bridge) skips the PC teardown and ends idle without a fault, at once.
+func TestStopSkipsPCTeardownWhenMainsOff(t *testing.T) {
+	s, pub, wol := newPCSeq(t, 1)
+	s.markOnline("power/shack-pc-mains")
+	s.SetState(abs("power/shack-pc-mains"), []byte(`{"power":"off","apower":0,"device_online":true}`))
+	s.markOffline("power/shack-pc")
+	s.Stop()
+	runUntil(t, s, func() bool {
+		ph, step, _ := s.Phase()
+		return ph == PhaseIdle && step == "" && len(cmdsTo(pub, "power/shack-pc-mains")) == 1
+	}, time.Second)
+	if _, _, fault := s.Phase(); fault != "" {
+		t.Fatalf("fault = %q, want none", fault)
+	}
+	if wol.n() != 0 || len(cmdsTo(pub, "power/shack-pc")) != 0 {
+		t.Errorf("PC teardown ran: wol=%d shutdown cmds=%d", wol.n(), len(cmdsTo(pub, "power/shack-pc")))
+	}
+}
+
+// The skip needs a live report: with the PC mains on, or with the mains
+// bridge offline (stale retained power=off), the teardown runs as before.
+func TestStopRunsPCTeardownWithoutLiveMainsOff(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(s *Sequencer)
+	}{
+		{"mains on", func(s *Sequencer) {
+			s.markOnline("power/shack-pc-mains")
+			s.SetState(abs("power/shack-pc-mains"), []byte(`{"power":"on","apower":80,"device_online":true}`))
+		}},
+		{"bridge offline", func(s *Sequencer) {
+			s.markOffline("power/shack-pc-mains")
+			s.SetState(abs("power/shack-pc-mains"), []byte(`{"power":"off","device_online":true}`))
+		}},
+		{"device offline", func(s *Sequencer) {
+			s.markOnline("power/shack-pc-mains")
+			s.SetState(abs("power/shack-pc-mains"), []byte(`{"power":"off","device_online":false}`))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, wol := newPCSeq(t, 1)
+			tc.setup(s)
+			s.Stop()
+			runUntil(t, s, func() bool {
+				_, step, _ := s.Phase()
+				return step == "wait-pc-online"
+			}, time.Second)
+			if wol.n() != 1 {
+				t.Errorf("pc-wake skipped: wol=%d", wol.n())
+			}
+		})
+	}
+}
+
+// After the PC agent went offline, the mains are cut only once the plug
+// reads below the threshold: a PC still drawing power (Windows servicing
+// after logoff) holds the cut.
+func TestPCMainsCutWaitsForLowPower(t *testing.T) {
+	s, pub, _ := newPCSeq(t, 5)
+	s.markOnline("power/shack-pc-mains", "power/shack-pc")
+	s.SetState(abs("power/shack-pc-mains"), []byte(`{"power":"on","apower":85,"device_online":true}`))
+	s.SetState(abs("power/shack-pc"), []byte(`{"device_online":true}`))
+	s.Stop()
+	runUntil(t, s, func() bool { return len(cmdsTo(pub, "power/shack-pc")) == 1 }, time.Second)
+	s.markOffline("power/shack-pc")
+	runUntil(t, s, func() bool {
+		_, step, _ := s.Phase()
+		return step == "wait-pc-power-off"
+	}, time.Second)
+	time.Sleep(100 * time.Millisecond)
+	if n := len(cmdsTo(pub, "power/shack-pc-mains")); n != 0 {
+		t.Fatalf("mains cut while the PC draws 85 W (%d cmds)", n)
+	}
+	s.SetState(abs("power/shack-pc-mains"), []byte(`{"power":"on","apower":1.4,"device_online":true}`))
+	runUntil(t, s, func() bool { return phaseIs(s, PhaseIdle) && len(cmdsTo(pub, "power/shack-pc-mains")) == 1 }, time.Second)
+	if _, _, fault := s.Phase(); fault != "" {
+		t.Fatalf("fault = %q, want none", fault)
+	}
+}
+
+// A PC that keeps drawing power faults the stop with the mains on.
+func TestPCMainsCutTimeoutKeepsMainsOn(t *testing.T) {
+	s, pub, _ := newPCSeq(t, 1)
+	s.markOnline("power/shack-pc-mains", "power/shack-pc")
+	s.SetState(abs("power/shack-pc-mains"), []byte(`{"power":"on","apower":60,"device_online":true}`))
+	s.SetState(abs("power/shack-pc"), []byte(`{"device_online":true}`))
+	s.Stop()
+	runUntil(t, s, func() bool { return len(cmdsTo(pub, "power/shack-pc")) == 1 }, time.Second)
+	s.markOffline("power/shack-pc")
+	runUntil(t, s, func() bool {
+		ph, _, fault := s.Phase()
+		return ph == PhaseIdle && fault != ""
+	}, 3*time.Second)
+	_, _, fault := s.Phase()
+	if !strings.Contains(fault, "wait-pc-power-off: timeout") || !strings.Contains(fault, "apower=60") {
+		t.Fatalf("fault = %q, want a wait-pc-power-off timeout naming apower=60", fault)
+	}
+	if n := len(cmdsTo(pub, "power/shack-pc-mains")); n != 0 {
+		t.Fatalf("mains cut after a fault (%d cmds)", n)
+	}
+}
+
+// Fail-safe: a mains bridge without apower (an older bridge), or not live,
+// does not block the stop; the offline hold alone guards the cut, as before.
+func TestPCMainsCutWithoutApowerKeepsOldGuard(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(s *Sequencer)
+	}{
+		{"no apower field", func(s *Sequencer) {
+			s.markOnline("power/shack-pc-mains")
+			s.SetState(abs("power/shack-pc-mains"), []byte(`{"power":"on","device_online":true}`))
+		}},
+		{"bridge offline", func(s *Sequencer) {
+			s.markOffline("power/shack-pc-mains")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, pub, _ := newPCSeq(t, 5)
+			tc.setup(s)
+			s.markOnline("power/shack-pc")
+			s.SetState(abs("power/shack-pc"), []byte(`{"device_online":true}`))
+			s.Stop()
+			runUntil(t, s, func() bool { return len(cmdsTo(pub, "power/shack-pc")) == 1 }, time.Second)
+			s.markOffline("power/shack-pc")
+			runUntil(t, s, func() bool { return phaseIs(s, PhaseIdle) && len(cmdsTo(pub, "power/shack-pc-mains")) == 1 }, time.Second)
+			if _, _, fault := s.Phase(); fault != "" {
+				t.Fatalf("fault = %q, want none", fault)
+			}
+		})
+	}
+}
+
+// The skip slot is subscribed (/status + /state) and listed in the watches.
+func TestSkipIfStateSubscribed(t *testing.T) {
+	s, _, _ := newPCSeq(t, 1)
+	status, state := s.Subscriptions()
+	if !contains(status, abs("power/shack-pc-mains")) || !contains(state, abs("power/shack-pc-mains")) {
+		t.Errorf("shack-pc-mains not subscribed: status=%v state=%v", status, state)
+	}
 }

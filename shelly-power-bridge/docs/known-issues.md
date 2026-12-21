@@ -49,6 +49,13 @@ draw from `/state.apower` (W) when present and the relay word (ON/OFF) until the
 publishing `apower` lights it up with no console change. The Gen1 TRX PSU plug
 reports power on its own topic (`shellies/<id>/relay/0/power`).
 
+Update 2026-12-21: **partly fixed.** `/state.apower` (whole watts) is published
+for Gen2+ plugs (`antennas`, `shack-pc-mains`); powerseq uses it as the positive
+power-off check before it cuts the PC mains (`powerseq/docs/known-issues.md`).
+`aenergy`/`voltage`/`current` are still discarded, the Gen1 TRX PSU plug has no
+`apower` (its `relay/0/power` topic is not subscribed), and `/meta` `expose`
+does not list `apower` (no Home Assistant sensor).
+
 ## [defect] Shared `client_id` is a collision trap
 
 Setting `mqtt.client_id` non-empty makes all slots share one MQTT client id. The
@@ -157,6 +164,11 @@ it, but the deployed `/state` schema has none of it. Any addition changes the
 `/state` contract — coordinate with `docs/station-integration-model.md`. (See the
 metering-gap defect above.)
 
+Decided 2026-12-21 for `apower` only: it is in `/state` (an optional field,
+rounded to whole watts so noise below 1 W does not republish, logged at Debug
+when it is the only change). The other metering fields stay out until a
+consumer needs them.
+
 ## [decision] Heartbeat false-on fix: preserve or fix — RESOLVED 2026-10-18: fixed
 
 Preserve the falsifying heartbeat behavior exactly, or fix the handler to refresh
@@ -229,16 +241,21 @@ the published value.
 
 ## [requirement] Native status edge cases
 
-- A payload that is valid JSON but lacks `output` decodes as `false` → power
-  `"off"`. Treat an announcement without an `output` key as a report of "relay
-  off" (Go's JSON zero-value behavior; the contract keeps it).
+- ~~A payload that is valid JSON but lacks `output` decodes as `false` → power
+  `"off"`.~~ **Superseded 2026-10-18:** `shelly.ParseStatus` rejects a payload
+  without `output` ("no output field"); the bridge logs it at WARN and drops it
+  with no state change. Reading a missing field as `false` would report the
+  relay off when it is on. Do not restore the zero-value behaviour.
 - The bridge logs malformed payloads (invalid JSON) at WARN and drops them with no
   state change.
 - Recovery of `device_online` comes only from a native status announce or a
   heartbeat `true`; the staleness watcher only marks offline, never online.
-- The never-heard case (no heartbeat since process start) counts as elapsed 1
-  hour, so it trips the staleness threshold on the first tick (≤10 s of startup):
-  an unknown plug must not read as online.
+- ~~The never-heard case trips the staleness threshold on the first tick (≤10 s
+  of startup).~~ **Superseded 2026-10-18:** a Shelly never heard since bridge
+  start is marked `device_online=false` ("shelly never heard") after 75 s
+  (`neverHeardAfter` in `cmd/shelly-power-bridge/main.go`, checked on the 10 s
+  watcher tick). An unknown plug still never reads as online: `device_online`
+  starts `false` and only a status announce or `<id>/online` = `true` sets it.
 
 ## [unique] Consumer context: blast radius and cascading device-link loss
 

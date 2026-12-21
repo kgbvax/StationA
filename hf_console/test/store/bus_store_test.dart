@@ -411,4 +411,80 @@ void main() {
       expect(store.stateValueAs<String>('muehle/hf/pa', 'fault'), isNull);
     });
   });
+  group('BusStore coalesced notifications', () {
+    test('default: one notification per bus message', () {
+      final store = BusStore();
+      var n = 0;
+      store.addListener(() => n++);
+      store.apply('muehle/hf/pa/state', {'mode': 'operate'}, false);
+      store.apply('muehle/hf/pa/status', 'online', false);
+      expect(n, 2);
+    });
+
+    test('coalesceNotify: the messages of one frame notify once, at the frame', () {
+      fakeAsync((async) {
+        final frames = <void Function()>[];
+        final store = BusStore(coalesceNotify: true, scheduleFrameCallback: frames.add);
+        var n = 0;
+        store.addListener(() => n++);
+        for (var i = 0; i < 5; i++) {
+          store.apply('muehle/hf/pa/state', {'fwd_w': i}, false);
+        }
+        // The state is applied at once; only the notification waits.
+        expect(store.slots['muehle/hf/pa']!.state!['fwd_w'], 4);
+        expect(n, 0);
+        expect(frames, hasLength(1));
+        frames.single();
+        expect(n, 1);
+        // The frame came first: the fallback timer was cancelled.
+        async.elapse(BusStore.notifyFallback * 2);
+        expect(n, 1);
+        // The next message schedules a new frame.
+        store.apply('muehle/hf/pa/state', {'fwd_w': 5}, false);
+        expect(frames, hasLength(2));
+      });
+    });
+
+    test('coalesceNotify: the fallback timer notifies when no frame runs', () {
+      fakeAsync((async) {
+        final frames = <void Function()>[];
+        final store = BusStore(coalesceNotify: true, scheduleFrameCallback: frames.add);
+        var n = 0;
+        store.addListener(() => n++);
+        store.apply(BusStore.workingTopic, {'ts': 1, 'device_online': true}, true);
+        store.apply('muehle/hf/auto-op/beat', {'ts': 1}, false);
+        async.elapse(BusStore.notifyFallback);
+        expect(n, 1);
+        // The late frame finds nothing pending.
+        for (final f in frames) {
+          f();
+        }
+        expect(n, 1);
+      });
+    });
+
+    test('coalesceNotify: no notification after dispose', () {
+      fakeAsync((async) {
+        final frames = <void Function()>[];
+        final store = BusStore(coalesceNotify: true, scheduleFrameCallback: frames.add);
+        store.apply('muehle/hf/pa/state', {'fwd_w': 1}, false);
+        store.dispose();
+        async.elapse(BusStore.notifyFallback * 2);
+        frames.single(); // must not throw (notifyListeners after dispose)
+      });
+    });
+  });
+
+  testWidgets('coalesceNotify with the real scheduler: one rebuild per frame', (tester) async {
+    final store = BusStore(coalesceNotify: true);
+    var n = 0;
+    store.addListener(() => n++);
+    for (var i = 0; i < 3; i++) {
+      store.apply('muehle/hf/pa/state', {'fwd_w': i}, false);
+    }
+    expect(n, 0);
+    await tester.pump();
+    expect(n, 1);
+    store.dispose();
+  });
 }

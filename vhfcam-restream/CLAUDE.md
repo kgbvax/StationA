@@ -170,7 +170,11 @@ which copies the preview's segments (see Recording):
    `1:a:0` in both sinks — until 2026-09-25 a reset in
    `buildInputsAndOverlay` silently mapped the camera audio instead;
    `TestRadioAudioIsMapped` guards it) — radio off = silence, never a
-   stalled preview. The bridge only
+   stalled preview. Every sink ffmpeg is a separate TCP client with its
+   own writer goroutine and a 500 ms queue (drop-oldest): a sink whose
+   ffmpeg stops reading gets audio gaps, but the other sinks keep their
+   constant-rate feed (review 2026-12-21 #73; before, one blocked `Write`
+   under the client lock stalled all sinks). The bridge only
    streams on demand: this app heartbeats `audio_on` (20 s cadence) to
    `radio_audio_cmd_topic` — **opt-in, default OFF** (2026-09: capture starts
    only when the page's connect button is clicked; a restart clears the

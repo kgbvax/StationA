@@ -67,15 +67,18 @@ CLI flags:
 1. `cmd/shelly-power-bridge/main.go` — flags, config load, signal ctx, one
    runtime goroutine **per `[[slot]]`**. Each `runSlot` owns its own paho client
    (with the slot LWT), a single `jobs` worker goroutine, and a link
-   watcher. On (re)connect it publishes online + `/meta` and
-   subscribes the Shelly native topics + the canonical `/cmd`. The initial
+   watcher. The paho client is set on the publisher once, before
+   `Connect` and before the jobs worker starts (paho reuses the client across
+   auto-reconnects). On (re)connect it publishes online, queues `/meta` on the
+   jobs worker and subscribes the Shelly native topics + the canonical `/cmd`. The initial
    paho `Connect()` is ctx-aware (a `tok.Wait()` bridged through a goroutine +
    `select` on `ctx.Done()`) so a SIGTERM while the broker is unreachable can
    interrupt the connect — otherwise systemd must SIGKILL after
    `TimeoutStopSec`.
 2. `internal/shelly` — wire codecs. `WireFor(generation, id)` picks the topics,
    parser and command payload per slot (gen1 | gen2). Gen2+: `StatusTopic`/`RPCTopic`, `ParseStatus`
-   (decodes `<id>/status/switch:0` `output` → canonical `on`/`off`),
+   (decodes `<id>/status/switch:0` `output` → canonical `on`/`off`, and
+   `apower` → the draw in W; Gen1 has no power reading),
    `SwitchSet` (builds the `<id>/rpc` `Switch.Set` payload). No MQTT client.
 3. `internal/bridge` — canonical `power` slot model + MQTT publishing: `/meta`
    (role `power`, capabilities `fail_safe` + `feeds`, `expose` `power`
@@ -118,6 +121,8 @@ muehle/power/<slot>/cmd      retained   set_power intent (bus → bridge); self-
 
 `/state` is a single retained JSON document: `power` (`on`/`off`, the **actual**
 relay position read back from the Shelly), `device_online`, `error,omitempty`,
+`apower,omitempty` (Gen2+ draw in whole watts; absent while the device is
+offline; powerseq waits on it before it cuts the PC mains),
 plus an RFC3339 `ts`. `/cmd` is **retained** (the self-healing steady-state
 exception, model §8): a power slot holds an on/off intent, and the broker
 replays the last command on every reconnect so the bridge re-applies it. The

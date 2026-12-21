@@ -136,7 +136,7 @@ func cmdRun(args []string, log *slog.Logger) error {
 	b := fs.String("b", "port6:Fan dipole", "compared antenna port:label")
 	block := fs.Int("block", 20, "FT8 slots per antenna before switching, 20 = 5 min (even number keeps both slot parities)")
 	dur := fs.Duration("duration", 90*time.Minute, "run length")
-	out := fs.String("out", "antcompare-"+time.Now().UTC().Format("20060102-1504")+".jsonl", "session file (appended)")
+	out := fs.String("out", "antcompare-"+time.Now().UTC().Format("20060102-1504")+".jsonl", "session file (new; an existing file is refused)")
 	_ = fs.Parse(args)
 
 	cfg := run.Config{Prefix: *prefix, Band: *band, Block: *block, Duration: *dur}
@@ -154,7 +154,7 @@ func cmdRun(args []string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	w, err := session.Create(*out)
+	w, err := session.CreateNew(*out)
 	if err != nil {
 		return err
 	}

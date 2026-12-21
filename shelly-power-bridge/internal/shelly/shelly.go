@@ -35,6 +35,8 @@ type SwitchStatus struct {
 	Aenergy Energy  `json:"aenergy,omitempty"`
 	Voltage float64 `json:"voltage,omitempty"`
 	Current float64 `json:"current,omitempty"`
+	// HasApower: the payload carried apower (a 0 W reading is a real value).
+	HasApower bool `json:"-"`
 }
 
 // Energy is the switch's `aenergy` object. Real firmware sends an object
@@ -50,7 +52,8 @@ type Energy struct {
 func ParseStatus(payload []byte) (SwitchStatus, string, error) {
 	var raw struct {
 		SwitchStatus
-		Output *bool `json:"output"`
+		Output *bool    `json:"output"`
+		Apower *float64 `json:"apower"`
 	}
 	if err := json.Unmarshal(payload, &raw); err != nil {
 		return SwitchStatus{}, "", fmt.Errorf("decode switch:0: %w", err)
@@ -60,6 +63,9 @@ func ParseStatus(payload []byte) (SwitchStatus, string, error) {
 	}
 	s := raw.SwitchStatus
 	s.Output = *raw.Output
+	if raw.Apower != nil {
+		s.Apower, s.HasApower = *raw.Apower, true
+	}
 	if s.Output {
 		return s, "on", nil
 	}

@@ -110,7 +110,11 @@ The unit binds HTTP to `0.0.0.0:8090` (config `http_addr`), so the browser reach
 the Pi); scmino had none at the time, so the 2026-10-02 move copied
 `/etc/testui/{config.toml,testui.env}` from shari instead. `/api/publish` + `/api/clear` are
 unauthenticated — this is intentional for the trusted home LAN; do not deploy this default
-onto an untrusted network without an auth layer / reverse proxy. Config + env are seed-once,
+onto an untrusted network without an auth layer / reverse proxy. Both POST routes do
+reject cross-site requests from a web page in the operator's browser (CSRF): the body must
+be sent as `Content-Type: application/json` (else 415), and an `Origin` header, when
+present, must match the request host (else 403). curl without `Origin` still works; a
+reverse proxy in front would have to keep the `Host` header. Config + env are seed-once,
 like the bridges.
 
 There is no live-broker test (creds live on the device). The HTTP/SSE/tree/handler/config

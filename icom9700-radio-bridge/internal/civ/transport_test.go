@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -360,5 +361,63 @@ func TestLocalSIDDerivation(t *testing.T) {
 	sid := uint64(binary.BigEndian.Uint32(ip))<<16 | uint64(50002&0xffff)
 	if sid != want {
 		t.Fatalf("sid = %012x, want %012x", sid, want)
+	}
+}
+
+// warnCounter is a slog handler that counts Warn-or-worse records whose
+// message contains sub.
+type warnCounter struct {
+	sub string
+	mu  *sync.Mutex
+	n   *int
+}
+
+func (h warnCounter) Enabled(context.Context, slog.Level) bool { return true }
+func (h warnCounter) Handle(_ context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelWarn && strings.Contains(r.Message, h.sub) {
+		h.mu.Lock()
+		*h.n++
+		h.mu.Unlock()
+	}
+	return nil
+}
+func (h warnCounter) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h warnCounter) WithGroup(string) slog.Handler      { return h }
+
+// TestControlQueueDrainedAfterDial: after the handshake nothing waits on the
+// control read queue, so unconsumed control packets (a success 0x50 status,
+// conninfo, unknown types) must be drained instead of filling the queue and
+// logging a "civ read queue full" Warn per packet (review 2026-12-21 #74).
+func TestControlQueueDrainedAfterDial(t *testing.T) {
+	f := NewFakeRadio(t)
+	o := fastOptions(f)
+	var mu sync.Mutex
+	var warns int
+	o.Logger = slog.New(warnCounter{sub: "read queue full", mu: &mu, n: &warns})
+	cli := dialFake(t, f, o)
+
+	// A success 0x50 status: handleControlPacket leaves it unconsumed.
+	status := make([]byte, 80)
+	copy(status, sigStatus)
+	for i := 0; i < 3*readQueueLen; i++ {
+		if err := f.SendControl(status); err != nil {
+			t.Fatalf("SendControl: %v", err)
+		}
+		if i%64 == 63 {
+			time.Sleep(5 * time.Millisecond) // let the socket keep up
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	mu.Lock()
+	n := warns
+	mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d 'civ read queue full' warnings after the handshake, want 0", n)
+	}
+	select {
+	case err := <-cli.Lost:
+		t.Fatalf("session lost: %v", err)
+	default:
 	}
 }

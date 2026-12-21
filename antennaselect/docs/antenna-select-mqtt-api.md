@@ -364,7 +364,10 @@ defaults). The `set_inline` vocabulary matches tgxl-tuner-bridge's `/cmd` contra
 | `muehle/hf/<idle.hold_slots[i]>/status` | holder liveness (its LWT) — a station hold is live only while `online` |
 | `muehle/hf/<idle.hold_slots[i]>/state` | `station_hold`, `hold_until` (`holder`, `reason`: logs only) — a live hold is presence (idle-timeout input); `recorder` (bmrec) at Mühle |
 
-**Emits:** `muehle/hf/ant-switch/cmd` (`select`); `muehle/hf/<band_follow.slot>/cmd`
+**Emits:** `muehle/hf/ant-switch/cmd` (`select`, retained; sent at once for a new target or
+a new position reported by the switch; while the switch keeps reporting the same other
+position, for example offline with a stale retained `/state`, re-sent at most every 30 s with
+one Warn per streak); `muehle/hf/<band_follow.slot>/cmd`
 (`frequency`, while the followed antenna is selected and no antenna-mode lock is active —
 `ant-ctrl` at Mühle; re-sent unchanged on unlock);
 `muehle/hf/<pa_follow.slot>/cmd` (`set_band`, not retained — `pa` at Mühle, while the

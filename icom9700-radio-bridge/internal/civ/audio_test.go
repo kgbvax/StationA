@@ -160,6 +160,14 @@ func TestAudioGapHealed(t *testing.T) {
 // TestAudioFloodBounded: a datagram flood must not wedge delivery, grow the
 // queues unboundedly or end the session — after the flood the client still
 // delivers fresh audio.
+//
+// The flood overruns the socket and the read queue (more so under -race),
+// so any single datagram may be lost for good, and draining the resulting
+// gaps takes a while. The test therefore keeps sending fresh marked chunks
+// after the flood until one arrives, and asserts boundedness (no session
+// loss, delivery resumes) rather than the arrival of one specific datagram
+// (review 2026-12-21 #70: the old single-datagram version was flaky under
+// -race).
 func TestAudioFloodBounded(t *testing.T) {
 	cli, audio := openFakeAudio(t)
 
@@ -169,8 +177,11 @@ func TestAudioFloodBounded(t *testing.T) {
 	}
 	fresh := make([]byte, 556)
 	fresh[0] = 0x42
-	audio.Send(3001, fresh)
-	deadline := time.After(3 * time.Second)
+	seq := uint16(3001)
+	audio.Send(seq, fresh)
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(15 * time.Second)
 	for {
 		select {
 		case got := <-cli.AudioFrames():
@@ -182,8 +193,13 @@ func TestAudioFloodBounded(t *testing.T) {
 				}
 				return
 			}
+		case err := <-cli.Lost:
+			t.Fatalf("session lost under flood: %v", err)
+		case <-tick.C:
+			seq++
+			audio.Send(seq, fresh)
 		case <-deadline:
-			t.Fatal("fresh chunk never arrived after the flood")
+			t.Fatalf("no fresh chunk arrived after the flood (sent up to seq %d)", seq)
 		}
 	}
 }

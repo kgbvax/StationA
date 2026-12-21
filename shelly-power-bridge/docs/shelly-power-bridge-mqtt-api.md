@@ -130,7 +130,8 @@ for unchanged telemetry). Not published while the bridge client is disconnected
 {
   "ts": "2026-07-14T18:42:01Z",
   "power": "on",
-  "device_online": true
+  "device_online": true,
+  "apower": 84
 }
 ```
 
@@ -151,6 +152,7 @@ When the Shelly goes away (its last will `<id>/online` = `false`):
 | `power` | `on` \| `off` | the **actual** relay position, read back from the Shelly's native announce (not the last command) |
 | `device_online` | bool | Shelly reachability: follows `<id>/online` (`true` on connect, `false` = its last will); a status announce also sets it true |
 | `error` | string, omitempty | reason the device was marked offline |
+| `apower` | number (W), omitempty | active power draw, rounded to whole watts (since 2026-12-21). Gen2+ plugs only (from `apower` in the status announce); absent for a Gen1 plug, before the first reading and while `device_online` is `false`. `0` is a real reading. A change of the rounded value republishes `/state`. powerseq reads it on `shack-pc-mains` (`wait-pc-power-off`) |
 
 `power` reflects the **actual** relay position, confirmed by the Shelly's own
 native status announce — never an open-loop assumption from the last `/cmd`.
@@ -196,7 +198,7 @@ from the `[[slot]]` config.
 
 | Topic | Direction | Payload | Used for |
 |-------|-----------|---------|----------|
-| `<shelly_id>/status/switch:0` | Shelly → bridge | `{"output":true,"apower":…,"aenergy":{"total":…}}` | canonical `power` + `device_online=true` (needs "Generic status update over MQTT" on the plug) |
+| `<shelly_id>/status/switch:0` | Shelly → bridge | `{"output":true,"apower":…,"aenergy":{"total":…}}` | canonical `power` + `apower` + `device_online=true` (needs "Generic status update over MQTT" on the plug) |
 | `<shelly_id>/online` | Shelly → broker | `true` / `false` | `device_online` only — never `power`; retained `true` on connect, `false` is the Shelly's last will |
 | `<shelly_id>/rpc` | bridge → Shelly | `Switch.Set` RPC | drive relay 0 on `set_power` |
 

@@ -256,7 +256,7 @@ is one of five kinds:
 |------|--------|--------|
 | `cmd` | emit a retained `/cmd` to a slot | `slot`, `action`, `value` (string), `retain?` (default true) |
 | `wait_status` | wait until every listed slot's `/status` == `state` (`online` is two-layer since 2026-10-18: `/state.device_online` must not be `false` either) | `slots` (AND), `state?` (`online`\|`offline`, default `online`), `hold_ms?`, `timeout_s?` |
-| `wait_state` | wait until a slot's `/state` field == `value` | `slot`, `field`, `value`, `fresh?`, `fail_value?`, `hold_ms?`, `timeout_s?` |
+| `wait_state` | wait until a slot's `/state` field == `value` (or is a number below `below`) | `slot`, `field`, `value` or `below`, `fresh?`, `fail_value?`, `absent_ok?`, `hold_ms?`, `timeout_s?` |
 | `delay` | sleep a fixed duration | `duration_s` (literal) **or** `duration` (`network`\|`stagger`, refs `[timing]`) |
 | `wol` | send a Wake-on-LAN magic packet (UDP) | `mac`, `broadcast?` (`host:port`, default `255.255.255.255:9`), `poke?` (`host:port`, one TCP connect after the packet) |
 
@@ -284,8 +284,24 @@ field takes that value, with the reason `<field>=<v>`. A `wait_state` failure
 or timeout names the `<field>_error` sibling when the `/state` has one, e.g.
 `program_wsjtx=failed (program_wsjtx_error=no window)`.
 
+`wait_state` options `below` and `absent_ok` (2026-12-21): `below = <number>`
+passes when the field is a number below it (it replaces `value` and does not
+combine with `value`, `fail_value` or `fresh`). `absent_ok = true` passes the
+step, with a warning in the journal, when the slot is not live or its `/state`
+has no such field: the check is skipped when its signal is missing, it does
+not fail (not with `fresh`).
+
+Every step kind takes the optional `skip_if_state = { slot = "...", field =
+"...", value = "..." }` (2026-12-21): the step is skipped (logged at Info, no
+`/state` step change) when that slot is live (`/status` online and
+`/state.device_online` not `false`) and its `/state` field equals `value`. A slot
+that is not live never skips a step. `value` must not be empty. The slot's
+`/status` and `/state` are subscribed.
+
 `hold_ms` is optional (omitted → `[timing].default_hold_ms`; an **explicit `0`
-means edge-triggered** even when a default hold is set). `timeout_s` is optional
+means edge-triggered** even when a default hold is set) and **must be >= 0**.
+The hold (explicit or default) **must be shorter than the step timeout**, or
+the wait could never pass. `timeout_s` is optional
 (nil → `[timing].step_timeout_s`) and **must be > 0** if given. `duration_s`
 (literal delay) **must be > 0** if given. `wait_status` `slots` entries must
 each be non-empty. All of these are validated at load (fail fast, never at
@@ -334,12 +350,25 @@ Then the shack PC (2026-12-02):
 | `wait-pc-online` | `wait_status` | `power/shack-pc` `/status` = `online` (180 s) |
 | `pc-shutdown` | `cmd` | `power/shack-pc` `shutdown`, **not retained** |
 | `wait-pc-off` | `wait_status` | `power/shack-pc` `/status` = `offline`, held 150 s without a break (300 s) |
+| `wait-pc-power-off` | `wait_state` | `power/shack-pc-mains` `/state.apower` below 10 W, held 20 s (600 s), `absent_ok` |
 | `pc-mains-off` | `cmd` | `power/shack-pc-mains` `set_power` `off` |
 
+The first four steps carry `skip_if_state = { slot = "power/shack-pc-mains",
+field = "power", value = "off" }`: a `stop` on a station that is already off
+(PC mains off, reported by a live shelly-power-bridge) skips them and ends
+`idle` without a fault. Without that live report they run.
+
 Cutting mains of a running Windows is a hard power-off, so the mains go off
-only after the agent confirmed the shutdown. The agent goes offline only after
+only after the agent confirmed the shutdown and the plug reads the PC as off.
+The agent goes offline only after
 Windows accepted the shutdown, and it reconnects after 90 s when a program
 cancels it. The 150 s hold is longer, so a cancelled shutdown faults the stop.
+The agent goes offline at logoff, early in the Windows shutdown, so
+`wait-pc-power-off` waits for the plug's power reading as the positive check:
+a PC that keeps drawing 10 W or more for 600 s faults the stop with the PC
+mains on. Without a live `apower` (an older shelly-power-bridge, the bridge or
+plug offline) the step passes with a warning and the 150 s hold is the only
+guard, as before 2026-12-21. The 10 W threshold is not measured yet.
 The agent has no idle guard for `shutdown`: it shuts bwpc down also while
 someone uses it. If `ExitWindowsEx` fails, `wait-pc-off` times out, the stop
 ends with a fault, and the PC mains stay on.
@@ -393,9 +422,10 @@ Configured with an `[idle]` block; omit all three to disable.
   starts (a `start`/`stop` from the operator still works). When the hold ends
   a fresh `settle_s` window starts, so the readback step when antmode switches
   the power back off is not activity either. The end of a hold also restarts
-  the idle-shutdown clock (watch changes during a hold are not counted, and a
-  maintenance hold can last hours with the operator on site), so the idle
-  shutdown comes `shutdown_minutes` after the hold ends at the earliest. A
+  both idle clocks (watch changes during a hold are not counted, and a
+  maintenance hold can last hours with the operator on site): standby comes
+  `timeout_minutes` and the idle shutdown `shutdown_minutes` after the hold
+  ends at the earliest (the standby clock since 2026-12-21). A
   standby or wake that became due during the hold runs after it. After a
   broker (re)connect the idle logic waits up to 3 s for the retained ant-mode
   `/state` (a borrow can start while powerseq is disconnected). Reading
@@ -491,7 +521,8 @@ command.
 Subscriptions are **derived from the configured sequence** (not hard-coded): the
 `/status` of every slot any step references (a `cmd`, `wait_status`, or
 `wait_state` target), plus the `/state` of every `wait_state` target and every
-`wait_status` `online` target (for its `device_online`), plus the
+`wait_status` `online` target (for its `device_online`), plus the `/status`
+and `/state` of every `skip_if_state` slot, plus the
 sequencer's own `/cmd`. For the default §7.1 sequence this yields:
 
 | Topic | Used for |
@@ -503,7 +534,7 @@ sequencer's own `/cmd`. For the default §7.1 sequence this yields:
 | `muehle/hf/pa/status` | `wait-pa-power-on` liveness precondition |
 | `muehle/hf/pa/state` | `wait-pa-power-on` (`.power` = `on`) |
 | `muehle/power/antennas/status` | observability (controlled slot) |
-| `muehle/power/shack-pc-mains/status` | observability (controlled slot) |
+| `muehle/power/shack-pc-mains/status` + `/state` | controlled slot; `/state.power` for the PC-step `skip_if_state`, `/state.apower` for `wait-pc-power-off` |
 | `muehle/power/shack-pc/status` | observability (standby `pc-sleep` target) |
 | `muehle/hf/antenna-select/status` + `/state` | idle standby trigger (`activity`, `last_activity`) |
 | `muehle/uhf/radio/…`, `muehle/uhf/az-rotator/…`, `muehle/uhf/el-rotator/…` (`/status` + `/state`) | `[[idle.watch]]` activity sources |

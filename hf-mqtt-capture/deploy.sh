@@ -93,10 +93,10 @@ Group=${SERVICE_USER}
 ConfigurationDirectory=${SERVICE_NAME}
 # Hardening. This service only connects to MQTT and writes logs.
 NoNewPrivileges=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-# Allow writing the log directory.
+# Allow writing the log directory (the only writable path under strict).
 ReadWritePaths=${LOG_DIR}
 
 [Install]

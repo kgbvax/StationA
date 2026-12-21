@@ -24,6 +24,9 @@ func TestWireForGen1(t *testing.T) {
 	if string(w.Command(true)) != "on" || string(w.Command(false)) != "off" {
 		t.Error("gen1 command payloads must be on/off")
 	}
+	if w.ParseApower != nil {
+		t.Error("gen1 relay announce carries no power reading")
+	}
 }
 
 func TestWireForGen2Default(t *testing.T) {
@@ -38,6 +41,15 @@ func TestWireForGen2Default(t *testing.T) {
 	}
 	if got, err := w.ParseStatus([]byte(`{"output":false}`)); err != nil || got != "off" {
 		t.Errorf("gen2 parse = %q, %v", got, err)
+	}
+	if v, ok := w.ParseApower([]byte(`{"output":false,"apower":0}`)); !ok || v != 0 {
+		t.Errorf("gen2 apower 0 = %v, %v; want 0, true", v, ok)
+	}
+	if v, ok := w.ParseApower([]byte(`{"output":true,"apower":42.5}`)); !ok || v != 42.5 {
+		t.Errorf("gen2 apower = %v, %v; want 42.5, true", v, ok)
+	}
+	if _, ok := w.ParseApower([]byte(`{"output":true}`)); ok {
+		t.Error("gen2 apower without the field must report ok=false")
 	}
 }
 

@@ -135,8 +135,9 @@ Group=${SERVICE_USER}
 # systemd manages /etc/beamsteer (created 0755, owned by the service user).
 ConfigurationDirectory=${SERVICE_NAME}
 # Hardening. No serial/USB devices; the PstRotator UDP port is unprivileged.
+# It writes no files, so ProtectSystem=strict needs no ReadWritePaths.
 NoNewPrivileges=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 

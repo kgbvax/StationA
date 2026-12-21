@@ -181,3 +181,45 @@ func TestPublishBodyTooLarge(t *testing.T) {
 		t.Errorf("no publish should have happened, calls=%d", m.calls)
 	}
 }
+
+// TestPostCSRFGuard asserts the POST routes reject a cross-site "simple" request
+// (text/plain, no preflight) and a foreign Origin, and accept a same-origin JSON request
+// and a JSON request without an Origin header (curl).
+func TestPostCSRFGuard(t *testing.T) {
+	body := `{"topic":"muehle/hf/radio/state","payload":{"a":1},"retain":true}`
+	cases := []struct {
+		name   string
+		path   string
+		ctype  string
+		origin string
+		want   int
+	}{
+		{"text/plain publish", "/api/publish", "text/plain", "", http.StatusUnsupportedMediaType},
+		{"no content-type clear", "/api/clear", "", "", http.StatusUnsupportedMediaType},
+		{"foreign origin publish", "/api/publish", "application/json", "http://evil.example", http.StatusForbidden},
+		{"foreign origin clear", "/api/clear", "application/json", "http://evil.example", http.StatusForbidden},
+		{"null origin", "/api/publish", "application/json", "null", http.StatusForbidden},
+		{"same origin", "/api/publish", "application/json; charset=utf-8", "http://scmino:8090", http.StatusOK},
+		{"no origin (curl)", "/api/publish", "application/json", "", http.StatusOK},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, m := newTestServer()
+			req := httptest.NewRequest(http.MethodPost, "http://scmino:8090"+c.path, strings.NewReader(body))
+			if c.ctype != "" {
+				req.Header.Set("Content-Type", c.ctype)
+			}
+			if c.origin != "" {
+				req.Header.Set("Origin", c.origin)
+			}
+			rec := httptest.NewRecorder()
+			s.Routes().ServeHTTP(rec, req)
+			if rec.Code != c.want {
+				t.Fatalf("code = %d, want %d (body %s)", rec.Code, c.want, rec.Body.String())
+			}
+			if c.want != http.StatusOK && m.calls != 0 {
+				t.Errorf("rejected request published, calls=%d", m.calls)
+			}
+		})
+	}
+}

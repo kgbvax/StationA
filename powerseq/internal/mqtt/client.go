@@ -324,6 +324,8 @@ func toSeqSteps(cs []config.Step) []seq.Step {
 			Field:     st.Field,
 			Fresh:     st.Fresh,
 			FailValue: st.FailValue,
+			Below:     st.Below,
+			AbsentOK:  st.AbsentOK,
 			HoldMs:    st.HoldMs,
 			TimeoutS:  st.TimeoutS,
 			DurationS: st.DurationS,
@@ -331,6 +333,9 @@ func toSeqSteps(cs []config.Step) []seq.Step {
 			MAC:       st.MAC,
 			Broadcast: st.Broadcast,
 			Poke:      st.Poke,
+		}
+		if c := st.SkipIfState; c != nil {
+			out[i].SkipIfState = &seq.StateCond{Slot: c.Slot, Field: c.Field, Value: c.Value}
 		}
 	}
 	return out

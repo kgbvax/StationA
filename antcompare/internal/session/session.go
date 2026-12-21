@@ -6,8 +6,11 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"os"
 	"sort"
 	"sync"
@@ -137,6 +140,19 @@ func Create(path string) (*Writer, error) {
 	return &Writer{f: f}, nil
 }
 
+// CreateNew creates path (0644) for a new run and fails if the file exists, so two
+// runs never share one session file.
+func CreateNew(path string) (*Writer, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return nil, fmt.Errorf("session file %s exists: choose another -out", path)
+		}
+		return nil, err
+	}
+	return &Writer{f: f}, nil
+}
+
 // Write appends one event and syncs it, so a crash loses nothing already seen.
 func (w *Writer) Write(e Event) error {
 	b, err := json.Marshal(e)
@@ -154,25 +170,36 @@ func (w *Writer) Write(e Event) error {
 // Close closes the file.
 func (w *Writer) Close() error { return w.f.Close() }
 
-// Read parses a JSONL session, sorted by time.
+// Read parses a JSONL session, sorted by time. A last line that does not parse
+// (a write cut off by a crash, a power loss or a full disk) is dropped with a
+// warning; a broken line with more events after it is an error.
 func Read(r io.Reader) ([]Event, error) {
 	var out []Event
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	line := 0
+	var badErr error // the last unparsable line, an error only if more lines follow
+	badLine := 0
 	for sc.Scan() {
 		line++
 		if len(sc.Bytes()) == 0 {
 			continue
 		}
+		if badErr != nil {
+			return nil, fmt.Errorf("line %d: %w", badLine, badErr)
+		}
 		var e Event
 		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
-			return nil, fmt.Errorf("line %d: %w", line, err)
+			badErr, badLine = err, line
+			continue
 		}
 		out = append(out, e)
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
+	}
+	if badErr != nil {
+		slog.Warn("session: dropped unparsable last line (cut-off write)", "line", badLine, "err", badErr)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].T.Before(out[j].T) })
 	return out, nil

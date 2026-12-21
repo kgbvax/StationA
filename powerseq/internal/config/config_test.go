@@ -247,8 +247,8 @@ func TestExampleFileDecodesAndValidates(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate example: %v", err)
 	}
-	if len(cfg.Startup) != 11 || len(cfg.Shutdown) != 12 {
-		t.Errorf("example sequence = %d/%d steps, want 11/12", len(cfg.Startup), len(cfg.Shutdown))
+	if len(cfg.Startup) != 11 || len(cfg.Shutdown) != 13 {
+		t.Errorf("example sequence = %d/%d steps, want 11/13", len(cfg.Startup), len(cfg.Shutdown))
 	}
 	if cfg.Idle.ShutdownMinutes != 120 || len(cfg.IdleShutdown) != 8 {
 		t.Errorf("example idle shutdown = %d min / %d steps, want 120 / 8", cfg.Idle.ShutdownMinutes, len(cfg.IdleShutdown))
@@ -271,26 +271,36 @@ func TestExampleFileDecodesAndValidates(t *testing.T) {
 		}
 	}
 	// The shack PC plug is switched off only by the manual shutdown, as its
-	// last step, after the PC shut down and stayed offline longer than the
-	// agent's 90 s reconnect after a cancelled shutdown: cutting mains of a
-	// running Windows is a hard power-off.
+	// last step, after the PC shut down, stayed offline longer than the
+	// agent's 90 s reconnect after a cancelled shutdown, and the plug read the
+	// PC as off: cutting mains of a running Windows is a hard power-off.
 	var tail []string
-	for _, st := range cfg.Shutdown[len(cfg.Shutdown)-5:] {
+	for _, st := range cfg.Shutdown[len(cfg.Shutdown)-6:] {
 		tail = append(tail, st.Name)
 	}
-	if got := strings.Join(tail, " "); got != "pc-wake wait-pc-online pc-shutdown wait-pc-off pc-mains-off" {
+	if got := strings.Join(tail, " "); got != "pc-wake wait-pc-online pc-shutdown wait-pc-off wait-pc-power-off pc-mains-off" {
 		t.Errorf("shutdown tail = %s", got)
 	}
-	off := cfg.Shutdown[len(cfg.Shutdown)-2]
+	pw := cfg.Shutdown[len(cfg.Shutdown)-2]
+	if pw.Kind != KindWaitState || pw.Slot != "power/shack-pc-mains" || pw.Field != "apower" || pw.Below == nil || !pw.AbsentOK {
+		t.Errorf("wait-pc-power-off = %+v, want apower below N on power/shack-pc-mains, absent_ok", pw)
+	}
+	off := cfg.Shutdown[len(cfg.Shutdown)-3]
 	if off.State != "offline" || off.HoldMs == nil || *off.HoldMs < 120000 || off.Slots[0] != "power/shack-pc" {
 		t.Errorf("wait-pc-off = %+v, want power/shack-pc offline held >= 120 s", off)
 	}
-	if sd := cfg.Shutdown[len(cfg.Shutdown)-3]; sd.Action != "shutdown" || sd.Retain == nil || *sd.Retain {
+	if sd := cfg.Shutdown[len(cfg.Shutdown)-4]; sd.Action != "shutdown" || sd.Retain == nil || *sd.Retain {
 		t.Errorf("pc-shutdown = %+v, want action shutdown, retain=false", sd)
 	}
+	// A stop on a station that is already off skips the PC steps.
+	for _, st := range cfg.Shutdown[len(cfg.Shutdown)-6 : len(cfg.Shutdown)-2] {
+		if c := st.SkipIfState; c == nil || c.Slot != "power/shack-pc-mains" || c.Field != "power" || c.Value != "off" {
+			t.Errorf("%s: skip_if_state = %+v, want power/shack-pc-mains power=off", st.Name, c)
+		}
+	}
 	for i, st := range cfg.Shutdown[:len(cfg.Shutdown)-1] {
-		if st.Slot == "power/shack-pc-mains" {
-			t.Errorf("shutdown step %d %q touches the PC mains before the last step", i, st.Name)
+		if st.Slot == "power/shack-pc-mains" && st.Kind == KindCmd {
+			t.Errorf("shutdown step %d %q switches the PC mains before the last step", i, st.Name)
 		}
 	}
 	for name, steps := range map[string][]Step{"idle_shutdown": cfg.IdleShutdown, "standby": cfg.Standby, "wake": cfg.Wake} {
@@ -539,5 +549,67 @@ func TestExampleAutoStart(t *testing.T) {
 	}
 	if cfg.AutoStart[0].Kind != KindWOL || cfg.AutoStart[0].Poke == "" {
 		t.Errorf("first auto_start step = %+v, want the bwpc wol with poke", cfg.AutoStart[0])
+	}
+}
+
+// A negative hold_ms turns the debounce into an edge trigger (the wait-pc-off
+// hold guards the PC mains cut), and a hold not shorter than the step timeout
+// can never pass. Both are rejected at load, for an explicit timeout_s and for
+// the [timing] default.
+func TestValidateWaitHold(t *testing.T) {
+	ip := func(v int) *int { return &v }
+	cases := []struct {
+		name    string
+		step    Step
+		timing  func(*TimingConfig)
+		wantErr bool
+	}{
+		{"negative hold", Step{Name: "w", Kind: KindWaitStatus, Slots: []string{"power/shack-pc"}, State: "offline", HoldMs: ip(-150000), TimeoutS: ip(300)}, nil, true},
+		{"hold equals timeout", Step{Name: "w", Kind: KindWaitStatus, Slots: []string{"power/shack-pc"}, HoldMs: ip(300000), TimeoutS: ip(300)}, nil, true},
+		{"hold above default timeout", Step{Name: "w", Kind: KindWaitStatus, Slots: []string{"power/shack-pc"}, HoldMs: ip(150000)}, nil, true},
+		{"default hold above timeout", Step{Name: "w", Kind: KindWaitState, Slot: "hf/pa", Field: "power", Value: "on", TimeoutS: ip(5)}, func(t *TimingConfig) { t.DefaultHoldMs = 5000 }, true},
+		{"wait_state negative hold", Step{Name: "w", Kind: KindWaitState, Slot: "hf/pa", Field: "power", Value: "on", HoldMs: ip(-1)}, nil, true},
+		{"hold below timeout", Step{Name: "w", Kind: KindWaitStatus, Slots: []string{"power/shack-pc"}, State: "offline", HoldMs: ip(150000), TimeoutS: ip(300)}, nil, false},
+		{"edge triggered", Step{Name: "w", Kind: KindWaitStatus, Slots: []string{"power/shack-pc"}, HoldMs: ip(0)}, nil, false},
+	}
+	for _, tc := range cases {
+		cfg := validConfig()
+		if tc.timing != nil {
+			tc.timing(&cfg.Timing)
+		}
+		cfg.Shutdown = append(append([]Step{}, cfg.Shutdown...), tc.step)
+		err := cfg.Validate()
+		if (err != nil) != tc.wantErr {
+			t.Errorf("%s: Validate = %v, wantErr %v", tc.name, err, tc.wantErr)
+		}
+	}
+}
+
+// skip_if_state needs slot, field and a non-empty value (an empty value would
+// match an absent field); below and absent_ok are wait_state options, and
+// below replaces value.
+func TestValidateSkipIfAndBelow(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	cases := []struct {
+		name    string
+		step    Step
+		wantErr bool
+	}{
+		{"skip ok", Step{Name: "w", Kind: KindCmd, Slot: "power/shack-pc", Action: "shutdown", Value: "now", SkipIfState: &StateCond{Slot: "power/shack-pc-mains", Field: "power", Value: "off"}}, false},
+		{"skip empty value", Step{Name: "w", Kind: KindCmd, Slot: "power/shack-pc", Action: "shutdown", Value: "now", SkipIfState: &StateCond{Slot: "power/shack-pc-mains", Field: "power"}}, true},
+		{"skip no slot", Step{Name: "w", Kind: KindCmd, Slot: "power/shack-pc", Action: "shutdown", Value: "now", SkipIfState: &StateCond{Field: "power", Value: "off"}}, true},
+		{"below ok", Step{Name: "w", Kind: KindWaitState, Slot: "power/shack-pc-mains", Field: "apower", Below: f(10), AbsentOK: true}, false},
+		{"below with value", Step{Name: "w", Kind: KindWaitState, Slot: "power/shack-pc-mains", Field: "apower", Value: "0", Below: f(10)}, true},
+		{"below on wait_status", Step{Name: "w", Kind: KindWaitStatus, Slots: []string{"power/shack-pc"}, Below: f(10)}, true},
+		{"absent_ok on cmd", Step{Name: "w", Kind: KindCmd, Slot: "x", Action: "y", Value: "z", AbsentOK: true}, true},
+		{"absent_ok with fresh", Step{Name: "w", Kind: KindWaitState, Slot: "power/shack-pc", Field: "program_x", Value: "ready", Fresh: true, AbsentOK: true}, true},
+	}
+	for _, tc := range cases {
+		cfg := validConfig()
+		cfg.Shutdown = append(append([]Step{}, cfg.Shutdown...), tc.step)
+		err := cfg.Validate()
+		if (err != nil) != tc.wantErr {
+			t.Errorf("%s: Validate = %v, wantErr %v", tc.name, err, tc.wantErr)
+		}
 	}
 }

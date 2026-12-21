@@ -163,9 +163,9 @@ func (m *MockDevice) FailReads(n int) {
 
 // FailNextW scripts the NEXT W goto write to fail (a dead port mid-flush).
 // Unlike FailWrites, which consumes the fault on the next write whatever it
-// is, this survives intervening poll traffic — a test can stage a readback
-// that triggers a deferred-target flush and pin the flush itself as the
-// casualty. The failed command is not logged and does not move the axes.
+// is, this survives intervening poll traffic, so a test can let polls run
+// and still make the goto write itself the casualty. The failed command is
+// not logged and does not move the axes.
 func (m *MockDevice) FailNextW() {
 	m.mu.Lock()
 	defer m.mu.Unlock()

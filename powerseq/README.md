@@ -24,8 +24,9 @@ The default sequence (model §7.1, shipped in `config.example.toml`):
 wait `hf/switch` online → `hf/switch` trx on → 1 s → `hf/switch` pa on →
 `power/antennas` on → wait `hf/radio` online → wait `hf/pa` power on.
 **Shutdown** is the reverse with short staggers for inrush
-then a bwpc shutdown and, once bwpc stayed offline 150 s, `power/shack-pc-mains`
-off.
+then a bwpc shutdown and, once bwpc stayed offline 150 s and its plug reads
+less than 10 W, `power/shack-pc-mains` off (the PC steps are skipped when the
+PC mains are already off).
 
 See `CLAUDE.md` for architecture and `docs/powerseq-mqtt-api.md` for the
 on-the-wire contract. Shared conventions live in `../docs/`.

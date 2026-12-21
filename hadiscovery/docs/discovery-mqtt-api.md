@@ -249,7 +249,9 @@ restart; ubctrl did). A single central consumer makes rebirth uniform across all
   cleared. A byte-identical re-delivery logs nothing.
 - **No expose block:** a slot that publishes `/meta` without `expose` gets a single
   `binary_sensor` diagnostic entity (object id `online`) reading `<addr>/status`, tagged
-  `entity_category: diagnostic`, so it is at least visible in HA as a liveness device.
+  `entity_category: diagnostic`, so it is at least visible in HA as a liveness device. It
+  has no `availability` block, so it reads `off` (not `unavailable`) when the slot
+  publishes `offline`.
 
 ---
 

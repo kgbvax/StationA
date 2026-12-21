@@ -6,6 +6,7 @@ package bridge
 
 import (
 	"encoding/json"
+	"math"
 	"sync"
 	"time"
 
@@ -51,6 +52,11 @@ type powerState struct {
 	Power        string `json:"power"` // on | off (actual, read back from the Shelly)
 	DeviceOnline bool   `json:"device_online"`
 	Error        string `json:"error,omitempty"`
+	// apower is the active power draw in whole watts, valid when hasApower
+	// (Gen2+ only). Published as /state.apower by stateEnvelope; kept as
+	// plain values so the change dedup (st != b.last) compares them.
+	apower    float64
+	hasApower bool
 }
 
 // metaPayload is the JSON shape published to <slot>/meta (retained birth cert).
@@ -176,7 +182,10 @@ func (b *SlotBridge) PublishMeta() {
 // publishes the retained /state snapshot if it changed. device_online is set
 // true: a native status announce means the Shelly is reachable. The native
 // status announce IS the power observation, so this is the single entry point.
-func (b *SlotBridge) HandleTelemetry(power string) {
+// apower is the announce's power draw in W (nil = the announce has none, the
+// last reading stays); it is rounded to whole watts, so noise below 1 W does
+// not republish /state.
+func (b *SlotBridge) HandleTelemetry(power string, apower *float64) {
 	if power != "on" && power != "off" {
 		return
 	}
@@ -184,20 +193,29 @@ func (b *SlotBridge) HandleTelemetry(power string) {
 	st := b.state
 	wasOffline := !st.DeviceOnline
 	prevErr := st.Error
+	prevPower := st.Power
 	st.Power = power
 	st.DeviceOnline = true
 	st.Error = ""
+	if apower != nil {
+		st.apower, st.hasApower = math.Round(*apower), true
+	}
 	snap, changed := b.snapshotLocked(st)
 	b.mu.Unlock()
 	if changed {
 		// Degraded → recovered transition (clears a MarkDeviceOffline error):
 		// Warn per the logging convention §3 so the episode is greppable at
 		// warning level alongside the offline transition. First-ever telemetry
-		// (no prior error) is just normal operation → Info.
+		// (no prior error) is just normal operation → Info. A change of the
+		// power draw alone is Debug: it changes often while a load runs.
 		if wasOffline && prevErr != "" {
 			b.log.Warnf("shelly reachable again: device_online=true (cleared: %s)", prevErr)
 		}
-		b.log.Infof("state published: power=%s device_online=true", st.Power)
+		if wasOffline || prevPower != power {
+			b.log.Infof("state published: power=%s device_online=true", st.Power)
+		} else {
+			b.log.Debugf("state published: power=%s apower=%.0f", st.Power, st.apower)
+		}
 		b.publishState(snap)
 	}
 }
@@ -230,6 +248,7 @@ func (b *SlotBridge) MarkDeviceOffline(reason string) {
 	st := b.state
 	st.DeviceOnline = false
 	st.Error = reason
+	st.apower, st.hasApower = 0, false // a stale draw must not read as live
 	snap, changed := b.snapshotLocked(st)
 	b.mu.Unlock()
 	if changed {
@@ -324,6 +343,10 @@ func (b *SlotBridge) snapshotLocked(st powerState) (powerState, bool) {
 func (b *SlotBridge) publishState(st powerState) {
 	p := stateEnvelope{TS: time.Now().UTC().Format(time.RFC3339)}
 	p.powerState = st
+	if st.hasApower {
+		w := st.apower
+		p.Apower = &w
+	}
 	data, err := json.Marshal(p)
 	if err != nil {
 		b.log.Warnf("marshal state: %v", err)
@@ -337,6 +360,10 @@ func (b *SlotBridge) publishState(st powerState) {
 type stateEnvelope struct {
 	TS         string `json:"ts"`
 	powerState        // embedded → top-level fields
+	// Apower is the active power draw in whole watts (Gen2+ plugs). Absent
+	// for a Gen1 plug, before the first reading and while device_online is
+	// false; 0 is a real reading.
+	Apower *float64 `json:"apower,omitempty"`
 }
 
 // ------------------------------------------------------------------

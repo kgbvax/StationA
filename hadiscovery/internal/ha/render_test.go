@@ -728,3 +728,24 @@ func TestAvailabilityLogicSlot(t *testing.T) {
 		t.Errorf("logic-slot availability wire form changed: %s", ents[0].Payload)
 	}
 }
+
+// TestDiagnosticNoAvailability asserts the no-expose liveness sensor carries no
+// availability block. Its state topic is /status; an availability entry on the same topic
+// would make HA show "unavailable" instead of "off" when the slot publishes "offline".
+func TestDiagnosticNoAvailability(t *testing.T) {
+	m := expose.SlotMeta{Addr: "muehle/hf/auto-op", Site: "muehle", Station: "hf", Slot: "auto-op", Role: "auto-op"}
+	e := Diagnostic("homeassistant", "", m)
+	p := decode(t, e)
+	if p.StateTopic != "muehle/hf/auto-op/status" || p.PayloadOn != "online" || p.PayloadOff != "offline" {
+		t.Errorf("diagnostic state = %q on=%q off=%q", p.StateTopic, p.PayloadOn, p.PayloadOff)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(e.Payload, &raw); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for _, k := range []string{"availability", "availability_mode"} {
+		if _, ok := raw[k]; ok {
+			t.Errorf("diagnostic payload has %q: %s", k, e.Payload)
+		}
+	}
+}

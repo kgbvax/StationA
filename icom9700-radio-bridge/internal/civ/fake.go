@@ -248,6 +248,16 @@ func (f *FakeRadio) SetBusyLogin(v bool) {
 	f.mu.Unlock()
 }
 
+// SendControl sends pkt to the client's control socket as is (unsolicited
+// radio traffic, e.g. a stray success status mid-session). The SIDs are the
+// caller's business.
+func (f *FakeRadio) SendControl(pkt []byte) error {
+	f.mu.Lock()
+	to := f.cliCtrl
+	f.mu.Unlock()
+	return f.sendTo(to, pkt)
+}
+
 // Counts returns the scripted-traffic tallies: logins and 0x05 token
 // renewals.
 func (f *FakeRadio) Counts() (logins, renewals int) {

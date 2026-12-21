@@ -12,7 +12,9 @@ See `../sas/tablet_console_hybrid_preview.html` for the approved high-fidelity r
 - `lib/mqtt/mqtt_service.dart` — `mqtt_client` wrapper: connect, subscribe `muehle/#`, publish, retained semantics, reconnect
 - `lib/mqtt/client_factory*.dart` — platform-appropriate MQTT client (`MqttServerClient` on Android, `MqttBrowserClient` over WebSocket on web)
 - `webbridge/` — Go HTTP server + WebSocket-to-MQTT bridge for the web deployment
-- `lib/store/bus_store.dart` — `ChangeNotifier` holding all slot state; computed offline list
+- `lib/store/bus_store.dart` — `ChangeNotifier` holding all slot state; computed offline list. The app builds it with
+  `coalesceNotify: true`: the bus messages of one frame give one notification at the next frame (fallback 100 ms when
+  no frame runs, for example a hidden browser tab), not one per message. Tests keep the default, one per message
 - `lib/store/wiring.dart` — `ANTENNA_MAP`, `CMD_RETAIN`, cmd payload builders, value-key deviations; `bandAntennaPorts` mirrors the antennaselect band policy (default + alternates, fallback fan dipole; `wiring_test.dart` cross-checks `../antennaselect/config.example.toml`). In auto the antenna panel enables only the ports for the radio's band (30 m and 40 m: Vertical, Fan dipole); manual, an unknown band or antennaselect offline enables all
 - `lib/ui/theme.dart` — color/type tokens, `AppTheme.bandColor(...)` for the
   compass (see below)
@@ -62,8 +64,15 @@ Uses `mqtt_client` v10.x, MQTT 3.1.1, direct TCP to the broker in the settings s
 There is one settings sheet (`lib/ui/widgets/settings_sheet.dart`, the gear in the top bar) and no separate setup screen. It holds every setting: broker host, port, username and password, colour scheme, DX overlay, cam URL and the 75auto key. The boot shows the console and opens the sheet over it when no broker login is stored. A changed login reconnects on SAVE. Do not add a first-launch-only screen: settings that only show once cannot be seen or changed later.
 
 Create a dedicated broker user `console` with narrow ACL (as in `../mqtt-broker/acl.conf.example`; not seeded on the scmino broker yet, whose only local account is `hf`):
-- subscribe: `muehle/+/+/state`, `muehle/+/+/meta`, `muehle/+/+/status`
+- subscribe: `muehle/+/+/state`, `muehle/+/+/meta`, `muehle/+/+/status`, `muehle/hf/auto-op/beat` (75AUTO
+  freshness and the lost-state refetch) and `muehle/hf/station-log/working` (the selected-station pin and chip; four
+  levels, so `+/+/state` does not match it)
 - publish: `muehle/+/+/cmd`
+
+The console subscribes `muehle/#`, and Mosquitto drops a message the ACL does not allow without an error, so a missing
+read pattern shows only as a feature that stays empty. `BusStore.consoleReadTopics` lists the topics the console
+consumes; `test/store/console_acl_test.dart` checks that `acl.conf.example` allows each one. The console does not
+need to read `/cmd`: the store keeps the retained `/cmd` but no panel shows it.
 
 Do NOT reuse the broad `hf` user; do not embed station-wide credentials in the APK.
 
@@ -301,6 +310,11 @@ account must exist on the scmino broker (the web console logs in as `hf`). The p
 derives its WebSocket endpoint from its own origin (`Uri.base`), so the build
 works on whichever host serves it. The Android APK continues to connect
 directly over TCP.
+
+`/mqtt` accepts only a same-host `Origin` (or none, for raw clients): a page from another site gets 403. One
+WebSocket message from the browser is limited to 256 KiB; a larger one ends the session. When either side of the relay
+ends, the bridge closes both: a broker restart sends the browser a close frame at once (it reconnects), and a browser
+that vanished frees its broker connection at once. `webbridge/relay_test.go` covers these.
 
 The web build registers **no service worker** (custom `web/flutter_bootstrap.js`): Flutter's caching worker kept
 serving the previous build after a deploy. `deploy.sh` replaces the generated `flutter_service_worker.js` with

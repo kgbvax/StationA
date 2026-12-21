@@ -49,7 +49,8 @@ class _AppRoot extends StatefulWidget {
 
 class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   final _storage = CredentialStore();
-  final _store = BusStore();
+  // One store notification per frame, not per bus message (BusStore._notifyBus).
+  final _store = BusStore(coalesceNotify: true);
   late final MqttService _mqtt;
   late final DvkAutoRepeat _dvkAuto;
   final _dxSpot = DxSpotService();

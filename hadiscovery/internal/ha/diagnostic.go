@@ -7,7 +7,8 @@ import (
 // Diagnostic renders a single diagnostic binary_sensor for a slot that publishes /meta
 // without an `expose` block, so the slot is at least visible in HA as a device with a
 // liveness entity. The entity reads the slot's own /status plane (plain "online"/"offline"
-// string) and is tagged entity_category "diagnostic". Generic — not per-role. area is the
+// string) and is tagged entity_category "diagnostic". It reads "off" when the slot
+// publishes "offline", not "unavailable". Generic — not per-role. area is the
 // deployment-wide `suggested_area` fallback (see Render).
 func Diagnostic(prefix, area string, m expose.SlotMeta) Entity {
 	nodeID := NodeID(m)
@@ -19,14 +20,13 @@ func Diagnostic(prefix, area string, m expose.SlotMeta) Entity {
 		PayloadOn:      "online",
 		PayloadOff:     "offline",
 		EntityCategory: "diagnostic",
-		Availability: []availability{{
-			Topic:               m.Addr + "/status",
-			PayloadAvailable:    "online",
-			PayloadNotAvailable: "offline",
-		}},
-		AvailabilityMode: "all",
-		Device:           deviceBlock(m, nodeID, area),
-		Origin:           originPayload{Name: "hadiscovery", SWVersion: Version},
+		// No availability block: the entity's state IS the /status plane. An
+		// availability entry on the same topic would turn "offline" into
+		// "unavailable" instead of "off", so an HA automation on `to: 'off'` would
+		// never fire (same reason render.go gates the device_online entity on the
+		// bridge layer only).
+		Device: deviceBlock(m, nodeID, area),
+		Origin: originPayload{Name: "hadiscovery", SWVersion: Version},
 	}
 	return Entity{
 		Component: "binary_sensor",

@@ -133,9 +133,10 @@ ConfigurationDirectory=${SERVICE_NAME}
 # cannot report a retract, and the latch must survive a bridge restart.
 StateDirectory=${SERVICE_NAME}
 StateDirectoryMode=0700
-# Hardening.
+# Hardening. Its only file writes go to the StateDirectory above (retract.json),
+# which stays writable under ProtectSystem=strict; /dev is not made read-only.
 NoNewPrivileges=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 # Grant access to serial/USB-serial character devices under the sandbox.

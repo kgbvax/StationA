@@ -107,6 +107,21 @@ func TestDumpStateShape(t *testing.T) {
 	if !strings.HasPrefix(got, "1\n1\n0\n") || !strings.HasSuffix(got, "done\n") {
 		t.Errorf("dump_state shape: %q", got)
 	}
+	// The advertised mode mask must cover every mode `M` accepts and `m`
+	// reports, data modes included (RTTY 0x10, PKTLSB 0x400, PKTUSB 0x800).
+	lines := strings.Split(got, "\n")
+	if f := strings.Fields(lines[3]); len(f) < 3 || f[2] != "0xc3f" {
+		t.Errorf("rx range modes = %q, want 0xc3f", lines[3])
+	}
+	if f := strings.Fields(lines[5]); len(f) < 3 || f[2] != "0xc3f" {
+		t.Errorf("tx range modes = %q, want 0xc3f", lines[5])
+	}
+	if lines[7] != "0xc3f 1" {
+		t.Errorf("tuning steps = %q, want 0xc3f 1", lines[7])
+	}
+	if lines[9] != "0xc1c 2400" {
+		t.Errorf("filter = %q, want 0xc1c 2400 (SSB, RTTY, PKT)", lines[9])
+	}
 }
 
 func TestModes(t *testing.T) {

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -59,5 +60,45 @@ func TestNewKindsRoundTripAndStayOutOfOldEvents(t *testing.T) {
 	if evs[1].AutoOp == nil || !evs[1].AutoOp.Online || evs[2].Cmd.Reason != "not allowed" || evs[4].Call.State != CallActive ||
 		evs[5].TxLine.Text != "CQ DL9ET JO32" || evs[6].Halt.Cause != "call" || evs[7].Note != "hello" || evs[8].Power.Watts != 50 {
 		t.Errorf("round trip %+v", evs)
+	}
+}
+
+// A last line cut off by a crash is dropped; the events before it still read.
+func TestTornLastLineDropped(t *testing.T) {
+	in := `{"t":"2026-11-30T19:05:00Z","kind":"start","band":"40m"}
+{"t":"2026-11-30T19:05:01Z","kind":"port","port":"port3"}
+{"t":"2026-11-30T19:05:02Z","kind":"tx","t`
+	evs, err := ReadBytes([]byte(in))
+	if err != nil || len(evs) != 2 {
+		t.Fatalf("torn last line: %v %d", err, len(evs))
+	}
+	// Also with a trailing newline and empty lines after the broken one.
+	evs, err = ReadBytes([]byte(in + "\n\n"))
+	if err != nil || len(evs) != 2 {
+		t.Fatalf("torn last line + newline: %v %d", err, len(evs))
+	}
+}
+
+// A broken line in the middle of the file stays an error.
+func TestBrokenMiddleLineIsError(t *testing.T) {
+	in := `{"t":"2026-11-30T19:05:00Z","kind":"start","band":"40m"}
+{"t":"2026-11-30T19:05:01Z","kind":"po
+{"t":"2026-11-30T19:05:02Z","kind":"end"}
+`
+	if _, err := ReadBytes([]byte(in)); err == nil || !strings.Contains(err.Error(), "line 2") {
+		t.Fatalf("want line 2 error, got %v", err)
+	}
+}
+
+// CreateNew refuses an existing file, so two runs never share one session file.
+func TestCreateNewRefusesExisting(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.jsonl")
+	w, err := CreateNew(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+	if _, err := CreateNew(p); err == nil || !strings.Contains(err.Error(), "exists") {
+		t.Fatalf("want exists error, got %v", err)
 	}
 }

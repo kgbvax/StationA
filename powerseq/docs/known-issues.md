@@ -59,6 +59,30 @@ The fast-path guard logs a normal repeated `start` at warn level. This puts nois
 
 Code-check verdict (2026-09-03): **still open** — `powerseq/internal/seq/seq.go` `request()` logs `cmd %s ignored: phase=%s fault=%q` at warn for the benign fast-path case.
 
+## [defect] `stop` on a station that is already off ends in a fault (fixed 2026-12-21)
+
+`stop` is accepted from `idle` (idempotent teardown). The PC teardown at the end of `[[shutdown]]` still ran `pc-wake` and `wait-pc-online` (180 s): with `power/shack-pc-mains` already off, bwpc cannot wake, so a second stop (or a replayed console press) spent 3 minutes in `stopping`, refused `start`, and ended `idle` with `fault="wait-pc-online: timeout ..."`.
+
+Fixed: the step option `skip_if_state = { slot, field, value }`. The four PC steps (`pc-wake`, `wait-pc-online`, `pc-shutdown`, `wait-pc-off`) carry `skip_if_state = { slot = "power/shack-pc-mains", field = "power", value = "off" }`. A step is skipped only when the slot is live (`/status` online, `device_online` not `false`) and the field matches. A mains bridge that is offline, or a device link that is down, skips nothing, so a station that is on keeps the full guard. Migration 5 of `migrate-config.sh` adds the lines to a deployed config.
+
+## [decision] PC mains cut: positive power-off check (2026-12-21)
+
+Before 2026-12-21 the stop cut `power/shack-pc-mains` after `wait-pc-off` only: the agent `/status` offline, held 150 s. The agent goes offline when the user session ends, early in the Windows shutdown, so that hold does not prove the PC is off. Windows can still be busy after the logoff (services stopping; update servicing, if this shutdown path applies updates, which is not confirmed for `ExitWindowsEx(EWX_POWEROFF)`). Cutting the mains then is a hard power-off.
+
+Decision: a positive check, kept fail-safe.
+
+- shelly-power-bridge publishes `/state.apower` (whole watts) for Gen2+ plugs (the shack-pc-mains plug is a Plug S Gen3).
+- powerseq `wait_state` has two new options: `below = <number>` (the field is a number below this, instead of `value`) and `absent_ok = true` (a slot that is not live, or a `/state` without the field, passes the step with a warning).
+- `[[shutdown]]` has `wait-pc-power-off` between `wait-pc-off` and `pc-mains-off`: `apower` below 10 W, held 20 s, timeout 600 s, `absent_ok`.
+- If the PC keeps drawing power, the step times out, the stop faults and the PC mains stay on (no hard power-off). The operator sees the fault with the reading (`apower=<W>`) and runs `stop` again later.
+- If the signal is missing (an older shelly-power-bridge, the mains bridge offline, the plug offline), the step passes and the 150 s offline hold stays the guard, as before. The check never blocks a stop because of a missing signal.
+
+Open: the 10 W threshold is not measured. Read `/state.apower` of `power/shack-pc-mains` with bwpc shut down (standby draw with Wake-on-LAN armed) and set `below` above it, with a margin, before relying on the check. It also needs the Shelly to send a status announce when the draw falls (Gen2 "Generic status update over MQTT"); verify on the first live stop.
+
+## [decision] Hold and timeout of wait steps are validated (2026-12-21)
+
+`hold_ms < 0` made a wait edge-triggered (on `wait-pc-off` that removed the 150 s guard of the mains cut), and a hold equal to or longer than the step timeout could never pass. Both passed `powerseq -check`. `Validate` now rejects a negative `hold_ms` and a hold (explicit or `[timing] default_hold_ms`) that is not shorter than the step timeout (explicit `timeout_s` or `[timing] step_timeout_s`).
+
 ## Notes on items dropped as fixed or duplicated (not salvage-worthy)
 
 - `wait_state` trusting an arbitrarily old `/state` snapshot — **fixed**: `powerseq/internal/seq/seq.go` now requires the target's `/state.device_online` to not be `"false"` (absent field does not block), with a regression test in `seq_test.go`.

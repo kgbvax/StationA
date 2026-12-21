@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -234,5 +235,42 @@ func TestReadbackValidity(t *testing.T) {
 	}
 	if az := d.Snapshot().Az; az != 211 {
 		t.Errorf("Snapshot().Az = %v after drop, want last-known 211", az)
+	}
+}
+
+// TestRunReturnLeavesNoWatcher pins review item 67: Run's ctx watcher must
+// end when Run returns on a read error, not stay parked on the root ctx until
+// shutdown. Each reconnect used to leave one goroutine behind.
+func TestRunReturnLeavesNoWatcher(t *testing.T) {
+	srv := fakeWRC(t, func(t *testing.T, c *websocket.Conn) {
+		_ = c.UnderlyingConn().Close() // abrupt drop right after the upgrade
+	})
+	d := New(wsURL(srv), false, &testLogger{t})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel() // the root ctx stays live for every Run below
+
+	runOnce := func() {
+		if err := d.Run(ctx, nil); err == nil {
+			t.Fatal("Run returned nil after the server dropped the conn")
+		}
+	}
+	runOnce() // warm up the client and server side once
+
+	settle := func() int {
+		var n int
+		for i := 0; i < 50; i++ {
+			runtime.GC()
+			time.Sleep(10 * time.Millisecond)
+			n = runtime.NumGoroutine()
+		}
+		return n
+	}
+	before := settle()
+	const reconnects = 20
+	for i := 0; i < reconnects; i++ {
+		runOnce()
+	}
+	if after := settle(); after-before >= reconnects/2 {
+		t.Fatalf("goroutines grew from %d to %d over %d reconnects: Run leaves its ctx watcher parked", before, after, reconnects)
 	}
 }

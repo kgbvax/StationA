@@ -503,13 +503,6 @@ func (c *Client) PublishDiscovery() {
 	}, 1, true)
 }
 
-func (c *Client) BindCommands(ctx context.Context) {
-	c.subscribeAntMode()
-	c.subscribeCmd()
-	c.subscribeHABirth()
-	_ = ctx
-}
-
 // subscribeCmd subscribes /cmd at QoS 0 ON PURPOSE. With a persistent session
 // (CleanSession=false) a QoS-1 subscription lets the broker QUEUE every /cmd published
 // while this bridge is offline and replay the whole backlog on reconnect — observed live

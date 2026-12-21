@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"ultrabridge/internal/config"
@@ -68,7 +69,9 @@ func main() {
 	}
 	transport.SetLogger(slotLogger)
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// SIGTERM is what systemd sends on stop/restart; without it the process
+	// died at once and none of the ctx-driven shutdown below ran.
+	ctx, stop := signal.NotifyContext(context.Background(), shutdownSignals...)
 	defer stop()
 
 	slog.Info("ultrabridge starting",
@@ -136,7 +139,9 @@ func main() {
 		// Embedded HA discovery is gated off by default (model §9); hadiscovery
 		// renders discovery from /meta.expose instead.
 		mqttClient.PublishDiscoveryIfEnabled()
-		mqttClient.BindCommands(ctx)
+		// No subscribe here: onConnect subscribes ant-mode, /cmd and the HA
+		// birth topic on every (re)connect. A second SUBSCRIBE made the broker
+		// resend a retained /cmd, which then ran twice on the RCU-06.
 		// Publish /state right after any accepted command (MQTT or web UI), not at
 		// the next 2 s poll, so consumers see retracted/freq changes at once.
 		ctrl.SetOnChange(mqttClient.PublishState)
@@ -182,8 +187,11 @@ func main() {
 		Handler: ui.Routes(),
 	}
 
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
+		slog.Info("ultrabridge stopping")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdownCtx)
@@ -197,7 +205,14 @@ func main() {
 		slog.Error("http server failed", "addr", cfg.HTTPAddr, "err", err)
 		os.Exit(1)
 	}
+	// ListenAndServe returns as soon as Shutdown starts; wait for the HTTP
+	// drain and the MQTT offline publish before main returns.
+	<-shutdownDone
 }
+
+// shutdownSignals end the bridge cleanly: SIGINT for an interactive run,
+// SIGTERM for systemd stop/restart.
+var shutdownSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM}
 
 // loadConfig returns the file-backed config, or defaults when the default
 // config path is simply absent. A missing file is fatal only when -config was

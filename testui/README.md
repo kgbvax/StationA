@@ -74,6 +74,9 @@ Flags override the file: `-http`, `-site`, `-mqtt-broker`, `-mqtt-client-id`,
 - `/api/publish` rejects `retain:true` on a `/cmd` topic (integration model §8: intent is
   never retained). A per-command "retain" checkbox defaults **off**.
 - `/api/clear` only clears (zero-length retained publish).
+- `/api/publish` and `/api/clear` reject a request that is not `Content-Type:
+  application/json` (415) or whose `Origin` header is not testui's own host (403), so a
+  web page in the operator's browser cannot make testui publish (CSRF).
 
 ## Layout
 

@@ -14,6 +14,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -35,19 +36,25 @@ var upgrader = websocket.Upgrader{
 	// upgrade while raw clients (no subprotocol) work — exactly the
 	// "MQTT link down" signature.
 	Subprotocols: []string{"mqtt"},
-	CheckOrigin: func(r *http.Request) bool {
-		// Served on the LAN; allow any origin so the browser can load the page
-		// from its host (scmino) and connect back to the same host.
-		return true
-	},
+	// CheckOrigin is left nil: gorilla then accepts a request without an
+	// Origin header (raw clients) or one whose host equals the request host.
+	// The page is always same-origin (it derives the /mqtt URL from
+	// Uri.base), so this costs nothing, and a foreign web page open in a LAN
+	// browser can no longer open a raw pipe to the station broker.
 }
+
+// maxFrameBytes bounds one WebSocket message from the browser. gorilla's
+// default is unlimited, and ReadMessage buffers a whole frame in memory, so
+// one huge frame could exhaust the memory of the Pi. The largest console
+// publish is a /cmd of well under 1 KiB.
+const maxFrameBytes = 256 << 10
 
 func main() {
 	flag.Parse()
 
 	root := http.Dir(*webRoot)
 	http.Handle("/", revalidate(precompressed(root, http.FileServer(root))))
-	http.HandleFunc("/mqtt", handleMQTT)
+	http.HandleFunc("/mqtt", mqttHandler(*brokerAddr))
 
 	if *tlsCert != "" || *tlsKey != "" {
 		if *tlsCert == "" || *tlsKey == "" {
@@ -133,11 +140,16 @@ func acceptsGzip(header string) bool {
 	return false
 }
 
+// mqttHandler returns the /mqtt handler for the broker at address broker.
+func mqttHandler(broker string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { handleMQTT(w, r, broker) }
+}
+
 // handleMQTT upgrades the HTTP request to a WebSocket and then copies bytes
 // bidirectionally to the MQTT broker. No MQTT framing is performed here; the
 // browser's mqtt_client sends raw MQTT packets over the WebSocket and the
 // broker speaks raw MQTT over TCP.
-func handleMQTT(w http.ResponseWriter, r *http.Request) {
+func handleMQTT(w http.ResponseWriter, r *http.Request, broker string) {
 	ws, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("websocket upgrade: %v", err)
@@ -145,12 +157,31 @@ func handleMQTT(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.Close()
 
-	conn, err := net.Dial("tcp", *brokerAddr)
+	conn, err := net.Dial("tcp", broker)
 	if err != nil {
-		log.Printf("broker connect %s: %v", *brokerAddr, err)
+		log.Printf("broker connect %s: %v", broker, err)
 		return
 	}
 	defer conn.Close()
+
+	relay(ws, conn)
+}
+
+// relay copies bytes both ways between the WebSocket and the broker
+// connection until one side ends. When either direction ends, it closes both
+// connections, so the other direction's blocked read returns at once: a
+// broker restart drops the browser at once (it reconnects), and a vanished
+// browser frees the broker connection without waiting for TCP keep-alive.
+func relay(ws *websocket.Conn, conn net.Conn) {
+	ws.SetReadLimit(maxFrameBytes)
+
+	var once sync.Once
+	closeBoth := func() {
+		once.Do(func() {
+			conn.Close()
+			ws.Close()
+		})
+	}
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -158,6 +189,7 @@ func handleMQTT(w http.ResponseWriter, r *http.Request) {
 	// WebSocket -> broker
 	go func() {
 		defer wg.Done()
+		defer closeBoth()
 		for {
 			mt, data, err := ws.ReadMessage()
 			if err != nil {
@@ -166,14 +198,13 @@ func handleMQTT(w http.ResponseWriter, r *http.Request) {
 				}
 				return
 			}
-			if mt == websocket.CloseMessage {
-				return
-			}
 			if mt != websocket.BinaryMessage && mt != websocket.TextMessage {
 				continue
 			}
 			if _, err := conn.Write(data); err != nil {
-				log.Printf("broker write: %v", err)
+				if !isCloseError(err) {
+					log.Printf("broker write: %v", err)
+				}
 				return
 			}
 		}
@@ -182,13 +213,19 @@ func handleMQTT(w http.ResponseWriter, r *http.Request) {
 	// Broker -> WebSocket
 	go func() {
 		defer wg.Done()
+		defer closeBoth()
 		buf := make([]byte, 4096)
 		for {
 			n, err := conn.Read(buf)
 			if err != nil {
-				if err != io.EOF {
+				if err != io.EOF && !isCloseError(err) {
 					log.Printf("broker read: %v", err)
 				}
+				// Tell the browser the broker side is gone, so it reconnects
+				// now instead of after its keep-alive and pong watchdog.
+				_ = ws.WriteControl(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.CloseGoingAway, "broker connection closed"),
+					time.Now().Add(time.Second))
 				return
 			}
 			if n == 0 {

@@ -6,11 +6,11 @@
 // U4's mount dispatch can consume either axis behind one per-axis Controller
 // interface (set-target, stop, cached readback + validity, online):
 //
-//	SetTarget(el)   elevation goto; DEFERRED (accepted, not written) while no
-//	                azimuth has been cached yet — see the deferral rule below
-//	Stop()          stop the elevation axis (E command); cancels a deferred
-//	                target EVEN while the link is down (offline stop ⇒
-//	                ErrOffline, but the parked intent is still cancelled)
+//	SetTarget(el)   elevation goto, written at once as W<el> 000 (elevation
+//	                rides the az channel, see the wire dialect); refused with
+//	                ErrOffline while the link is down, never parked for later
+//	Stop()          stop the elevation axis (S command, see the wire
+//	                dialect); refused with ErrOffline while the link is down
 //	Readback()      (el, valid) — cached from the last C2 reply; valid is false
 //	                until the first C2 reply after start or after any Down
 //	                transition (KTD7 always-write rule)
@@ -74,9 +74,8 @@
 // Self-heal (KTD7): reopen via the opener closure re-resolving the stable
 // /dev/serial/by-id symlink, retry indefinitely after a cooldown, tag every
 // reader goroutine with a generation so late errors from a replaced port are
-// ignored. Every Down transition clears readback validity and the cached
-// az, so post-reopen behavior is always-write until the first fresh C2
-// reply.
+// ignored. Every Down transition clears readback validity, so post-reopen
+// behavior is always-write until the first fresh C2 reply.
 package ercm
 
 import (
@@ -123,9 +122,8 @@ type Config struct {
 	// bench- and CI-side without hardware.
 	Port string
 	// Baud is the controller line speed (ERC-M GS-232B typically 9600,
-	// bench-probe rBAU). Recorded for /meta and the real-port opener; the
-	// default plain-file opener cannot program the UART line speed — see
-	// New for the opener-injection seam.
+	// bench-probe rBAU). The default real-port opener (go.bug.st/serial)
+	// opens the port at this speed.
 	Baud int
 	// PollInterval is the readback poll period (config-bounded ~1 s).
 	PollInterval time.Duration
@@ -207,14 +205,9 @@ type Driver struct {
 
 // New constructs a Driver. With no injected Opener, an empty Port selects the
 // in-process mock (a fresh MockDevice per open, mirroring a device
-// power-cycle); a non-empty Port opens plain file I/O on the by-id path.
-//
-// NOTE on baud: the default plain-file opener cannot program the UART line
-// speed (this module deliberately carries no serial library). The FTDI
-// virtual COM powering the ERC-M enumerates at the OS default, and the bench
-// bring-up pins rBAU against it; if the deployed link needs explicit termios
-// programming, U5's wiring injects the opener here and the driver does not
-// change.
+// power-cycle); a non-empty Port opens the by-id path with go.bug.st/serial
+// at cfg.Baud. The opener runs again on every reopen, so a USB
+// re-enumeration heals through the by-id symlink. Tests inject cfg.Opener.
 func New(cfg Config, log *slog.Logger) *Driver {
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = defaultPollInterval

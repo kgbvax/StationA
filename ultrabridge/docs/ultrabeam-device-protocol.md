@@ -258,9 +258,10 @@ A service stop then kills the process without the graceful path: no self-publish
 `offline`, no HTTP drain. The broker LWT covers `/status=offline`, so bus consumers see no
 difference, but the graceful-shutdown code is effectively dead in production.
 
-Verdict: still open — `cmd/ultrabridge/main.go:46` registers
-`signal.NotifyContext(context.Background(), os.Interrupt)` only; no SIGTERM handler
-anywhere in `ultrabridge/`.
+Verdict: resolved (2026-12-21, review finding 52) — `cmd/ultrabridge/main.go` now
+listens for SIGINT and SIGTERM (`shutdownSignals`). On `systemctl stop`/`restart` the
+bridge drains HTTP, publishes `offline` itself and disconnects, and `main` waits for that
+to finish before it exits. Test: `cmd/ultrabridge/main_test.go`.
 
 ## [defect] A response timeout also triggers the reopen+retry path
 

@@ -83,7 +83,7 @@ func TestMigrateIdleShutdownSkipsPCStepsAndIsSticky(t *testing.T) {
 			}
 		}
 	}
-	for _, n := range []string{"1", "2", "3", "4"} {
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
 		if !strings.HasPrefix(migrated, "# migrated: ") || !strings.Contains(migrated, "# migrated: "+n+" ") {
 			t.Errorf("marker for migration %s missing", n)
 		}
@@ -101,5 +101,78 @@ func TestMigrateIdleShutdownSkipsPCStepsAndIsSticky(t *testing.T) {
 	}
 	if got := runMigrate(t, path); got != disabled {
 		t.Errorf("migration re-added the removed idle shutdown:\n%s", got[len(disabled)-min(len(disabled), 200):])
+	}
+}
+
+// stripPCGuards removes what migration 5 adds: the skip_if_state lines and
+// the wait-pc-power-off block (a config from before 2026-12-21).
+func stripPCGuards(s string) string {
+	var out []string
+	skip := false
+	for _, line := range strings.Split(s, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "[") {
+			skip = false
+		}
+		if t == `name = "wait-pc-power-off"` && len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "[[shutdown]]" {
+			out = out[:len(out)-1]
+			skip = true
+		}
+		if skip || strings.HasPrefix(t, "skip_if_state") || strings.HasPrefix(t, "# migrated: 5") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+// Migration 5 adds skip_if_state to the four PC teardown steps and the
+// wait-pc-power-off check before pc-mains-off, keeps the rest, and is
+// idempotent. The migrated config equals the example in its [[shutdown]].
+func TestMigratePCTeardownGuards(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+	example, err := os.ReadFile("../../config.example.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := stripPCGuards(string(example))
+	if strings.Contains(old, "skip_if_state =") || strings.Contains(old, "wait-pc-power-off") {
+		t.Fatal("strip left migration 5 lines")
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	migrated := runMigrate(t, path)
+	cfg, err := Load(&Flags{ConfigPath: path})
+	if err != nil {
+		t.Fatalf("Load migrated: %v", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate migrated: %v", err)
+	}
+	want, err := Load(&Flags{ConfigPath: "../../config.example.toml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Shutdown) != len(want.Shutdown) {
+		t.Fatalf("shutdown = %d steps, want %d", len(cfg.Shutdown), len(want.Shutdown))
+	}
+	for i, st := range cfg.Shutdown {
+		w := want.Shutdown[i]
+		if st.Name != w.Name || (st.SkipIfState == nil) != (w.SkipIfState == nil) ||
+			(st.SkipIfState != nil && *st.SkipIfState != *w.SkipIfState) ||
+			(st.Below == nil) != (w.Below == nil) || (st.Below != nil && *st.Below != *w.Below) ||
+			st.AbsentOK != w.AbsentOK {
+			t.Errorf("shutdown[%d] = %+v, want %+v", i, st, w)
+		}
+	}
+	if !strings.Contains(migrated, "# migrated: 5 ") {
+		t.Error("marker for migration 5 missing")
+	}
+	if again := runMigrate(t, path); again != migrated {
+		t.Error("second run changed the file")
 	}
 }

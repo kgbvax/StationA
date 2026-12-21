@@ -107,7 +107,8 @@ TasksMax=64
 Minimum for any unit: `User`/`Group`, `NoNewPrivileges`, `ProtectSystem=full` or
 stricter, `ProtectHome`, `PrivateTmp`, and `ConfigurationDirectory` when the service has
 a config file (`hf-console-web` has none). Five older units (antennaselect, beamsteer,
-hadiscovery, hf-mqtt-capture, ultrabridge) still use `ProtectSystem=full`.
+hadiscovery, hf-mqtt-capture, ultrabridge) used `ProtectSystem=full` until 2026-12-21.
+Their deploy scripts now use `strict`. The units on the hosts change at their next deploy.
 (`DynamicUser=yes` is an accepted substitute for `User`/`Group`, as in the third-party
 `rigctld-ic9700` unit.)
 
@@ -255,7 +256,7 @@ ssh io@scmino 'sudo -e /etc/ultrabridge/config.toml'
    a `config.example.toml`.
 3. Copy a `deploy.sh` from a service that already uses the full template (e.g.
    `wrc-rotator-bridge` for a network-only service, `spid-ercm-rotator-bridge` for a
-   serial one, not one of the five `ProtectSystem=full` units) and update the
+   serial one) and update the
    service-specific variables at the top; its generated unit then carries the hardening
    directives above. The copy sources `shared/deploy/lib.sh` and uses its functions.
 4. Add the component to the table and bus diagram in the root `README.md` and its slot

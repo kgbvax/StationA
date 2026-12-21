@@ -168,10 +168,20 @@ type Step struct {
 	Fresh bool
 	// FailValue: the field taking this value fails the step at once ("" = off).
 	FailValue string
+	// Below: the field is a number below this (replaces Value).
+	Below *float64
+	// AbsentOK: a slot that is not live, or a /state without the field,
+	// passes the step (logged as a warning): the check is skipped when its
+	// signal is missing, not failed.
+	AbsentOK bool
 
 	// waits (wait_status + wait_state)
 	HoldMs   *int // debounce: condition must hold this long; nil → DefaultHold, explicit 0 = edge-triggered
 	TimeoutS *int // per-step override; nil → StepTimeout
+
+	// SkipIfState (any kind): the step is skipped when this slot is live
+	// (two-layer) and its /state field equals Value. nil = never skipped.
+	SkipIfState *StateCond
 
 	// delay
 	DurationS *int   // literal seconds
@@ -181,6 +191,14 @@ type Step struct {
 	MAC       string // target NIC MAC
 	Broadcast string // host:port; "" → DefaultWOLBroadcast
 	Poke      string // host:port; "" → no TCP connect after the packet
+}
+
+// StateCond is a /state field condition on a slot (site-relative in Step,
+// absolute in resolvedStep).
+type StateCond struct {
+	Slot  string
+	Field string
+	Value string
 }
 
 // DefaultWOLBroadcast is the wol destination when a step omits broadcast.
@@ -294,6 +312,9 @@ type resolvedStep struct {
 	Field    string
 	Fresh    bool
 	FailVal  string
+	Below    *float64
+	AbsentOK bool
+	SkipIf   *StateCond // absolute slot; nil = never skipped
 	Hold     time.Duration
 	Timeout  time.Duration
 	Duration time.Duration // delay
@@ -358,7 +379,7 @@ type Sequencer struct {
 	lastWatchWhy string    // which watch moved last ("slot.field a→b"), for the wake log
 	settleUntil  time.Time // watch changes before this re-baseline (see WatchSettle)
 	powerHold    bool      // ant-mode power_hold (borrow, maintenance, storm park): idle logic suspended
-	holdEndedAt  time.Time // last end of a power hold: restarts the idle-shutdown clock
+	holdEndedAt  time.Time // last end of a power hold: restarts both idle clocks
 	// After a broker (re)connect the idle logic waits until the ant-mode
 	// /state is re-delivered (antModeSeen) or antModeWaitUntil passes: a
 	// borrow that started while powerseq was disconnected must not be cut by
@@ -542,24 +563,29 @@ func resolve(steps []Step, cfg Config, self, list string) ([]resolvedStep, error
 	out := make([]resolvedStep, 0, len(steps))
 	for _, st := range steps {
 		r := resolvedStep{
-			Name:    st.Name,
-			Kind:    st.Kind,
-			Action:  st.Action,
-			Value:   st.Value,
-			Retain:  true,
-			Slots:   make([]string, len(st.Slots)),
-			State:   st.State,
-			Field:   st.Field,
-			Fresh:   st.Fresh,
-			FailVal: st.FailValue,
-			Hold:    cfg.DefaultHold, // nil hold_ms → the global default (0 = edge-triggered)
-			Timeout: cfg.StepTimeout,
+			Name:     st.Name,
+			Kind:     st.Kind,
+			Action:   st.Action,
+			Value:    st.Value,
+			Retain:   true,
+			Slots:    make([]string, len(st.Slots)),
+			State:    st.State,
+			Field:    st.Field,
+			Fresh:    st.Fresh,
+			FailVal:  st.FailValue,
+			Below:    st.Below,
+			AbsentOK: st.AbsentOK,
+			Hold:     cfg.DefaultHold, // nil hold_ms → the global default (0 = edge-triggered)
+			Timeout:  cfg.StepTimeout,
 		}
 		if r.State == "" {
 			r.State = "online"
 		}
 		if st.Retain != nil {
 			r.Retain = *st.Retain
+		}
+		if c := st.SkipIfState; c != nil {
+			r.SkipIf = &StateCond{Slot: cfg.Site + "/" + c.Slot, Field: c.Field, Value: c.Value}
 		}
 		if st.TimeoutS != nil {
 			r.Timeout = time.Duration(*st.TimeoutS) * time.Second
@@ -644,6 +670,10 @@ func (s *Sequencer) Subscriptions() (statusSlots, stateSlots []string) {
 		}
 	}
 	for _, st := range s.allSteps() {
+		if st.SkipIf != nil {
+			note(st.SkipIf.Slot)
+			state[st.SkipIf.Slot] = struct{}{}
+		}
 		switch st.Kind {
 		case KindCmd:
 			note(st.Slot)
@@ -700,9 +730,10 @@ func (s *Sequencer) AntModeStateTopic() string {
 // storm until the park is parked or failed. When the hold ends a fresh
 // WatchSettle window starts: antmode may switch borrowed power back off, and
 // the readback step that follows is the borrow's doing, not an operator's.
-// The end of a hold also restarts the idle-shutdown clock: watch changes
-// during the hold are not counted, and a maintenance hold can last hours with
-// the operator on site.
+// The end of a hold also restarts both idle clocks (the standby check in
+// idleDecision and the idle-shutdown clock in lastActivityLocked), as the end
+// of a session hold does: watch changes during the hold are not counted, and a
+// maintenance hold can last hours with the operator on site.
 func (s *Sequencer) SetAntMode(payload []byte) {
 	st, err := antmode.Parse(payload)
 	if err != nil {
@@ -727,7 +758,7 @@ func (s *Sequencer) SetAntMode(payload []byte) {
 	case !prev && st.PowerHold:
 		s.log.Infof("ant-mode power hold: idle logic suspended (phase=%s, ant_mode=%s)", phase, st.Mode)
 	case prev && !st.PowerHold:
-		s.log.Infof("ant-mode power hold ended: watches settle for %s, idle-shutdown clock restarted (phase=%s)", s.cfg.WatchSettle, phase)
+		s.log.Infof("ant-mode power hold ended: watches settle for %s, idle clocks restarted (phase=%s)", s.cfg.WatchSettle, phase)
 	}
 }
 
@@ -1214,8 +1245,12 @@ func (s *Sequencer) idleDecision(now time.Time) string {
 		if !fit || coerceToString(m["activity"]) != "inactive" {
 			return ""
 		}
+		// The end of an ant-mode power hold restarts the standby clock like the
+		// end of a session hold: watch changes during the hold are not counted,
+		// so after a long maintenance lastWatch is stale and the first settled
+		// tick would cut the antenna power as the operator returns.
 		if now.Sub(s.runningSince) < s.cfg.IdleTimeout || now.Sub(s.lastWatch) < s.cfg.IdleTimeout ||
-			now.Sub(s.sessionHoldEndedAt) < s.cfg.IdleTimeout {
+			now.Sub(s.sessionHoldEndedAt) < s.cfg.IdleTimeout || now.Sub(s.holdEndedAt) < s.cfg.IdleTimeout {
 			return ""
 		}
 		return "standby"
@@ -1351,6 +1386,11 @@ func (s *Sequencer) runSequence(ctx context.Context, steps []resolvedStep, endPh
 			s.abort(st.Name + ": interrupted")
 			return false
 		}
+		if why := s.skipReason(&st); why != "" {
+			s.lastCmd = cmdMark{} // a skipped cmd does not start a fresh wait
+			s.log.Infof("step %s skipped: %s", st.Name, why)
+			continue
+		}
 		s.setStep(st.Name)
 		reason, ok := s.execStep(ctx, &st)
 		if !ok {
@@ -1360,6 +1400,21 @@ func (s *Sequencer) runSequence(ctx context.Context, steps []resolvedStep, endPh
 	}
 	s.setPhase(endPhase, "", "")
 	return true
+}
+
+// skipReason reports why st is skipped ("" = run it): its skip_if_state slot
+// is live (bridge /status online, device_online not false) and the field
+// equals the value. A slot that is not live never skips a step, so a missing
+// signal runs the step as before.
+func (s *Sequencer) skipReason(st *resolvedStep) string {
+	c := st.SkipIf
+	if c == nil || !s.isOnline(c.Slot) {
+		return ""
+	}
+	if s.stateField(c.Slot, c.Field) != c.Value {
+		return ""
+	}
+	return strings.TrimPrefix(c.Slot, s.cfg.Site+"/") + " " + c.Field + "=" + c.Value
 }
 
 // beginAutoStart re-checks an auto_start on the runner (the authoritative
@@ -1547,9 +1602,23 @@ func (s *Sequencer) execStep(ctx context.Context, st *resolvedStep) (string, boo
 				base = prevCmd.seq
 			}
 		}
+		absent := false // absent_ok: the last check passed for a missing signal
 		reason, ok := s.wait(ctx, st, func() (bool, string) {
+			absent = false
 			if !s.isOnline(st.Slot) {
+				if st.AbsentOK {
+					absent = true
+					return true, ""
+				}
 				return false, "" // implicit liveness precondition
+			}
+			if st.AbsentOK && s.stateField(st.Slot, st.Field) == "" {
+				absent = true
+				return true, ""
+			}
+			if st.Below != nil {
+				f, err := strconv.ParseFloat(s.stateField(st.Slot, st.Field), 64)
+				return err == nil && f < *st.Below, ""
 			}
 			if st.Fresh && !seen {
 				seen, base = s.nonTerminalSince(st, base)
@@ -1567,6 +1636,9 @@ func (s *Sequencer) execStep(ctx context.Context, st *resolvedStep) (string, boo
 			}
 			return v == st.Value, ""
 		})
+		if ok && absent {
+			s.log.Warnf("step %s passed without its check: %s (absent_ok)", st.Name, s.observed(st.Slot, st.Field))
+		}
 		return s.withObserved([]string{st.Slot}, st.Field, reason, ok)
 	default:
 		return "unknown step kind " + st.Kind, false
@@ -1901,6 +1973,9 @@ func (s *Sequencer) MetaPayload() []byte {
 		watchSet[s.paSlot] = struct{}{}
 	}
 	for _, st := range s.allSteps() {
+		if st.SkipIf != nil {
+			watchSet[st.SkipIf.Slot] = struct{}{}
+		}
 		switch st.Kind {
 		case KindCmd:
 			controlSet[st.Slot] = struct{}{}

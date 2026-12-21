@@ -175,6 +175,12 @@ type LogConfig struct {
 //	kind = "delay"        sleep a fixed duration.        duration_s | duration("network"|"stagger")
 //	kind = "wol"          send a Wake-on-LAN packet.     mac [, broadcast] [, poke]
 //
+// Every kind takes the optional skip_if_state = { slot, field, value }: the
+// step is skipped when that slot is live (/status online, device_online not
+// false) and its /state field equals value. wait_state also takes below (the
+// field is a number below this, instead of value) and absent_ok (no live
+// /state or no field passes the step: the check is skipped, not failed).
+//
 // value is ALWAYS a TOML string: the stationa /cmd value-key convention carries
 // the argument under `value` as a string (model value_type is string|int|float,
 // NO bool), matching the live wire format (set_power on/off, set_trx on/off).
@@ -201,9 +207,18 @@ type Step struct {
 	// FailValue: the field taking this value fails the step at once.
 	FailValue string `toml:"fail_value"`
 
+	// Below: the field is a number below this (replaces value).
+	Below *float64 `toml:"below"`
+	// AbsentOK: a slot that is not live, or a /state without the field,
+	// passes the step (with a warning) instead of waiting for the timeout.
+	AbsentOK bool `toml:"absent_ok"`
+
 	// waits (wait_status + wait_state)
 	HoldMs   *int `toml:"hold_ms"`
 	TimeoutS *int `toml:"timeout_s"`
+
+	// any kind: skip the step when this slot is live and its field = value.
+	SkipIfState *StateCond `toml:"skip_if_state"`
 
 	// delay
 	DurationS *int   `toml:"duration_s"`
@@ -213,6 +228,13 @@ type Step struct {
 	MAC       string `toml:"mac"`
 	Broadcast string `toml:"broadcast"` // host:port, default 255.255.255.255:9
 	Poke      string `toml:"poke"`      // optional host:port, one TCP connect after the packet
+}
+
+// StateCond is a /state field condition on a site-relative slot.
+type StateCond struct {
+	Slot  string `toml:"slot"`
+	Field string `toml:"field"`
+	Value string `toml:"value"`
 }
 
 // The valid step kinds.
@@ -354,14 +376,14 @@ func (c Config) Validate() error {
 	if c.StateFile != "" && !filepath.IsAbs(c.StateFile) {
 		return fmt.Errorf("state_file must be an absolute path or \"\" (got %q)", c.StateFile)
 	}
-	if err := validateSteps("startup", c.Startup); err != nil {
+	if err := validateSteps("startup", c.Startup, c.Timing); err != nil {
 		return err
 	}
-	if err := validateSteps("shutdown", c.Shutdown); err != nil {
+	if err := validateSteps("shutdown", c.Shutdown, c.Timing); err != nil {
 		return err
 	}
 	if len(c.AutoStart) > 0 {
-		if err := validateStepList("auto_start", c.AutoStart, true); err != nil {
+		if err := validateStepList("auto_start", c.AutoStart, true, c.Timing); err != nil {
 			return err
 		}
 	}
@@ -371,10 +393,10 @@ func (c Config) Validate() error {
 		return fmt.Errorf("[[standby]] and [[wake]] must both be present or both absent")
 	}
 	if len(c.Standby) > 0 {
-		if err := validateSteps("standby", c.Standby); err != nil {
+		if err := validateSteps("standby", c.Standby, c.Timing); err != nil {
 			return err
 		}
-		if err := validateSteps("wake", c.Wake); err != nil {
+		if err := validateSteps("wake", c.Wake, c.Timing); err != nil {
 			return err
 		}
 		if c.Idle.ActivitySlot == "" {
@@ -408,21 +430,47 @@ func (c Config) Validate() error {
 		if c.Idle.ShutdownMinutes <= c.Idle.TimeoutMinutes {
 			return fmt.Errorf("[idle] shutdown_minutes (%d) must be > timeout_minutes (%d)", c.Idle.ShutdownMinutes, c.Idle.TimeoutMinutes)
 		}
-		if err := validateSteps("idle_shutdown", c.IdleShutdown); err != nil {
+		if err := validateSteps("idle_shutdown", c.IdleShutdown, c.Timing); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateSteps(list string, steps []Step) error {
-	return validateStepList(list, steps, false)
+func validateSteps(list string, steps []Step, t TimingConfig) error {
+	return validateStepList(list, steps, false, t)
+}
+
+// validateWait checks the hold and timeout of a wait step. A negative hold_ms
+// would turn the debounce into an edge trigger (the wait-pc-off hold guards
+// the PC mains cut), and a hold that is not shorter than the step timeout can
+// never pass (the deadline is checked before the condition). An unset hold_ms
+// or timeout_s uses the [timing] default.
+func validateWait(prefix string, st Step, t TimingConfig) error {
+	if st.TimeoutS != nil && *st.TimeoutS <= 0 {
+		return fmt.Errorf("%s (%q): timeout_s must be > 0 (got %d; nil means use the default)", prefix, st.Name, *st.TimeoutS)
+	}
+	if st.HoldMs != nil && *st.HoldMs < 0 {
+		return fmt.Errorf("%s (%q): hold_ms must be >= 0 (got %d; 0 = edge-triggered)", prefix, st.Name, *st.HoldMs)
+	}
+	holdMs := t.DefaultHoldMs
+	if st.HoldMs != nil {
+		holdMs = *st.HoldMs
+	}
+	timeoutS := t.StepTimeoutS
+	if st.TimeoutS != nil {
+		timeoutS = *st.TimeoutS
+	}
+	if timeoutS > 0 && int64(holdMs) >= int64(timeoutS)*1000 {
+		return fmt.Errorf("%s (%q): hold_ms (%d) must be shorter than the step timeout (%d s; timeout_s or [timing] step_timeout_s), or the wait can never pass", prefix, st.Name, holdMs, timeoutS)
+	}
+	return nil
 }
 
 // validateStepList checks one step list. rowNames allows consecutive steps to
 // share a name ([[auto_start]]: the name is a progress row of several steps);
 // a name may still not come back after another one.
-func validateStepList(list string, steps []Step, rowNames bool) error {
+func validateStepList(list string, steps []Step, rowNames bool, t TimingConfig) error {
 	if len(steps) == 0 {
 		return fmt.Errorf("at least one [[%s]] step is required (the sequence is config-driven)", list)
 	}
@@ -437,6 +485,12 @@ func validateStepList(list string, steps []Step, rowNames bool) error {
 			return fmt.Errorf("%s: duplicate step name %q (names must be unique within %s)", prefix, st.Name, list)
 		}
 		seen[st.Name] = true
+		if c := st.SkipIfState; c != nil && (c.Slot == "" || c.Field == "" || c.Value == "") {
+			return fmt.Errorf("%s (%q): skip_if_state requires slot, field, value (an empty value would match an absent field)", prefix, st.Name)
+		}
+		if st.Kind != KindWaitState && (st.Below != nil || st.AbsentOK) {
+			return fmt.Errorf("%s (%q): below and absent_ok are wait_state options", prefix, st.Name)
+		}
 		switch st.Kind {
 		case KindCmd:
 			if st.Slot == "" || st.Action == "" || st.Value == "" {
@@ -454,8 +508,8 @@ func validateStepList(list string, steps []Step, rowNames bool) error {
 			if st.State != "" && st.State != "online" && st.State != "offline" {
 				return fmt.Errorf("%s (%q): wait_status state must be online|offline, got %q", prefix, st.Name, st.State)
 			}
-			if st.TimeoutS != nil && *st.TimeoutS <= 0 {
-				return fmt.Errorf("%s (%q): timeout_s must be > 0 (got %d; nil means use the default)", prefix, st.Name, *st.TimeoutS)
+			if err := validateWait(prefix, st, t); err != nil {
+				return err
 			}
 		case KindWaitState:
 			// value may be "" — waiting for a field to clear (become absent/nil)
@@ -463,8 +517,14 @@ func validateStepList(list string, steps []Step, rowNames bool) error {
 			if st.Slot == "" || st.Field == "" {
 				return fmt.Errorf("%s (%q): wait_state step requires slot, field (value may be empty to wait for clear)", prefix, st.Name)
 			}
-			if st.TimeoutS != nil && *st.TimeoutS <= 0 {
-				return fmt.Errorf("%s (%q): timeout_s must be > 0 (got %d; nil means use the default)", prefix, st.Name, *st.TimeoutS)
+			if st.Below != nil && (st.Value != "" || st.FailValue != "" || st.Fresh) {
+				return fmt.Errorf("%s (%q): below replaces value; it does not combine with value, fail_value or fresh", prefix, st.Name)
+			}
+			if st.AbsentOK && st.Fresh {
+				return fmt.Errorf("%s (%q): absent_ok does not combine with fresh", prefix, st.Name)
+			}
+			if err := validateWait(prefix, st, t); err != nil {
+				return err
 			}
 		case KindDelay:
 			hasS := st.DurationS != nil

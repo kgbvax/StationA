@@ -525,10 +525,12 @@ func TestReassertionAfterManualOverride(t *testing.T) {
 		mu.Unlock()
 		return okToken{}
 	}}
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	c := &Client{
 		client: fake, cfg: cfg, rec: reconcile.New(cfg),
 		site: "muehle", station: "hf", slot: "antenna-select",
 		jobs: make(chan func(), 256),
+		now:  func() time.Time { return now },
 	}
 
 	antSwitchCmds := func() []recordedMsg {
@@ -572,12 +574,106 @@ func TestReassertionAfterManualOverride(t *testing.T) {
 		t.Fatalf("expected reassertion select after manual override, got %d cmds", len(got))
 	}
 
-	// 4. A frequency change within the same band should also reassert.
+	// 4. A frequency change right after, switch still on port1: the resend is
+	// rate-limited (selectResendInterval), so nothing new yet.
 	c.update(func(in *reconcile.Inputs) {
 		in.RadioFreqHz = 14_200_000
 	})
+	if got := antSwitchCmds(); len(got) != 2 {
+		t.Fatalf("expected no resend within selectResendInterval, got %d cmds", len(got))
+	}
+
+	// 5. Once the interval has passed, the next update reasserts.
+	now = now.Add(selectResendInterval)
+	c.update(func(in *reconcile.Inputs) {
+		in.RadioFreqHz = 14_210_000
+	})
 	if got := antSwitchCmds(); len(got) != 3 {
-		t.Fatalf("expected reassertion on frequency change after manual override, got %d cmds", len(got))
+		t.Fatalf("expected reassertion after selectResendInterval, got %d cmds", len(got))
+	}
+}
+
+// TestStaleSwitchSelectRateLimited: a switch that is offline with a stale
+// retained /state (port4) while the target is off was re-commanded on every
+// 5 s idle tick. The first select goes out at once, then at most one per
+// selectResendInterval; a new target is still commanded at once.
+func TestStaleSwitchSelectRateLimited(t *testing.T) {
+	var (
+		mu     sync.Mutex
+		record []recordedMsg
+	)
+	cfg := config.Config{
+		Location: "bauwagen", Host: "shari",
+		MQTT: config.MQTT{Site: "muehle", Station: "hf", Slot: "antenna-select"},
+		WiringMap: map[string]string{
+			"port1": "dummy-load", "port4": "ultrabeam", "port6": "fan-dipole", "off": "grounded",
+		},
+		BandPolicy: config.BandPolicy{
+			Bands:    map[string][]string{"ultrabeam": {"20m"}, "fan-dipole": {"40m"}},
+			Fallback: "fan-dipole",
+		},
+	}
+	fake := fakePaho{pub: func(topic string, qos byte, retained bool, payload any) paho.Token {
+		b, _ := payload.([]byte)
+		mu.Lock()
+		record = append(record, recordedMsg{topic, qos, retained, b})
+		mu.Unlock()
+		return okToken{}
+	}}
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	c := &Client{
+		client: fake, cfg: cfg, rec: reconcile.New(cfg),
+		site: "muehle", station: "hf", slot: "antenna-select",
+		jobs: make(chan func(), 256),
+		now:  func() time.Time { return now },
+	}
+	selects := func() []recordedMsg {
+		mu.Lock()
+		defer mu.Unlock()
+		var out []recordedMsg
+		for _, m := range record {
+			if m.topic == "muehle/hf/ant-switch/cmd" {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+
+	// Station inactive, switch (stale) reports port4: target off, commanded at once.
+	c.update(func(in *reconcile.Inputs) {
+		in.RadioOnline = true
+		in.RadioBand = "20m"
+		in.RadioFreqHz = 14_000_000
+		in.RadioTX = reconcile.TXReceive
+		in.StationActivity = "inactive"
+		in.SwitchSelected = "port4"
+	})
+	if got := selects(); len(got) != 1 || lastSelect(t, got) != "off" {
+		t.Fatalf("want one immediate select off, got %d", len(got))
+	}
+	// Idle ticks every 5 s for 25 s: no resend.
+	for i := 0; i < 5; i++ {
+		now = now.Add(idleCheckInterval)
+		c.update(func(*reconcile.Inputs) {})
+	}
+	if got := selects(); len(got) != 1 {
+		t.Fatalf("want no resend within selectResendInterval, got %d selects", len(got))
+	}
+	// At 30 s: one resend, then quiet again.
+	now = now.Add(idleCheckInterval)
+	c.update(func(*reconcile.Inputs) {})
+	now = now.Add(idleCheckInterval)
+	c.update(func(*reconcile.Inputs) {})
+	if got := selects(); len(got) != 2 || lastSelect(t, got) != "off" {
+		t.Fatalf("want exactly one resend after selectResendInterval, got %d selects", len(got))
+	}
+	// A new target (station active again) is commanded at once.
+	c.update(func(in *reconcile.Inputs) { in.StationActivity = "active"; in.SwitchSelected = "port1" })
+	if got := selects(); len(got) != 3 || lastSelect(t, got) != "port4" {
+		t.Fatalf("want an immediate select port4 for the new target, got %d selects", len(got))
+	}
+	if c.selectWarned {
+		t.Fatal("a new target must start a new streak (selectWarned reset)")
 	}
 }
 

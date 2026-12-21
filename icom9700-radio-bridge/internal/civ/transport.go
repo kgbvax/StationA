@@ -289,7 +289,27 @@ func Dial(ctx context.Context, opts Options) (c *Client, err error) {
 	c.log.Info("ci-v stream granted", "radio", c.rigName)
 
 	c.startWatchdogs()
+	c.drainControl()
 	return c, nil
+}
+
+// drainControl consumes the control stream's read queue once the handshake
+// is over. Only the handshake (expect/expectAny) reads that queue; after it,
+// packets handleControlPacket does not consume (a success 0x50 status, the
+// second of the 0x50/0x90 conninfo pair, undocumented types) would fill the
+// 256-entry queue and then log a "civ read queue full" Warn per packet,
+// although nothing is lost. They are logged at Debug and dropped here.
+func (c *Client) drainControl() {
+	go func() {
+		for {
+			select {
+			case pkt := <-c.control.readCh:
+				c.log.Debug("civ control packet ignored", "len", len(pkt), "type", fmt.Sprintf("% x", pkt[:min(len(pkt), 6)]))
+			case <-c.done:
+				return
+			}
+		}
+	}()
 }
 
 // hsErr prefers a session-ending fact the reader already recorded (e.g. the

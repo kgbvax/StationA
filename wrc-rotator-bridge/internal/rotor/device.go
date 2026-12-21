@@ -100,10 +100,17 @@ func (d *Device) Run(ctx context.Context, onTelemetry func(State)) error {
 	d.setOnline(true, "")
 
 	// If ctx is cancelled while blocked in ReadMessage, nudge the conn closed
-	// so the read unblocks. The defer above also closes on return.
+	// so the read unblocks. The defer above also closes on return. stop ends
+	// the watcher when Run returns on its own (read error), so a reconnect
+	// does not leave one parked goroutine behind per connection.
+	stop := make(chan struct{})
+	defer close(stop)
 	go func() {
-		<-ctx.Done()
-		d.closeConn()
+		select {
+		case <-ctx.Done():
+			d.closeConn()
+		case <-stop:
+		}
 	}()
 
 	for {

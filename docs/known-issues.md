@@ -184,7 +184,7 @@ From PRD 00 §4.6:
 > behind the bridge — is true. Consumers acting on retained state must check both
 > first. Keying on `/status` alone caused real failures (§6). The contract: on a clean
 > shutdown, a component must publish retained `offline` to its own `/status` itself.
-> The last-will covers only an abnormal disconnect. Known defect: the flexbridge,
+> The last-will covers only an abnormal disconnect. Known defect: the
 > acom1200s, tgxl, shelly, and wrc bridges omit that self-publish today. A stopped
 > service can then leave a retained `online` on the bus. The powerseq, antennaselect,
 > hadiscovery, and ultrabridge components do publish `offline` on a clean shutdown.
@@ -213,6 +213,10 @@ station-log took over its feed), which set only the will and then disconnected c
 retained `offline` on a clean exit: spid-ercm-rotator-bridge, icom9700-radio-bridge,
 oscarwatch-sattrack-bridge, beamsteer, antmode and winpc-power-bridge, in addition to
 powerseq, antennaselect, hadiscovery and ultrabridge.
+
+Update 2026-12-21: fixed for flexbridge by 3d50c06 (2026-11-15). `cmd/flexbridge/main.go`
+defers `sharedmqtt.DisconnectOffline`, which publishes a retained `offline` to `/status`
+before the clean disconnect. flexbridge is no longer in the non-compliant list above.
 
 ## [defect] Idle-grounding recovery gaps (first key-up after ground)
 
@@ -1079,3 +1083,7 @@ default (`[remote] enabled = false`). Contract: 75auto `docs/interfaces/auto-op-
 - **Remote operation.** The operator is the control operator from the car. bwpc sleeps, so `/status` offline is
   normal while bwpc is asleep. A mobile link drops often. The page shows LINK DOWN, stale data, and NO ANSWER
   5 s after a command without a result.
+
+## [decision] powerseq: positive power-off check before the PC mains cut (2026-12-21)
+
+The stop cut `power/shack-pc-mains` after the bwpc agent stayed offline 150 s. The agent goes offline at logoff, early in the Windows shutdown, so that does not prove the PC is off. Now shelly-power-bridge publishes `/state.apower` (Gen2+ plugs) and powerseq waits for less than 10 W held 20 s (`wait-pc-power-off`) before the cut. A PC that keeps drawing power faults the stop with the mains on. Fail-safe: without a live `apower` the step passes and the 150 s hold stays the guard. The 10 W threshold is not measured yet. A stop on a station that is already off now skips the PC steps (`skip_if_state`) instead of a `wait-pc-online` fault. Details: `powerseq/docs/known-issues.md`.

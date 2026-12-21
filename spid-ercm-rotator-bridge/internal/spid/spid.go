@@ -283,6 +283,8 @@ func (d *Driver) RunPoll(ctx context.Context) {
 
 // pollOnce writes the status request and consumes one reply.
 func (d *Driver) pollOnce(ctx context.Context) {
+	// writeFrameIO drains rxCh right before it puts a status request on the
+	// wire, so the first frame read below answers this request.
 	if err := d.writeFrame(encodeStatus()); err != nil {
 		return // writeFrame already marked the link down and logged
 	}
@@ -396,6 +398,18 @@ func (d *Driver) writeFrameIO(frame []byte) error {
 	d.mu.Unlock()
 	if wait > 0 {
 		time.Sleep(wait)
+	}
+
+	if isStatusRequest(frame) {
+		// Drop frames nobody asked for before the poll's request goes out: a
+		// reply that came after the previous tick's ReadTimeout, or the
+		// position frame Rot1Prog sends back for a stop. Left in rxCh, such a
+		// frame would be read as the answer to this request and keep every
+		// later readback one tick stale. Only the status path drains: the
+		// poll loop is the only rxCh consumer, and a command write must not
+		// eat a reply the poll is waiting for. Draining after the pace sleep
+		// also drops a stop reply that arrived during the sleep.
+		d.drainRx()
 	}
 
 	if err := d.writeWatchdog(frame); err != nil {
@@ -524,14 +538,7 @@ func (d *Driver) reopenIO() error {
 	d.timeouts = 0
 	// Drop any frames the dead link staged before the fault: a stale
 	// pre-outage reply must never be consumed as a fresh readback.
-	for {
-		select {
-		case <-d.rxCh:
-			continue
-		default:
-		}
-		break
-	}
+	d.drainRx()
 	d.mu.Unlock()
 	d.startReader(gen)
 	d.mu.Lock()
@@ -572,6 +579,22 @@ func (d *Driver) startReader(gen int) {
 			}
 		}
 	}()
+}
+
+// isStatusRequest reports whether frame is the Rot1Prog status request.
+func isStatusRequest(frame []byte) bool {
+	return len(frame) == cmdLen && frame[11] == kStatus
+}
+
+// drainRx discards every frame already queued in rxCh, without blocking.
+func (d *Driver) drainRx() {
+	for {
+		select {
+		case <-d.rxCh:
+		default:
+			return
+		}
+	}
 }
 
 // emitFrames strips whole 0x57…END frames off the head of pending and pushes

@@ -82,7 +82,7 @@ type discoveryPayload struct {
 	NumberMode        string         `json:"mode,omitempty"`
 	Retain            bool           `json:"retain,omitempty"`
 	EntityCategory    string         `json:"entity_category,omitempty"`
-	Availability      []availability `json:"availability"`
+	Availability      []availability `json:"availability,omitempty"`
 	AvailabilityMode  string         `json:"availability_mode,omitempty"`
 	Device            devicePayload  `json:"device"`
 	Origin            originPayload  `json:"origin"`

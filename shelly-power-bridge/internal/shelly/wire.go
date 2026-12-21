@@ -18,6 +18,10 @@ type Wire struct {
 	CmdTopic    string // where SetPower publishes
 	// ParseStatus returns "on" | "off" from a StatusTopic payload.
 	ParseStatus func(payload []byte) (string, error)
+	// ParseApower returns the active power draw (W) from a StatusTopic
+	// payload, ok=false when the payload has none. nil for a generation
+	// whose relay announce carries no power reading (Gen1).
+	ParseApower func(payload []byte) (watts float64, ok bool)
 	// Command builds the CmdTopic payload for the wanted relay position.
 	Command func(on bool) []byte
 }
@@ -35,6 +39,10 @@ func WireFor(generation, shellyID string) (Wire, error) {
 			ParseStatus: func(p []byte) (string, error) {
 				_, power, err := ParseStatus(p)
 				return power, err
+			},
+			ParseApower: func(p []byte) (float64, bool) {
+				s, _, err := ParseStatus(p)
+				return s.Apower, err == nil && s.HasApower
 			},
 			Command: SwitchSet,
 		}, nil

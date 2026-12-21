@@ -89,7 +89,9 @@ The seed config bakes the Mühle wiring map and band policy (matching
   last known + Error; `ant-mode/status` is not consulted (a dead owner never unlocks).
 - **Cold-switch sequencing** (§6): the ant-switch is `hot_switch: false`. Do not move the
   port under TX — wait for RX, emit `select`, confirm via `selected` (`settled`-gating is
-  backlog, lands with antswitchbridge). Enforcement is hardware; the reconciler owns
+  backlog, lands with antswitchbridge). A switch that keeps reporting another port (offline
+  with a stale retained `/state`; `ant-switch/status` is not read) gets the `select` again at
+  most every 30 s (`selectResendInterval`), with one Warn per streak. Enforcement is hardware; the reconciler owns
   ordering only, never the enforcement path.
 - **Never trust retained state for safety** (§10): act on `radio/state` only when the
   radio is online — `radio/status` (broker LWT, bridge liveness) `online` **and**

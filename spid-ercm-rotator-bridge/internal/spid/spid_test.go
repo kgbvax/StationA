@@ -808,3 +808,33 @@ func TestReopenWithWedgedCloseKeepsStateAnswerable(t *testing.T) {
 		t.Fatalf("driver never recovered after the wedged Close released: readback (%v, %v), online %v", az, valid, d.Online())
 	}
 }
+
+// TestPollDropsLateReplyFromEarlierTick pins review item 66: a frame already
+// queued in rxCh when the poll writes its status request (a reply that came
+// after the previous tick's ReadTimeout, or the position frame a stop gets)
+// must not be read as the answer to the new request. Without the drain the
+// readback stays one tick behind for as long as the stale frame sits queued.
+func TestPollDropsLateReplyFromEarlierTick(t *testing.T) {
+	rw := newScriptedRW(100)
+	d := NewDriver(func() (io.ReadWriteCloser, error) { return rw, nil }, fastOpts(), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer d.lnk.swap(nil)
+
+	d.pollOnce(ctx)
+	if az, valid := d.Readback(); !valid || az != 100 {
+		t.Fatalf("first poll: readback = (%v, %v), want (100, true)", az, valid)
+	}
+
+	// A late reply from an earlier tick is still queued; the rotor has since
+	// moved to 200.
+	d.rxCh <- encodeStatusReply(50)
+	rw.mu.Lock()
+	rw.az = 200
+	rw.mu.Unlock()
+
+	d.pollOnce(ctx)
+	if az, valid := d.Readback(); !valid || az != 200 {
+		t.Fatalf("poll after a late reply: readback = (%v, %v), want (200, true): the stale queued frame was consumed as the answer", az, valid)
+	}
+}

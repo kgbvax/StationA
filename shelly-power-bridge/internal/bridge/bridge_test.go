@@ -93,7 +93,7 @@ func TestPublishMeta(t *testing.T) {
 
 func TestHandleTelemetryStateSnapshot(t *testing.T) {
 	b, pub := newTestBridge(t, &fakeCommander{})
-	b.HandleTelemetry("on")
+	b.HandleTelemetry("on", nil)
 	msg, ok := lastMsg(pub.Messages(), "muehle/power/master/state")
 	if !ok {
 		t.Fatal("no /state published")
@@ -116,8 +116,8 @@ func TestHandleTelemetryStateSnapshot(t *testing.T) {
 
 func TestHandleTelemetryDedup(t *testing.T) {
 	b, pub := newTestBridge(t, &fakeCommander{})
-	b.HandleTelemetry("on")
-	b.HandleTelemetry("on") // unchanged → must not re-publish
+	b.HandleTelemetry("on", nil)
+	b.HandleTelemetry("on", nil) // unchanged → must not re-publish
 	stateCount := 0
 	for _, m := range pub.Messages() {
 		if m.Topic == "muehle/power/master/state" {
@@ -133,7 +133,7 @@ func TestHandleTelemetryDedup(t *testing.T) {
 // off, and recovering from an outage must keep the last relay reading.
 func TestMarkDeviceOnlineKeepsPower(t *testing.T) {
 	b, pub := newTestBridge(t, &fakeCommander{})
-	b.HandleTelemetry("off")
+	b.HandleTelemetry("off", nil)
 	b.MarkDeviceOffline("shelly online=false")
 	b.MarkDeviceOnline()
 	msg, ok := lastMsg(pub.Messages(), "muehle/power/master/state")
@@ -191,10 +191,65 @@ func TestHandleCommandRejectsUnknown(t *testing.T) {
 func TestDisconnectedDoesNotPublishState(t *testing.T) {
 	b, pub := newTestBridge(t, &fakeCommander{})
 	b.SetConnected(false)
-	b.HandleTelemetry("on")
+	b.HandleTelemetry("on", nil)
 	for _, m := range pub.Messages() {
 		if m.Topic == "muehle/power/master/state" {
 			t.Error("must not publish /state while disconnected (LWT covers liveness)")
 		}
+	}
+}
+
+// /state.apower carries the power draw of a Gen2+ plug in whole watts: 0 W
+// is published (it is the PC-off reading powerseq waits for), noise below
+// 1 W does not republish, and an offline device drops the stale reading.
+func TestHandleTelemetryApower(t *testing.T) {
+	b, pub := newTestBridge(t, &fakeCommander{})
+	w := func(v float64) *float64 { return &v }
+	stateCount := func() int {
+		n := 0
+		for _, m := range pub.Messages() {
+			if m.Topic == "muehle/power/master/state" {
+				n++
+			}
+		}
+		return n
+	}
+	apowerOf := func() (float64, bool) {
+		msg, ok := lastMsg(pub.Messages(), "muehle/power/master/state")
+		if !ok {
+			t.Fatal("no /state published")
+		}
+		var snap map[string]any
+		if err := json.Unmarshal(msg.Payload, &snap); err != nil {
+			t.Fatal(err)
+		}
+		v, ok := snap["apower"].(float64)
+		return v, ok
+	}
+
+	b.HandleTelemetry("on", nil)
+	if _, ok := apowerOf(); ok {
+		t.Error("apower published without a reading")
+	}
+	b.HandleTelemetry("on", w(84.6))
+	if v, ok := apowerOf(); !ok || v != 85 {
+		t.Errorf("apower = %v (%v), want 85", v, ok)
+	}
+	n := stateCount()
+	b.HandleTelemetry("on", w(85.2)) // rounds to the same watt
+	if stateCount() != n {
+		t.Error("sub-watt change republished /state")
+	}
+	b.HandleTelemetry("on", nil) // an announce without apower keeps the reading
+	if v, ok := apowerOf(); !ok || v != 85 {
+		t.Errorf("apower after an announce without it = %v (%v), want 85", v, ok)
+	}
+	b.HandleTelemetry("off", w(0))
+	if v, ok := apowerOf(); !ok || v != 0 {
+		t.Errorf("apower = %v (%v), want a published 0", v, ok)
+	}
+	b.MarkDeviceOffline("shelly online=false")
+	if _, ok := apowerOf(); ok {
+		t.Error("offline /state still carries apower")
 	}
 }

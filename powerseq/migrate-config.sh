@@ -48,6 +48,15 @@
 #      goes. Result: pc-mains-on, pc-mains-settle, pc-boot, psu-on, ... The
 #      blocks keep their own keys (the real MAC stays); comment lines inside
 #      the moved blocks are dropped.
+#   5. PC teardown guards (2026-12-21): a config whose [[shutdown]] has the
+#      wait-pc-off step and no skip_if_state gets
+#      `skip_if_state = { slot = "power/shack-pc-mains", field = "power",
+#      value = "off" }` on pc-wake, wait-pc-online, pc-shutdown and
+#      wait-pc-off (a stop on a station that is already off ends at once
+#      instead of a wait-pc-online fault), and a wait-pc-power-off step after
+#      wait-pc-off (apower below 10 W held 20 s, absent_ok, 600 s) before the
+#      PC mains cut. Needs shelly-power-bridge with apower in /state for the
+#      check; without it the step passes with a warning (the old guard).
 set -euo pipefail
 
 CFG="${1:?usage: migrate-config.sh <config.toml>}"
@@ -333,12 +342,75 @@ else
   fi
 fi
 
+# --- 5. PC teardown guards ---------------------------------------------------
+if marked 5; then
+  : # applied before (the lines may have been removed on purpose)
+elif has '^[[:space:]]*skip_if_state[[:space:]]*=' || has '^[[:space:]]*name[[:space:]]*=[[:space:]]*"wait-pc-power-off"'; then
+  APPLIED="$APPLIED 5" # already migrated (or hand-configured)
+elif ! has '^[[:space:]]*name[[:space:]]*=[[:space:]]*"wait-pc-off"'; then
+  echo "migrate-config: no wait-pc-off step — PC teardown guards not added"
+else
+  TMP6="$(mktemp)"
+  trap 'rm -f "${TMP:-}" "${TMP2:-}" "${TMP3:-}" "${TMP4:-}" "$TMP6"' EXIT
+  # Chunks at every table header; in the four PC [[shutdown]] blocks the new
+  # lines go right after the last key line (before the comments that lead
+  # into the next block).
+  awk '
+    function flush(   k, ln, i, last, t) {
+      if (in_shut && (cur == "pc-wake" || cur == "wait-pc-online" || cur == "pc-shutdown" || cur == "wait-pc-off")) {
+        k = split(buf, ln, "\n"); last = 0
+        for (i = 1; i < k; i++) {
+          t = ln[i]; sub(/^[ \t]+/, "", t)
+          if (t != "" && substr(t, 1, 1) != "#") last = i
+        }
+        for (i = 1; i < k; i++) {
+          print ln[i]
+          if (i != last) continue
+          print "skip_if_state = { slot = \"power/shack-pc-mains\", field = \"power\", value = \"off\" }"
+          if (cur != "wait-pc-off") continue
+          print ""
+          print "# Positive power-off check (added by migrate-config.sh): the plug reads"
+          print "# the PC below 10 W for 20 s before the mains cut. absent_ok: without a"
+          print "# live apower the step passes (the offline hold above is the guard)."
+          print "[[shutdown]]"
+          print "name = \"wait-pc-power-off\""
+          print "kind = \"wait_state\""
+          print "slot = \"power/shack-pc-mains\""
+          print "field = \"apower\""
+          print "below = 10.0"
+          print "absent_ok = true"
+          print "hold_ms = 20000"
+          print "timeout_s = 600"
+        }
+      } else {
+        printf "%s", buf
+      }
+      buf = ""; cur = ""
+    }
+    {
+      line = $0
+      trimmed = line; sub(/^[ \t]+/, "", trimmed)
+      if (substr(trimmed, 1, 1) == "[") {
+        flush()
+        in_shut = (trimmed ~ /^\[\[shutdown\]\][ \t]*(#.*)?$/)
+      } else if (in_shut && trimmed ~ /^name[ \t]*=/) {
+        v = trimmed; sub(/^name[ \t]*=[ \t]*"/, "", v); sub(/".*$/, "", v); cur = v
+      }
+      buf = buf line "\n"
+    }
+    END { flush() }
+  ' "$CFG" > "$TMP6"
+  cat "$TMP6" > "$CFG"   # in place: keeps owner + mode of the 0600 file
+  echo "migrated: PC teardown guards (skip_if_state on the PC steps, wait-pc-power-off before pc-mains-off)"
+  APPLIED="$APPLIED 5"
+fi
+
 # --- sticky markers ---------------------------------------------------------
 # At the top of the file, before the first table, so deleting a section at the
 # end of the file does not take a marker with it.
 if [ -n "$APPLIED" ]; then
   TMP5="$(mktemp)"
-  trap 'rm -f "${TMP:-}" "${TMP2:-}" "${TMP3:-}" "${TMP4:-}" "$TMP5"' EXIT
+  trap 'rm -f "${TMP:-}" "${TMP2:-}" "${TMP3:-}" "${TMP4:-}" "${TMP6:-}" "$TMP5"' EXIT
   {
     for n in $APPLIED; do
       printf '# migrated: %s (migrate-config.sh; keep this line, it stops the migration from adding a removed section again)\n' "$n"

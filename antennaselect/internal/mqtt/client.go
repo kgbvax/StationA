@@ -36,6 +36,13 @@ const (
 // the configured [idle].timeout_minutes.
 const idleCheckInterval = 5 * time.Second
 
+// selectResendInterval rate-limits the re-command of a switch that reports a
+// position other than the target. A new target, or a new position reported by
+// the switch, is still commanded at once. Without the limit an offline switch
+// whose retained /state is stale got a retained select (and a log line) on every
+// idle tick (5 s).
+const selectResendInterval = 30 * time.Second
+
 // reextendStallGrace is how long the band-follow controller may report itself
 // online, retracted and unlocked after an unlock before the frequency is
 // re-sent once (checkReextendStall). ultrabridge clears the retracted latch
@@ -64,12 +71,18 @@ type Client struct {
 	station string
 	slot    string
 
-	mu              sync.Mutex
-	in              reconcile.Inputs
-	lastDecision    reconcile.Decision
-	haveDecision    bool
-	lastSelect      string
-	lastFollowFreq  int64
+	mu             sync.Mutex
+	in             reconcile.Inputs
+	lastDecision   reconcile.Decision
+	haveDecision   bool
+	lastSelect     string
+	lastFollowFreq int64
+	// lastSelectAt is when lastSelect was last commanded, lastSelectSeen the
+	// position the switch reported at that time, selectWarned the one Warn per
+	// streak of a switch that does not follow (see selectResendInterval).
+	lastSelectAt    time.Time
+	lastSelectSeen  string
+	selectWarned    bool
 	lastPaBand      string
 	lastTunerInline *bool
 
@@ -795,9 +808,11 @@ func (c *Client) update(mutate func(*reconcile.Inputs)) {
 	var (
 		pubState  *statePayload
 		pubSelect string
-		pubFreq   int64
-		pubBand   string
-		pubInline *bool
+		// selectStuck is set on the first rate-limited resend of a streak.
+		selectStuck bool
+		pubFreq     int64
+		pubBand     string
+		pubInline   *bool
 	)
 
 	activity := activityLabel(c.in.StationActivity)
@@ -831,6 +846,9 @@ func (c *Client) update(mutate func(*reconcile.Inputs)) {
 		// firmware is idempotent, so a duplicate command for the current port only
 		// republishes /state). While the switch position is still unknown (empty), use
 		// lastSelect to command once and then wait for the first ant-switch/state.
+		// A switch that keeps reporting the same other position for the same target
+		// (offline with a stale retained /state, or not following) is re-commanded
+		// at most every selectResendInterval, with one Warn per streak.
 		switchSelected := c.in.SwitchSelected
 		if switchSelected == "" {
 			if act.SelectPort != c.lastSelect {
@@ -838,9 +856,30 @@ func (c *Client) update(mutate func(*reconcile.Inputs)) {
 				pubSelect = act.SelectPort
 			}
 		} else if act.SelectPort != switchSelected {
-			c.lastSelect = act.SelectPort
-			pubSelect = act.SelectPort
+			now := c.clock()
+			resend := act.SelectPort == c.lastSelect && switchSelected == c.lastSelectSeen
+			if !resend || now.Sub(c.lastSelectAt) >= selectResendInterval {
+				if !resend {
+					// A new target or a new reported position starts a new streak.
+					c.selectWarned = false
+				}
+				if resend && !c.selectWarned {
+					c.selectWarned = true
+					selectStuck = true
+				}
+				c.lastSelect = act.SelectPort
+				c.lastSelectAt = now
+				c.lastSelectSeen = switchSelected
+				pubSelect = act.SelectPort
+			}
 		}
+	}
+	if sw := c.in.SwitchSelected; sw != "" && sw == c.lastSelect {
+		// The switch followed: a later deviation (a manual move) is new and gets
+		// commanded at once. (The reconciler emits no SelectPort once the switch
+		// is on the target, so this is checked outside the block above.)
+		c.selectWarned = false
+		c.lastSelectSeen = sw
 	}
 	if act.FollowFreqHz != 0 && act.FollowFreqHz != c.lastFollowFreq {
 		c.lastFollowFreq = act.FollowFreqHz
@@ -875,6 +914,7 @@ func (c *Client) update(mutate func(*reconcile.Inputs)) {
 		}
 	}
 	tunerReported := c.tunerInline
+	switchReported := c.in.SwitchSelected
 	deferred := act.DeferredForTX
 	c.mu.Unlock()
 
@@ -887,7 +927,12 @@ func (c *Client) update(mutate func(*reconcile.Inputs)) {
 	}
 	if pubSelect != "" {
 		c.publishJSON(c.siblingTopic(slotAntSwitch, "cmd"), map[string]any{"select": pubSelect}, 1, true)
-		slog.Info("[reconcile] emit ant-switch select", "port", pubSelect)
+		if selectStuck {
+			slog.Warn("[reconcile] ant-switch does not follow select, re-commanding",
+				"port", pubSelect, "reported", switchReported, "every", selectResendInterval)
+		} else {
+			slog.Info("[reconcile] emit ant-switch select", "port", pubSelect)
+		}
 	}
 	if pubFreq != 0 {
 		c.publishJSON(c.siblingTopic(c.cfg.BandFollow.Slot, "cmd"),

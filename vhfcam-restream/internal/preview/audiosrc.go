@@ -95,8 +95,7 @@ func StartAudioSource(ctx context.Context, udpAddr, tcpAddr string, status *Audi
 	// Accept loop: multiple ffmpeg inputs are clients here (the YouTube sink
 	// and the preview both read the radio audio) — each connection is
 	// registered and fanned out to.
-	clients := make(map[net.Conn]struct{})
-	var cmu sync.Mutex
+	fan := newAudioFanout(log)
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -109,9 +108,7 @@ func StartAudioSource(ctx context.Context, udpAddr, tcpAddr string, status *Audi
 				time.Sleep(time.Second)
 				continue
 			}
-			cmu.Lock()
-			clients[c] = struct{}{}
-			cmu.Unlock()
+			fan.add(c)
 			log.Info("radio audio client connected", "remote", c.RemoteAddr().String())
 		}
 	}()
@@ -122,11 +119,7 @@ func StartAudioSource(ctx context.Context, udpAddr, tcpAddr string, status *Audi
 	for {
 		select {
 		case <-ctx.Done():
-			cmu.Lock()
-			for c := range clients {
-				c.Close()
-			}
-			cmu.Unlock()
+			fan.closeAll()
 			return nil
 		case <-t.C:
 			mu.Lock()
@@ -134,23 +127,113 @@ func StartAudioSource(ctx context.Context, udpAddr, tcpAddr string, status *Audi
 			if n > tickBytes {
 				n = tickBytes
 			}
-			var out []byte
-			if n > 0 {
-				out = buf[:n]
-				buf = buf[n:]
-			}
+			// A fresh slice per tick: client queues hold it after this
+			// iteration ends, so it must not alias buf.
+			out := make([]byte, 0, tickBytes)
+			out = append(out, buf[:n]...)
+			buf = buf[n:]
 			mu.Unlock()
-			if n < tickBytes {
-				out = append(append([]byte{}, out...), silence[:tickBytes-n]...)
-			}
-			cmu.Lock()
-			for c := range clients {
-				if _, err := c.Write(out); err != nil {
-					delete(clients, c)
-					c.Close()
-				}
-			}
-			cmu.Unlock()
+			out = append(out, silence[:tickBytes-n]...)
+			fan.broadcast(out)
 		}
+	}
+}
+
+// clientQueue bounds each client's backlog to 500 ms of ticks. A client that
+// falls further behind loses its oldest ticks (an audio gap), never blocks
+// the others.
+const clientQueue = 50
+
+// audioFanout delivers each tick to every connected ffmpeg input. Each
+// client has its own writer goroutine and a bounded queue, so one sink whose
+// ffmpeg stops reading (blocked kernel send buffer) cannot stall the
+// constant-rate feed of the other sinks. Ticks are queued whole, so a dropped
+// tick never splits a sample.
+type audioFanout struct {
+	log interface {
+		Info(string, ...any)
+		Warn(string, ...any)
+	}
+	mu      sync.Mutex
+	clients map[net.Conn]chan []byte
+	closed  bool
+}
+
+func newAudioFanout(log interface {
+	Info(string, ...any)
+	Warn(string, ...any)
+}) *audioFanout {
+	return &audioFanout{log: log, clients: make(map[net.Conn]chan []byte)}
+}
+
+// add registers c and starts its writer. After closeAll, c is closed at once.
+func (f *audioFanout) add(c net.Conn) {
+	f.mu.Lock()
+	if f.closed {
+		f.mu.Unlock()
+		c.Close()
+		return
+	}
+	ch := make(chan []byte, clientQueue)
+	f.clients[c] = ch
+	f.mu.Unlock()
+	go f.writer(c, ch)
+}
+
+// writer sends queued ticks to c until a write fails or the queue is closed.
+func (f *audioFanout) writer(c net.Conn, ch chan []byte) {
+	for b := range ch {
+		if _, err := c.Write(b); err != nil {
+			f.remove(c)
+			return
+		}
+	}
+}
+
+// remove drops c after a write error. The queue is left for the garbage
+// collector: broadcast only does non-blocking sends to it.
+func (f *audioFanout) remove(c net.Conn) {
+	f.mu.Lock()
+	_, ok := f.clients[c]
+	delete(f.clients, c)
+	f.mu.Unlock()
+	c.Close()
+	if ok {
+		f.log.Info("radio audio client disconnected", "remote", c.RemoteAddr().String())
+	}
+}
+
+// broadcast queues b for every client. It never blocks: a full queue drops
+// its oldest tick to make room.
+func (f *audioFanout) broadcast(b []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, ch := range f.clients {
+		select {
+		case ch <- b:
+			continue
+		default:
+		}
+		select { // full: drop the oldest tick, then retry once
+		case <-ch:
+		default:
+		}
+		select {
+		case ch <- b:
+		default:
+		}
+	}
+}
+
+// closeAll closes every client and stops the writers. Later adds are closed
+// at once.
+func (f *audioFanout) closeAll() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
+	for c, ch := range f.clients {
+		close(ch)
+		c.Close()
+		delete(f.clients, c)
 	}
 }

@@ -137,7 +137,8 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 	slotCtx, slotCancel := context.WithCancel(ctx)
 	defer slotCancel()
 	jobs := make(chan func(), 64)
-	go sharedmqtt.RunJobs(slotCtx, jobs)
+	// The worker starts below, after pub.Client is set: it is the only reader
+	// of pub.Client, so the go statement orders the write before every read.
 
 	// device_online follows the Shelly's own "<id>/online": a Gen2+ Shelly
 	// publishes "true" (retained) when it connects and sets "false" as its MQTT
@@ -187,10 +188,14 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 	opts.OnConnect = func(c pahomqtt.Client) {
 		slotLog.Info("MQTT (re)connected", "broker", cfg.MQTT.Broker)
 		c.Publish(avail, 1, true, []byte("online"))
-		pub.Client = c
+		// pub.Client is set once before Connect (c is that same client: paho
+		// reuses it across auto-reconnects), so this goroutine never writes it.
 		cmd.setClient(c, nativeRPC)
 		b.SetConnected(true)
-		b.PublishMeta()
+		// /meta goes through the jobs worker, the single publisher of the
+		// slot: a blocking publish here would also delay the subscribes below
+		// by up to the 10 s PUBACK wait.
+		sharedmqtt.Enqueue(jobs, b.PublishMeta)
 
 		// Shelly native relay status → canonical power telemetry.
 		if tok := c.Subscribe(nativeStatus, 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
@@ -199,8 +204,14 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 				slotLog.Warn("bad shelly status", "topic", m.Topic(), "err", err)
 				return
 			}
+			var apower *float64
+			if wire.ParseApower != nil {
+				if w, ok := wire.ParseApower(m.Payload()); ok {
+					apower = &w
+				}
+			}
 			link.set(true)
-			sharedmqtt.Enqueue(jobs, func() { b.HandleTelemetry(power) })
+			sharedmqtt.Enqueue(jobs, func() { b.HandleTelemetry(power, apower) })
 		}); !tok.WaitTimeout(subTimeout) || tok.Error() != nil {
 			slotLog.Warn("subscribe shelly status failed", "err", tok.Error())
 		}
@@ -246,6 +257,8 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 	}
 
 	client := pahomqtt.NewClient(opts)
+	pub.Client = client
+	go sharedmqtt.RunJobs(slotCtx, jobs)
 	if err := sharedmqtt.Connect(ctx, client); err != nil {
 		return fmt.Errorf("mqtt connect slot %s: %w", slotBase, err)
 	}

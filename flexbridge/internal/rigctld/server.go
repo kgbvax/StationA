@@ -60,7 +60,9 @@ const (
 	idleTimeout  = 5 * time.Minute
 	writeTimeout = 5 * time.Second
 	acceptPause  = 100 * time.Millisecond
-	modeMaskHF   = "0x2f" // AM|CW|USB|LSB|FM
+	// modeMaskHF is the Hamlib rmode_t mask of the modes the bridge sets:
+	// AM|CW|USB|LSB|RTTY|FM (0x3f) plus PKTLSB|PKTUSB (0xc00).
+	modeMaskHF   = "0xc3f"
 	hfRangeLowHz = 1_800_000
 	hfRangeHiHz  = 54_000_000
 )
@@ -471,7 +473,8 @@ func rprtFor(err error) int {
 }
 
 // dumpState answers Hamlib's `\dump_state` (protocol 1) with the HF range and
-// the three modes the bridge can set. The layout mirrors rigctld 4.x.
+// the modes the bridge can set (modeMaskHF, data modes included). The layout
+// mirrors rigctld 4.x.
 func (s *Server) dumpState() string {
 	rng := fmt.Sprintf("%d.000000 %d.000000 %s -1 -1 0x17e00007 0x1f\n", hfRangeLowHz, hfRangeHiHz, modeMaskHF)
 	var b strings.Builder
@@ -484,7 +487,7 @@ func (s *Server) dumpState() string {
 	b.WriteString("0 0 0 0 0 0 0\n")
 	b.WriteString(modeMaskHF + " 1\n") // tuning steps
 	b.WriteString("0 0\n")
-	b.WriteString("0xc 2400\n0x2 500\n0 0\n")       // filters: SSB 2.4 kHz, CW 500 Hz
+	b.WriteString("0xc1c 2400\n0x2 500\n0 0\n")     // filters: SSB, RTTY and PKT 2.4 kHz, CW 500 Hz
 	b.WriteString("0\n0\n0\n0\n")                   // max rit, xit, ifshift, announces
 	b.WriteString("0\n0\n")                         // preamp, attenuator lists (none)
 	b.WriteString("0x0\n0x0\n0x0\n0x0\n0x0\n0x0\n") // get/set func, level, parm

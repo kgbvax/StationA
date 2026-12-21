@@ -31,14 +31,20 @@ topic write local/bridge-to-ha
 # console — the hf_console tablet (shack-local). Narrow: read telemetry, write
 # commands only. hf_console/CLAUDE.md already recommends a dedicated console
 # user; configure the tablet with this account, not hf.
+# The read list must cover every topic BusStore.apply consumes
+# (hf_console/lib/store/bus_store.dart, consoleReadTopics); a test there checks
+# this block. Mosquitto drops a message the ACL does not allow without an error.
 user console
 topic read muehle/+/+/state
 topic read muehle/+/+/meta
 topic read muehle/+/+/status
-topic write muehle/+/+/cmd
-# The 75AUTO page reads the /beat heartbeat of the auto-op slot. The patterns
-# above do not match it.
+# The 75AUTO page reads the /beat heartbeat of the auto-op slot (freshness and
+# the lost-state refetch). The patterns above do not match it.
 topic read muehle/hf/auto-op/beat
+# The selected-station pin and chip read the working-station document. It has
+# four levels, so muehle/+/+/state does not match it.
+topic read muehle/hf/station-log/working
+topic write muehle/+/+/cmd
 
 # dial — the M5Stack Dial rotator control head (m5dial-hf-rotctrl firmware,
 # shack-local). Narrower still: it touches exactly one slot — the HF rotator.

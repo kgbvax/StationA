@@ -239,9 +239,10 @@ ConfigurationDirectory=${SERVICE_NAME}
 # band-choice.json; config state_dir).
 StateDirectory=${SERVICE_NAME}
 # Hardening. No serial/USB devices and no HTTP server, so no DeviceAllow /
-# SupplementaryGroups / port binding is needed.
+# SupplementaryGroups / port binding is needed. Its only file writes go to the
+# StateDirectory above, which stays writable under ProtectSystem=strict.
 NoNewPrivileges=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 

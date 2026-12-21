@@ -370,7 +370,12 @@ value = "off"
 
 # Shack PC (bwpc) off, then its mains. Cutting the mains of a running or
 # sleeping Windows is a hard power-off, so the mains go off only after the
-# agent confirmed the shutdown.
+# agent confirmed the shutdown and the plug reads the PC as off.
+# skip_if_state: when the PC mains are already off (a stop on a station that
+# is off), steps 1-3 are skipped: a PC without mains cannot wake, and the stop
+# would end in a wait-pc-online fault after 180 s. The skip needs a live
+# report (shelly-power-bridge online, device_online not false); without one
+# the steps run as before.
 # 1. Wake bwpc from sleep (Modern Standby needs the poke), so that the agent
 #    can take the shutdown. Nothing happens to an awake PC.
 [[shutdown]]
@@ -379,12 +384,14 @@ kind = "wol"
 mac = "00:00:00:00:00:00"    # REPLACE with the bwpc NIC MAC (same as pc-boot)
 broadcast = "192.168.1.255:9"
 poke = "192.168.1.197:3389"
+skip_if_state = { slot = "power/shack-pc-mains", field = "power", value = "off" }
 
 [[shutdown]]
 name = "wait-pc-online"
 kind = "wait_status"
 slots = ["power/shack-pc"]
 timeout_s = 180
+skip_if_state = { slot = "power/shack-pc-mains", field = "power", value = "off" }
 
 # 2. Shut Windows down. NOT retained (the agent drops retained commands). The
 #    agent shuts down at once, also while someone uses the PC (no idle guard).
@@ -395,6 +402,7 @@ slot = "power/shack-pc"
 action = "shutdown"
 value = "now"
 retain = false
+skip_if_state = { slot = "power/shack-pc-mains", field = "power", value = "off" }
 
 # 3. The agent goes offline only after Windows accepted the shutdown. When a
 #    program cancels the shutdown, the agent comes back online after 90 s.
@@ -407,8 +415,28 @@ slots = ["power/shack-pc"]
 state = "offline"
 hold_ms = 150000
 timeout_s = 300
+skip_if_state = { slot = "power/shack-pc-mains", field = "power", value = "off" }
 
-# 4. Cut the PC mains. The next startup switches them on first (pc-mains-on)
+# 4. Positive power-off check: the agent goes offline when the user session
+#    ends, early in the Windows shutdown, so the offline hold alone does not
+#    prove the PC is off (Windows can still be busy after the logoff). Wait
+#    until the plug reads less than 10 W for 20 s. If the PC keeps drawing
+#    power, the step times out after 10 min: the stop faults and the PC mains
+#    stay on. absent_ok: a mains bridge that is not live or publishes no
+#    apower (older shelly-power-bridge) passes the step with a warning, so the
+#    offline hold above stays the guard and the stop is not blocked.
+#    Check the threshold against the /state.apower of the PC when it is off.
+[[shutdown]]
+name = "wait-pc-power-off"
+kind = "wait_state"
+slot = "power/shack-pc-mains"
+field = "apower"
+below = 10.0
+absent_ok = true
+hold_ms = 20000
+timeout_s = 600
+
+# 5. Cut the PC mains. The next startup switches them on first (pc-mains-on)
 #    and boots the PC with Wake-on-LAN (pc-boot).
 [[shutdown]]
 name = "pc-mains-off"

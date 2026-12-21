@@ -127,9 +127,10 @@ Group=${SERVICE_USER}
 ConfigurationDirectory=${SERVICE_NAME}
 # Hardening. Passive MQTT consumer: no serial/USB devices, no HTTP server, no
 # network listeners — only an outbound broker connection. No DeviceAllow /
-# SupplementaryGroups / port binding needed.
+# SupplementaryGroups / port binding needed. It writes no files, so
+# ProtectSystem=strict needs no ReadWritePaths.
 NoNewPrivileges=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 

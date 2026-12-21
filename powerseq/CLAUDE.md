@@ -15,7 +15,13 @@ four kinds — `cmd` (emit a retained `/cmd`), `wait_status` (wait for N slots'
 liveness precondition — `/status` online AND `/state.device_online` not `false`
 when present — so neither a dead bridge nor a dead device behind a live bridge
 can pass on stale retained `/state`), or `delay` (a literal `duration_s` or a symbolic `network`/`stagger`
-ref into `[timing]`). `config.example.toml` ships the model §7.1 sequence as the
+ref into `[timing]`). Any step can carry `skip_if_state = { slot, field, value }`
+(skipped when that slot is live and its `/state` field equals `value`; a slot
+that is not live skips nothing). `wait_state` also takes `below = <number>` (the
+field is a number below it, instead of `value`) and `absent_ok = true` (a slot
+that is not live, or a `/state` without the field, passes with a warning).
+`Validate` rejects `hold_ms < 0` and a hold that is not shorter than the step
+timeout. `config.example.toml` ships the model §7.1 sequence as the
 default; edit it to change the order, targets, waits, or delays for a different
 setup. The subscribed topics and the `/meta` `controls`/`watches` are derived
 from the configured sequence, so adding a target in TOML extends subscriptions
@@ -96,12 +102,24 @@ the network too) — no step touches it.
 **Shutdown** is the reverse with short staggers for inrush, then the shack PC
 (2026-12-02): `pc-wake` (wol + poke) → `wait-pc-online` → `pc-shutdown`
 (`power/shack-pc` `shutdown`, `retain=false`) → `wait-pc-off` (`/status`
-`offline`, `hold_ms = 150000`) → `pc-mains-off` → `phase=idle`. The mains go
+`offline`, `hold_ms = 150000`) → `wait-pc-power-off` (2026-12-21:
+`power/shack-pc-mains` `/state.apower` below 10 W held 20 s, timeout 600 s,
+`absent_ok`) → `pc-mains-off` → `phase=idle`. The mains go
 off only after the PC is off: cutting mains is a hard power-off of Windows. The
 agent goes offline only after Windows accepted the shutdown and reconnects
-after 90 s when a program cancels it, so the 150 s hold cannot pass then. A
+after 90 s when a program cancels it, so the 150 s hold cannot pass then. The
+agent goes offline early in the Windows shutdown (at logoff), so the plug's
+power reading is the positive check that Windows has powered off; a PC that
+keeps drawing power faults the stop with the mains on. Without a live
+`apower` (older shelly-power-bridge, plug or bridge offline) the step passes
+with a warning and the 150 s hold is the guard, as before; the 10 W threshold
+is not measured yet (`docs/known-issues.md`). A
 failed shutdown faults the stop with the PC mains on. The agent has no idle
-guard for `shutdown` (it shuts down also while someone uses bwpc).
+guard for `shutdown` (it shuts down also while someone uses bwpc). The four PC
+steps before the check carry `skip_if_state` on `power/shack-pc-mains`
+`power=off`: a stop on a station that is already off (mains off, reported by a
+live bridge) skips them and ends `idle` at once instead of a `wait-pc-online`
+fault after 180 s.
 Standby and the idle shutdown never switch `power/shack-pc-mains` off.
 
 **Idle standby** (optional `[[standby]]`/`[[wake]]` + `[idle]`): from `running`,
@@ -127,9 +145,12 @@ borrow flag, powerseq does not read it). The hold applies in any phase.
 While it is set, watch changes only re-baseline and `idleDecision` returns nothing (no
 standby, wake or idle shutdown; operator `start`/`stop` still work). When the
 hold ends, `settleUntil` restarts (`settle_s`) so the readback step from
-switching borrowed power back off does not wake the station, and the idle-shutdown
-clock restarts (`holdEndedAt` in `lastActivityLocked`: a maintenance hold can
-outlast `shutdown_minutes`). After a broker (re)connect `idleDecision` waits
+switching borrowed power back off does not wake the station, and both idle
+clocks restart (`holdEndedAt` in the running-phase standby check and in
+`lastActivityLocked`, as for the session hold: watch changes during the hold
+are not counted, so without the restart the first settled tick after a long
+maintenance would enter standby, and a maintenance hold can outlast
+`shutdown_minutes`). After a broker (re)connect `idleDecision` waits
 until the ant-mode `/state` is re-delivered or 3 s pass (`SetBrokerOnline`
 arms it; OnConnect sets the broker online before it subscribes). Empty/no retained
 state = no hold; malformed = keep the last known hold + Error; `/status`
@@ -239,7 +260,8 @@ status/state maps, the broker-online flag, and phase/step/fault.
 
 **Busy guard:** `start` is honored when `phase=idle` (startup) or
 `phase=standby` (= wake); `stop` when `phase=running`, `phase=standby` or `phase=idle` — the shutdown is an idempotent teardown that
-can only de-energize, and it must not depend on the `fault` latch: a missing
+can only de-energize (on a station that is already off the PC steps are
+skipped through `skip_if_state`, so it ends without a fault), and it must not depend on the `fault` latch: a missing
 or corrupt state file loses it, and stop is then the only teardown path for
 the still-energized slots a faulted sequence left behind (no rollback by
 design). The guard is checked twice: once in `request()`

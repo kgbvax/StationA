@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import 'ant_mode.dart';
 import 'auto_op.dart';
@@ -114,6 +115,65 @@ class _Freshness {
 }
 
 class BusStore extends ChangeNotifier {
+  /// [coalesceNotify] true: bus messages notify the listeners at most once
+  /// per frame instead of once per message (see [_notifyBus]). The app sets
+  /// it; tests keep the default, a notification per message.
+  /// [scheduleFrameCallback] replaces the scheduler binding in tests.
+  BusStore({
+    this.coalesceNotify = false,
+    @visibleForTesting void Function(VoidCallback flush)? scheduleFrameCallback,
+  }) : _scheduleFrameCallback = scheduleFrameCallback ?? _bindingFrameCallback;
+
+  final bool coalesceNotify;
+  final void Function(VoidCallback flush) _scheduleFrameCallback;
+
+  /// Longest wait for a coalesced notification when no frame comes: a
+  /// hidden browser tab draws no frames, but DvkAutoRepeat and the other
+  /// store listeners must still see the bus.
+  static const notifyFallback = Duration(milliseconds: 100);
+
+  bool _notifyPending = false;
+  Timer? _notifyFallbackTimer;
+  bool _disposed = false;
+
+  static void _bindingFrameCallback(VoidCallback flush) {
+    SchedulerBinding.instance
+      ..scheduleFrameCallback((_) => flush())
+      ..scheduleFrame();
+  }
+
+  /// Notification for a bus message. The console subscribes `muehle/#`, and
+  /// about 20 panels watch the whole store, so a notification per message
+  /// rebuilt all of them for every meter /state. With [coalesceNotify] the
+  /// messages of one frame cause one notification, at the start of the next
+  /// frame (before the build), or after [notifyFallback] when no frame runs.
+  void _notifyBus() {
+    if (!coalesceNotify) {
+      notifyListeners();
+      return;
+    }
+    if (_notifyPending) return;
+    _notifyPending = true;
+    _scheduleFrameCallback(_flushNotify);
+    _notifyFallbackTimer = Timer(notifyFallback, _flushNotify);
+  }
+
+  void _flushNotify() {
+    if (!_notifyPending || _disposed) return;
+    _notifyPending = false;
+    _notifyFallbackTimer?.cancel();
+    _notifyFallbackTimer = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _notifyFallbackTimer?.cancel();
+    _graceTimer?.cancel();
+    super.dispose();
+  }
+
   final Map<String, Slot> _slots = {};
   final _highFreq = <String, ValueNotifier<dynamic>>{};
   final List<FaultRecord> _faultHistory = [];
@@ -246,7 +306,7 @@ class BusStore extends ChangeNotifier {
     final value = _decodePayload(payload);
     if (value is! Map<String, dynamic>) {
       _malformedPayloads++;
-      notifyListeners();
+      _notifyBus();
       return;
     }
     if (addr == autoOpSlot) {
@@ -260,7 +320,7 @@ class BusStore extends ChangeNotifier {
       if (want != null && have != null && want != have) onStateLost?.call(addr);
     }
     _markFresh(addr);
-    notifyListeners();
+    _notifyBus();
   }
 
   /// Called with the slot address when a /beat shows a lost /state. The MQTT
@@ -301,8 +361,23 @@ class BusStore extends ChangeNotifier {
         _malformedPayloads++;
       }
     }
-    notifyListeners();
+    _notifyBus();
   }
+
+  /// Every topic shape [apply] consumes, as MQTT read patterns. The narrow
+  /// `console` broker account must allow each of them
+  /// (`../mqtt-broker/acl.conf.example`, checked by
+  /// test/store/console_acl_test.dart): the broker drops a message the ACL
+  /// does not allow without an error. `/cmd` is kept by [apply] but shown by
+  /// no panel, so it is not listed. Update this list when [apply] starts to
+  /// read a new topic.
+  static const consoleReadTopics = [
+    'muehle/+/+/state',
+    'muehle/+/+/meta',
+    'muehle/+/+/status',
+    'muehle/hf/auto-op/beat', // [_applyBeat]: only 75auto sends a /beat
+    workingTopic, // [_applyWorking]
+  ];
 
   void apply(String topic, dynamic payload, bool retained) {
     if (topic == workingTopic) {
@@ -407,7 +482,7 @@ class BusStore extends ChangeNotifier {
           }
       }
     }
-    notifyListeners();
+    _notifyBus();
   }
 
   /// Accept either a decoded object or a JSON string. The real broker path

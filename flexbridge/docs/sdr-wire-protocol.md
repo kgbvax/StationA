@@ -142,6 +142,8 @@ A graceful MQTT disconnect fires no will, so the retained `online` stays on the 
 
 Update 2026-10-23: `docs/radio2mqtt-schema.md` no longer claims a clean-shutdown `offline` publish. The behavior is unchanged (still open).
 
+Update 2026-12-21: **fixed** by 3d50c06 (2026-11-15). `cmd/flexbridge/main.go` defers `sharedmqtt.DisconnectOffline`, which publishes a retained `offline` to `/status` before the clean disconnect. This also settles the clean-shutdown [decision] item below.
+
 ## [defect] No radio-side keepalive
 
 A silently black-holed TCP path (no traffic, no read error) stays unnoticed — no ping, no read-timeout watchdog in the read loop; reconnect waits for the OS to notice. A re-implementation must add a watchdog; if it does, it must give the timing (see the [decision] item). Verdict: **still open** — `internal/flexradio/client.go` sets a read deadline only inside `sendAwaitReply` (handshake) and clears it afterwards; the steady-state read loop has no deadline or watchdog.
@@ -153,6 +155,8 @@ Update 2026-10-23: **fixed** by 44a095d (2026-09-18). `Client.Run` sends an elic
 Bounded queue (capacity 32 default), no drop logging. One burst of >32 commands before the worker drains loses intents without a trace. Do not reproduce: log drops. Verdict: **still open** — `shared/mqtt.Enqueue` drops on a full channel by design and its test asserts the silent drop.
 
 Update 2026-10-23: drops are now logged (`slog.Warn` "jobs queue full: dropping job" in `shared/mqtt.Enqueue`). The queue still drops by design and the bus still gets no error.
+
+Update 2026-12-21: no longer silent, so this item is closed. The remaining limit (a dropped command gets no error on the bus) is the general no-ack contract.
 
 ## [defect] `dvk_play` is not gated on voice mode
 
@@ -166,6 +170,8 @@ The published `tuning` bool has three sources: ATU `status=TUNE_IN_PROGRESS`, ra
 
 The matcher takes the first `R1|` reply (sequence 0 is always used). Safe only because the handshake serializes one command at a time; do not reproduce under concurrency — track real sequence numbers. Verdict: **still open** — `internal/flexradio/client.go` `sendAwaitReply` comments explicitly: "We always use sequence 0 … so we match the first R1| reply we see."
 
+Update 2026-12-21: **fixed** by 87a43e8 (2026-11-14). Each command gets its own sequence number (`Client.nextSeq`), recorded in a pending map. `sendAwaitReply` waits for the reply with its own number, and other replies are mapped back to the command that caused them (a refused command is logged with a warning).
+
 ## [defect] `set_mic_profile` active-name tracking is best-effort and unconfirmed
 
 The bridge optimistically sets `/state.mic_profile` right after sending the load command, assuming success. A profile switched directly in the radio's GUI never shows up (the radio reports no active mic profile). A failed load leaves a wrong name published until the next list snapshot removes it. Verdict: **still open** by design (`micProfile` is client-side "last loaded"); see the matching [decision] item.
@@ -173,6 +179,8 @@ The bridge optimistically sets `/state.mic_profile` right after sending the load
 ## [defect] Slice `pan=<handle>` field is best-effort
 
 Confirmed live for this radio. If a firmware variant omits it, `set_band` silently falls back to the lowest tracked pan handle — that can target the wrong panadapter on multi-pan setups. Verdict: **still open** — `resolvePanHandle` in `internal/bridge/bridge.go` falls back to active-slice pan → single tracked pan → lowest handle.
+
+Update 2026-12-21: **fixed** by f14343a (2026-10-23). `resolvePanHandle` is gone. `targetPanHandle` in `internal/bridge/bridge.go` uses only the pans of one SmartSDR client (`band_target_station`, else the single client that owns pans): the pan of that client's TX slice, then of its active slice, then its lowest pan handle. It never falls back to a pan of another client. A pan without `client_handle` is used only when it is the only pan; otherwise `set_band` is a warn-log no-op.
 
 ## [defect] Client-id derivation is dead in practice
 
@@ -196,7 +204,7 @@ The reference README documents a long-gone per-field topic scheme (`flexbridge/<
 
 Update 2026-10-23: `flexbridge/README.md` now describes the current contract (no per-field or meter topics, no `[rates]`/`radio_udp_port`).
 
-Update 2026-12-10: **fixed**. The dead meter code (`meters.go`, `vita49.go`, the meter-list parser and their tests) is removed. Git history before 2026-12-10 keeps it.
+Update 2026-12-10: **fixed**. The dead meter code (`meters.go`, `vita49.go`, the meter-list parser and their tests) is removed. Git history before 2026-12-10 keeps it. (Commit 617c8a5, 2026-12-11.)
 
 ## [defect] `flexbridge/docs/radio2mqtt-schema.md` band table has drifted from the code
 
@@ -207,6 +215,8 @@ Update 2026-10-23: **fixed** — the schema doc's band table now matches `band.g
 ## [decision] Clean-shutdown `/status`
 
 Keep the reference behavior (clean disconnect leaves retained `online`; consumers rely on `device_online`), or make the contract mandate an explicit `offline` publish before graceful disconnect — the latter is cleaner for consumers and was never put in place. Station-wide consistency matters (other bridges share the behavior).
+
+Update 2026-12-21: decided and done. flexbridge publishes a retained `offline` before a clean disconnect (3d50c06). Consumers must still check `device_online` too (two-layer liveness).
 
 ## [decision] MQTT client id scheme
 
@@ -242,7 +252,7 @@ Radio reconnect backoff: first 2 s, ×1.5 per failed cycle, capped at 60 s (slee
 
 ## [unique] `/cmd` action-validation rules (mic-profile name guard)
 
-`set_mic_profile`: trim the value; validate non-empty, ≤64 chars, no `"`, no `\`, no control chars (the name is embedded in a double-quoted wire string — also an injection guard); else drop with warn. If the tracked profile list is non-empty and the name is not in it, drop as a likely typo (an empty list does NOT block — it only means `profile mic info` has not answered yet). `set_band`: label→number map `160m→160, 80m→80, 60m→60, 40m→40, 30m→30, 20m→20, 17m→17, 15m→15, 12m→12, 10m→10, 6m→6`; any other label (`2m`, `70cm`, `23cm`, `gen`, `unknown`, garbage) gets a warn log and no radio write; target pan handle resolution: active slice's `pan` handle if tracked, else the lexicographically lowest tracked handle, else no-op with warn. `dvk_play`: id validated 1–12, else dropped; non-voice mode logs a warning (not blocked). `dvk_stop`: with value stop memory N (validated 1–12); without value stop the now-active memory from the live `/state` id; if none active, warn and drop. Validation drops are silent on the bus (no error topic, no acknowledgment).
+`set_mic_profile`: trim the value; validate non-empty, ≤64 chars, no `"`, no `\`, no control chars (the name is embedded in a double-quoted wire string — also an injection guard); else drop with warn. If the tracked profile list is non-empty and the name is not in it, drop as a likely typo (an empty list does NOT block — it only means `profile mic info` has not answered yet). `set_band`: label→number map `160m→160, 80m→80, 60m→60, 40m→40, 30m→30, 20m→20, 17m→17, 15m→15, 12m→12, 10m→10, 6m→6`; any other label (`2m`, `70cm`, `23cm`, `gen`, `unknown`, garbage) gets a warn log and no radio write; target pan handle resolution: active slice's `pan` handle if tracked, else the lexicographically lowest tracked handle, else no-op with warn. (Superseded 2026-10-23: see `targetPanHandle` in the pan-field defect item above.) `dvk_play`: id validated 1–12, else dropped; non-voice mode logs a warning (not blocked). `dvk_stop`: with value stop memory N (validated 1–12); without value stop the now-active memory from the live `/state` id; if none active, warn and drop. Validation drops are silent on the bus (no error topic, no acknowledgment).
 
 Update 2026-10-23: `set_mode` (130dc0f): trim + lowercase; only `cw`/`usb`/`lsb` (→ `CW`/`USB`/`LSB`), anything else gets a warn log and no radio write; targets the TX slice, else the active one; no tracked slice → warn, no-op.
 
@@ -251,6 +261,8 @@ Update 2026-10-30: `select_rx`: trim + lowercase; only `ant1`/`ant2`/`rx_a` (→
 ---
 
 ## Verified fixed / dropped (code checks 2026-09-03)
+
+Fixed later (code check 2026-12-21; details in the items above): clean-shutdown `offline` publish (3d50c06), radio keepalive probe (44a095d), `/cmd` queue drops logged (shared `Enqueue` Warn), per-command reply sequence numbers (87a43e8), `set_band` pan target limited to one client (f14343a), dead meter/VITA-49 code removed (617c8a5).
 
 - **Change-only `/state` starving consumers on a quiet band (PRD §3.4, HARD requirement)** — FIXED: `cmd/flexbridge/main.go` runs `go b.StateHeartbeat(ctx, bridge.DefaultStateHeartbeat)`, a 5 s `/state` republish while the radio link is up.
 - **`device_online` wire form (PRD open decision 2)** — settled in `docs/station-integration-model.md` (explicit bool; memory + consumers rely on the explicit form).
