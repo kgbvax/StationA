@@ -69,6 +69,7 @@ one" (§9).
 | Workstation (dev `go run`, `mosquitto_sub`) | `scmino:1883` (station broker); `192.168.1.50:1883` also shows every `muehle/#` topic through the mirror | shari (`.139`) runs no broker |
 | chaseq-ui (bwpc) | `scmino:1883` | consumer of `hf/chase`, `hf/radio`; sends `/cmd` to `hf/chase` and `hf/radio`; account `hf`; client ID `muehle-chaseq-ui` |
 | 75auto (bwpc, separate repo) | `scmino:1883` | the `hf/auto-op` logic slot. Publishes `/meta`, `/state`, `/beat`, `/status` and reads its own `/cmd`. Account `hf` until `auto-op` is seeded. Client ID `75auto-auto-op`. Off by default (`[remote] enabled = false`) |
+| autopush (scmino) | `tcp://192.168.1.178:1883` | the `hf/autopush` logic slot. Reads `hf/auto-op` `/status`, `/state`, `/beat`; publishes its own `/meta`, `/state`, `/status`. Account `hf`. Client ID `muehle-hf-autopush`. The phone gives its push tokens over HTTP (`:8097`), not over MQTT, so they stay off the `muehle/#` mirror |
 | hf_console phone, 75AUTO page (in the car) | `scmino:1883` | consumer of `hf/auto-op` (`/meta`, `/state`, `/beat`, `/status`). Sends signed `/cmd` to `hf/auto-op`. Account `hf` until `console` is seeded |
 | HA's MQTT integration | `192.168.1.50:1883` | HA's own broker, unchanged |
 

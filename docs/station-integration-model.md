@@ -53,6 +53,8 @@ Changes by version:
 - 2026-10-19: sequencer idle shutdown 2 h after the last activity.
 - 2026-10-22: the `ant-mode` role and `hf/ant-mode` slot (storm/maintenance lock, §4,
   §7.1), the lock tier above the arbitration ladder and `source: lock` (§5).
+- 2026-12-12: the `push-relay` role and `hf/autopush` slot (Live Activity of the
+  75AUTO page on the iPhone, §4, §7.1).
 - 2026-10-23: §7 brought up to the deployed state (hosts, power slots, antenna-select
   ladder, radio, PA and IC-9700 contracts); roles `steering`, `bandmap` and `discovery`
   listed in §4; `hf/beam-steer` and `hf/spots` added to §7.1. `hf/spots` was later
@@ -350,6 +352,9 @@ entirely).
     (`hf/chase`; see opsotter `operating/docs/chasing-stations-architecture.md`).
   - `auto-op`: an automatic digimode operator. A logic slot that publishes the view of its
     session and takes signed operator commands (`hf/auto-op`, 75auto on bwpc).
+  - `push-relay`: a logic slot that reads another slot and sends phone push
+    notifications from it (`hf/autopush`, the Live Activity of `hf/auto-op`). It sends
+    no `/cmd`.
   - `log-store`: retired 2026-11-13 with `station-log`. It was a logic slot holding the
     station's QSO record (`hf/station-log`). The QSO record is now the opsotter log
     database (`records/logdb`, CouchDB on `scmino`).
@@ -881,6 +886,21 @@ The consumer is the 75AUTO page of hf_console. bwpc sleeps, so `/status` offline
 while bwpc is asleep. 75auto ignores a command without a valid signature and writes it only
 to its own log. Contract: 75auto `docs/interfaces/auto-op-mqtt-api.md`. The remote TX review
 is in `docs/known-issues.md`, "Remote TX review for 75auto (auto-op)".
+
+**`muehle/hf/autopush`**: the Live Activity push relay (logic slot, `autopush` on `scmino`,
+role `push-relay`, link `none`; contract: `autopush/docs/autopush-mqtt-api.md`). It reads
+`hf/auto-op` and drives the Live Activity of hf_console on the iPhone through APNs,
+because iOS closes the broker link of the app in the background.
+```
+client id:  muehle-hf-autopush
+subscribes: hf/auto-op/status, hf/auto-op/state, hf/auto-op/beat
+meta:       role push-relay; link none; host scmino; capabilities {reads, push,
+            environment, push_ready}; no expose block
+state:      the card and token counts (retained), for the console and for diagnosis
+http:       POST /tokens on :8097 (the push tokens of the phone; LAN and tailnet only)
+intent:     none (no /cmd; the card is view-only)
+```
+The APNs key is a 0600 file on scmino, owned by the service user, never in the repo.
 
 **`muehle/hf/discovery`**: HA discovery consumer (logic slot, `hadiscovery`; see §7.3, §9)
 ```

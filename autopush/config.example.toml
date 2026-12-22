@@ -1,0 +1,41 @@
+# autopush configuration: every key with its default.
+# On the target: /etc/autopush/config.toml, 0600 (it holds the MQTT password).
+# Unknown keys are an error.
+
+# Deployment identity, published in /meta.
+location = ""            # required, for example "bauwagen"
+host     = ""            # required, for example "scmino"
+
+[mqtt]
+broker    = ""           # for example "tcp://192.168.1.178:1883"
+client_id = ""           # empty: "<site>-<station>-<slot>"
+site      = ""           # required, "muehle"
+station   = ""           # required, "hf"
+slot      = "autopush"
+user      = ""
+password  = ""
+
+[source]
+# The 75auto slot the relay reads, site-relative "<station>/<slot>".
+auto_op = "hf/auto-op"
+
+[apns]
+# Path of the APNs auth key (.p8). Empty: the relay runs without pushes.
+# The key is placed on the target by hand, 0600, owned by the service user.
+# It is never in this file and never in the repository.
+key_file    = ""
+key_id      = ""         # 10 characters, from the Apple developer account
+team_id     = ""         # 10 characters
+topic       = "codeberg.kgbvax.hfConsole.push-type.liveactivity"
+# "sandbox" for Xcode and development builds, "production" for TestFlight and
+# App Store builds. A token of the other environment is refused.
+environment = "sandbox"
+
+[http]
+# The token endpoint for the phone.
+listen = ":8097"
+# The endpoint answers only these sources; others get 403.
+allowed_sources = ["192.168.1.0/24", "100.64.0.0/10", "fd7a:115c:a1e0::/48", "127.0.0.0/8", "::1/128"]
+
+[state]
+path = "/var/lib/autopush/state.json"
