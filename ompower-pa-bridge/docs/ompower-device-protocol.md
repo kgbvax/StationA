@@ -224,7 +224,9 @@ These points need a packet capture against the real amplifier:
 
 1. Make sure that `O` toggles operate and standby, and find out if a separate standby
    command exists.
-2. Make sure that `Y` and `Z` behave as described. They switch the high voltage.
+2. Make sure that `Y` and `Z` behave as described. They switch the high voltage. On 2026-12-27 one `Y`
+   was sent at 21:36 in standby with the PA on. No reply came, and the status still showed power on
+   32 seconds later. The operator then switched the PA off at a switch. So `Y` is not confirmed.
 3. Find the reply to `#` on the wire. (`T` returns `TE57;` and `F` returns `FR7150;`, seen on 2026-12-27.)
 4. Find out if the DB9 PC port speaks this protocol.
 5. Decode the fault and warning code lists (`FA1`–`FA15`, `WG…`) from the user manual.

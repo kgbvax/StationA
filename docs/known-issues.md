@@ -1101,3 +1101,15 @@ its remote-on input yet. The operator switches the PA on and off at the PA.
 - hf_console shows "PA remote-on relay is off." although the PA can be on.
 
 After the wiring, enable the step again, restart powerseq, and make sure that the relay switches the PA.
+
+## [todo] OM2000A+: remote power off with cool-down (2026-12-27)
+
+The station cannot switch the OM2000A+ off remotely. The PA has a software switch, and it must cool down
+before it goes off. When the operator switched it off, `/state.pa_state` showed COOLDOWN for about 12 s
+(21:37:05 to 21:37:17) and then OFF, with `power` "on" until the end of the cool-down.
+
+- Find the power command. One `Y` had no visible effect (`ompower-pa-bridge/docs/ompower-device-protocol.md`,
+  open points). A packet capture of HF PA Manager during power on and power off gives the answer.
+- Decide who owns PA power: the bridge (a `/cmd` action) or the PLC relay (`hf/switch` `set_pa`).
+- The powerseq stop and idle shutdown must wait for `hf/pa` `power` "off" before a step that removes
+  power from the PA. A relay or plug that cuts the supply must not interrupt the cool-down.

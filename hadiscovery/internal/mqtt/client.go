@@ -83,7 +83,11 @@ func New(ctx context.Context, cfg config.Config, eng *engine.Engine) (*Client, e
 		// Client ID derives from the slot address (model §8).
 		SetClientID(orDefault(cfg.MQTT.ClientID, c.site+"-"+c.station+"-"+c.slot)).
 		SetAutoReconnect(true).
-		SetCleanSession(false).
+		// Clean session: every input is retained and replays on each subscribe. The
+		// broker's persistent session got stuck by 2026-12-27 ("Outgoing messages are
+		// being dropped"): no QoS-1 /meta arrived, so only hf/switch (QoS 0) was
+		// rendered, and a restart resumed the same session. powerseq had this too.
+		SetCleanSession(true).
 		SetWill(c.selfTopic("status"), "offline", 1, true)
 	if cfg.MQTT.User != "" {
 		opts.SetUsername(cfg.MQTT.User)
