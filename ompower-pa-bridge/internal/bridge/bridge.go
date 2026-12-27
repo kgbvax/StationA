@@ -118,6 +118,9 @@ func (b *Bridge) HandleStatus(st om.Status) {
 	metaChanged := false
 	if st.HasInfo {
 		id := identity{model: st.Model, serial: st.Serial, firmware: st.Firmware}
+		if id.model == "" {
+			id.model = b.ident.model
+		}
 		if id != b.ident {
 			b.ident, metaChanged = id, true
 		}

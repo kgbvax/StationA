@@ -62,7 +62,7 @@ station is free to ignore.
 
 | Group | Components |
 |---|---|
-| Radio and RF chain | `flexbridge`, `acom1200s-pa-bridge`, `tgxl-tuner-bridge`, `ultrabridge`, `waveshare_relay-antswitch-bridge`, `icom9700-radio-bridge` |
+| Radio and RF chain | `flexbridge`, `ompower-pa-bridge`, `tgxl-tuner-bridge`, `ultrabridge`, `waveshare_relay-antswitch-bridge`, `icom9700-radio-bridge` |
 | Rotators | `wrc-rotator-bridge`, `spid-ercm-rotator-bridge` |
 | Power and interlocks | `shelly-power-bridge`, `winpc-power-bridge`, `m5stamp-hf-ctrl`, `m5stamp-pol-ctrl`, `powerseq`, `antennaselect`, `antmode` |
 | Station firmware heads | `m5dial-hf-rotctrl`, `m5dualkey-hf-antctrl` |

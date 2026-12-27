@@ -34,7 +34,7 @@ type Status struct {
 	Model    string
 	Serial   string
 	Firmware string
-	Hours    int
+	Hours    int // raw counter from INFO; firmware 04.30 counts minutes (inferred)
 	HasInfo  bool
 
 	faultAt   time.Time
@@ -102,7 +102,7 @@ func (s *Status) Apply(tok string, now time.Time) bool {
 	case "OK":
 		s.clearHard()
 		return true
-	case "CON", "MAN", "AUTO", "SAVE", "SAVE USER", "SAVE DEFAULT", "ESC", "AUTOESC", "STOP", "AGAIN", "BADPSW":
+	case "CON", "COFF", "MAN", "AUTO", "SAVE", "SAVE USER", "SAVE DEFAULT", "ESC", "AUTOESC", "STOP", "AGAIN", "BADPSW":
 		return true
 	}
 
@@ -142,6 +142,11 @@ func (s *Status) Apply(tok string, now time.Time) bool {
 	if m := reInfo.FindStringSubmatch(tok); m != nil {
 		s.Serial = m[1]
 		s.Model = strings.TrimSpace(m[2])
+		// Firmware 04.30 sends a number instead of the type name. That is
+		// no model: leave it empty, the configured model stays in use.
+		if _, err := strconv.Atoi(s.Model); err == nil {
+			s.Model = ""
+		}
 		s.Firmware = m[4]
 		s.Hours, _ = strconv.Atoi(m[5])
 		s.HasInfo = true

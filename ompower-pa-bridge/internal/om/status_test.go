@@ -144,3 +144,22 @@ func TestStatusApplyMeterKeepsFrequencyAndPlate(t *testing.T) {
 		t.Fatalf("status = %+v", s)
 	}
 }
+
+// Replies captured from the station's OM2000A+ (firmware 04.30, 2026-12-27).
+func TestLiveCapture(t *testing.T) {
+	var s Status
+	p := NewParser()
+	for _, chunk := range []string{"COFF;", "CON;", "ST0110", "- NO ANTENNA SWITCH;", "INFO:1808,2302012", ",0,04.30,522770;", "TE57;", "FR7150;"} {
+		for _, m := range p.Feed([]byte(chunk)) {
+			if !s.Apply(m.Token, time.Now()) {
+				t.Errorf("unknown token %q", m.Token)
+			}
+		}
+	}
+	if !s.Known || !s.PowerOn || !s.Operate || s.PTT || s.TempC != 28.5 || s.FreqKHz != 7150 {
+		t.Errorf("status = %+v", s)
+	}
+	if !s.HasInfo || s.Model != "" || s.Firmware != "04.30" {
+		t.Errorf("a numeric type field must not become the model: %+v", s)
+	}
+}

@@ -408,7 +408,7 @@ final quickrefSheets = <Sheet>[
           UnionAnchor([TextAnchor('HOSTS & NETWORK', inside: StationSchematic), TextAnchor('SHARI', inside: StationSchematic)],
               grow: const EdgeInsets.fromLTRB(20, 6, 75, 52))),
       Callout('Schematic block', 'Tap a block to see all its values',
-          UnionAnchor([TextAnchor('ACOM', inside: StationSchematic), TextAnchor('Temp', inside: StationSchematic)],
+          UnionAnchor([TextAnchor('PA', inside: StationSchematic), TextAnchor('Temp', inside: StationSchematic)],
               grow: const EdgeInsets.fromLTRB(10, 9, 90, 9)),
           marker: 'above'),
     ],

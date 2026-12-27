@@ -20,7 +20,7 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      expect(statusText(tester), 'ACOM 1200S is offline.');
+      expect(statusText(tester), 'OM2000A+ is offline.');
       expect(tester.widget<Text>(statusLine).style!.color, AppTheme.red);
       // No pill, no all-caps state words.
       expect(find.textContaining('OFFLINE'), findsNothing);
@@ -41,7 +41,7 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      expect(statusText(tester), 'ACOM 1200S is offline.');
+      expect(statusText(tester), 'OM2000A+ is offline.');
       expect(segmentFill(tester, 'second'), Colors.transparent);
     });
 
@@ -53,7 +53,7 @@ void main() {
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
 
-      expect(find.text('ACOM 1200S'), findsOneWidget);
+      expect(find.text('OM2000A+'), findsOneWidget);
       expect(statusLine, findsNothing);
       expect(find.text('Operate'), findsOneWidget);
       expect(find.text('Standby'), findsOneWidget);
@@ -241,7 +241,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1500));
       expect(find.text('0.0 W'), findsOneWidget);
 
-      // …then drains slowly (1200 W / 10 s): partway down at 4 s.
+      // …then drains slowly (1500 W / 10 s): partway down at 4 s.
       await tester.pump(const Duration(seconds: 1));
       final mid = peakX();
       expect(mid, lessThan(atPeak));

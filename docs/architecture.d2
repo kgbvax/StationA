@@ -202,8 +202,8 @@ bridges: {
     label: "ultrabridge\nUltrabeam RCU-06 (USB-serial FTDI)\nant-ctrl tune; EIO serial self-heal"
     class: bridge
   }
-  acom1200s: {
-    label: "acom1200s-pa-bridge\nACOM 1200S (serial)\npower = telemetry only"
+  ompower: {
+    label: "ompower-pa-bridge\nOM Power OM2000A+ (XPort TCP)\npower = telemetry only"
     class: bridge
   }
   wrc: {
@@ -266,7 +266,7 @@ devices: {
 
   flex: { label: "FLEX-8400\n(ethernet, SmartSDR)"; class: device }
   ultrabeam: { label: "Ultrabeam RCU-06\n(USB-serial)"; class: device }
-  acom: { label: "ACOM 1200S\n(serial)"; class: device }
+  omhw: { label: "OM Power OM2000A+\n(XPort TCP :10001)"; class: device }
   wrcdev: { label: "AF6SA WRC\n(websocket)"; class: device }
   tgxlhw: { label: "Tuner Genius XL\n(TCP :9010)"; class: device }
   switchhw: { label: "WaveShare 1:6\nrelay board"; class: device }
@@ -305,7 +305,7 @@ consumers: {
 
 bridges.flexbridge -> bus: "muehle/hf/radio"
 bridges.ultrabridge -> bus: "muehle/hf/ant-ctrl"
-bridges.acom1200s -> bus: "muehle/hf/pa"
+bridges.ompower -> bus: "muehle/hf/pa"
 bridges.wrc -> bus: "muehle/hf/rotator"
 bridges.tgxl -> bus: "muehle/hf/tuner"
 bridges.shelly -> bus: "muehle/power/psu-13v8\nmuehle/power/antennas\nmuehle/power/shack-pc-mains"
@@ -325,7 +325,7 @@ consumers.tablet <-> bus: "consumer + /cmd stimulator"
 
 bridges.flexbridge -> devices.flex: "SmartSDR TCP"
 bridges.ultrabridge -> devices.ultrabeam: "USB-serial (by-id,\nEIO reopen)"
-bridges.acom1200s -> devices.acom: "serial"
+bridges.ompower -> devices.omhw: "XPort TCP"
 bridges.wrc -> devices.wrcdev: "websocket"
 bridges.tgxl -> devices.tgxlhw: "TCP API"
 firmware.antswitch -> devices.switchhw: "relay GPIO"
@@ -347,14 +347,14 @@ scmino.powerseq -> devices.bwpchw: "Wake-on-LAN"
 devices.switchhw -> antennas: "selects 1:6"
 antennas.ant1 -> rfchain: ""
 rfchain: {
-  label: "RF chain\nantenna → switch → TGXL\n→ ACOM 1200S → FLEX-8400"
+  label: "RF chain\nantenna → switch → TGXL\n→ OM2000A+ → FLEX-8400"
   style.fill: whitesmoke
   style.stroke: gray
   style.fill-pattern: dots
   shape: rectangle
 }
 rfchain -> devices.tgxlhw: ""
-rfchain -> devices.acom: ""
+rfchain -> devices.omhw: ""
 rfchain -> devices.flex: ""
 
 # ---------------- control-plane layering ----------------

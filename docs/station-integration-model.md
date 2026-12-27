@@ -622,7 +622,9 @@ map generically to receivers. With `receivers 1` declared, only `radio/state` is
 published. If a multi-slice configuration is added later, promote the declaration to
 `receivers N` and publish per-receiver state at `radio/receiver/N/state`.
 
-**`muehle/hf/pa`**: ACOM 1200S, serial (USB-serial; carries band/mode/telemetry, NOT keying)
+**`muehle/hf/pa`**: OM Power OM2000A+, ethernet (XPort TCP; carries band/mode/telemetry, NOT keying). It replaced
+the ACOM 1200S on 2026-12-27. The block below shows the ACOM values. The OM Power differs: `band_source cat`,
+`rf_sample true`, `set_band` ignored, `set_mode` off by default (`ompower-pa-bridge/CLAUDE.md`).
 ```
 capabilities: bands [...]; max_power_w <spec>; band_source rf_sense; rf_sample false;
               key_input hardware; alc_out true; modes [operate,standby]
@@ -658,7 +660,7 @@ intent:       set_inline {true|false}; set_operate {true|false}; set_antenna {1.
               tune {auto} (legacy mem|full accepted as aliases)
 ```
 `tune` makes the TGXL key the FLEX over the LAN. With no PGXL in the station, nothing puts
-the ACOM into standby, so the operator must have the PA in standby (there is no
+the PA into standby, so the operator must have the PA in standby (there is no
 bridge-side gate; `docs/known-issues.md`).
 `inline` never uses STANDBY (standby disconnects all antennas).
 The ATU is engaged in-line only when its served resource is the resolved antenna AND the
@@ -1145,7 +1147,7 @@ muehle/host/scmino      # Raspberry Pi CM5, Debian 12 arm64 — runs most statio
 
 | Adapter / service | Fronts | Host |
 |---|---|---|
-| PA bridge (+ ACOM telemetry) | `hf/pa` | `scmino` |
+| PA bridge (OM Power OM2000A+) | `hf/pa` | `scmino` |
 | Tuner bridge | `hf/tuner` | `scmino` |
 | HF rotator bridge (AF6SA WRC) | `hf/rotator` | `scmino` |
 | Antenna controller bridge (`ultrabridge`, Ultrabeam RCU-06) | `hf/ant-ctrl` | `scmino` |

@@ -7,15 +7,13 @@
 # publishes the PA slot contract to MQTT. It opens no devices and no inbound
 # sockets, so the unit runs under the strict network-only sandbox.
 #
-# Trial first: the default slot is "pa-om", so the bridge runs next to the
-# live ACOM bridge (slot "pa") without a clash. To take over muehle/hf/pa,
-# stop and disable acom1200s-pa-bridge, then set slot = "pa" in the
-# on-device config. A deploy with MQTT_SLOT=pa refuses to run while
+# The bridge owns the slot "pa" since 2026-12-27, when the OM Power replaced
+# the ACOM 1200S. The deploy refuses to run on slot "pa" while
 # acom1200s-pa-bridge is active on the target: two bridges on one slot share
 # the MQTT client id and overwrite each other's /state.
 #
 # Usage:
-#   ./deploy.sh                          # deploy to scmino, slot pa-om
+#   ./deploy.sh                          # deploy to scmino, slot pa
 #   AMP_ADDRESS=192.168.1.60 ./deploy.sh # amplifier at another address
 #
 # Configurable via environment variables (with defaults):
@@ -26,7 +24,7 @@
 #   INSTALL_DIR    remote install dir   (default: /opt/ompower-pa-bridge)
 #   BINARY         binary name          (default: ompower-pa-bridge)
 #
-#   AMP_ADDRESS    amp.address          (default: 192.168.1.211, the factory IP)
+#   AMP_ADDRESS    amp.address          (default: 192.168.1.77)
 #   AMP_PORT       amp.port             (default: 10001)
 #   ALLOW_MODE     control.allow_mode   (default: false; see CLAUDE.md before you change it)
 #   LOCATION       mqtt.location        (default: bauwagen)
@@ -37,7 +35,7 @@
 #   MQTT_BROKER    mqtt.broker          (default: tcp://127.0.0.1:1883, the scmino station broker)
 #   MQTT_SITE      mqtt.site            (default: muehle)
 #   MQTT_STATION   mqtt.station         (default: hf)
-#   MQTT_SLOT      mqtt.slot            (default: pa-om, the trial slot)
+#   MQTT_SLOT      mqtt.slot            (default: pa)
 #   MQTT_USER      mqtt.user            (default: hf)
 #   MQTT_PASSWORD  OMPOWER_PA_BRIDGE_MQTT_PASSWORD (default: empty -> set on the device)
 #
@@ -58,7 +56,7 @@ ENV_FILE="${ENV_FILE:-${CONFIG_DIR}/ompower-pa-bridge.env}"
 BINARY="${BINARY:-ompower-pa-bridge}"
 PKG="./cmd/ompower-pa-bridge"
 
-AMP_ADDRESS="${AMP_ADDRESS:-192.168.1.211}"
+AMP_ADDRESS="${AMP_ADDRESS:-192.168.1.77}"
 AMP_PORT="${AMP_PORT:-10001}"
 ALLOW_MODE="${ALLOW_MODE:-false}"
 LOCATION="${LOCATION:-bauwagen}"
@@ -69,7 +67,7 @@ LOG_LEVEL="${LOG_LEVEL:-info}"
 MQTT_BROKER="${MQTT_BROKER:-tcp://127.0.0.1:1883}"
 MQTT_SITE="${MQTT_SITE:-muehle}"
 MQTT_STATION="${MQTT_STATION:-hf}"
-MQTT_SLOT="${MQTT_SLOT:-pa-om}"
+MQTT_SLOT="${MQTT_SLOT:-pa}"
 MQTT_USER="${MQTT_USER:-hf}"
 MQTT_PASSWORD="${MQTT_PASSWORD:-}"
 
@@ -110,7 +108,7 @@ deploy_tmpfile SEED_ENV
   echo '# client_id defaults to "<site>-<station>-<slot>".'
   echo "site     = \"$(toml_escape "$MQTT_SITE")\""
   echo "station  = \"$(toml_escape "$MQTT_STATION")\""
-  echo "# pa-om = trial next to the ACOM; pa = the PA slot (stop acom1200s-pa-bridge first)."
+  echo "# Never run acom1200s-pa-bridge on the same slot at the same time."
   echo "slot     = \"$(toml_escape "$MQTT_SLOT")\""
   echo "location = \"$(toml_escape "$LOCATION")\""
   echo "user     = \"$(toml_escape "$MQTT_USER")\""

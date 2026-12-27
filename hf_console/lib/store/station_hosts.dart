@@ -29,7 +29,7 @@ const slotHosts = <String, SlotHost>{
   'muehle/hf/auto-op': SlotHost('75auto', 'bwpc'),
   'muehle/hf/radio': SlotHost('flexbridge', 'scmino'),
   'muehle/hf/ant-ctrl': SlotHost('ultrabridge', 'scmino'),
-  'muehle/hf/pa': SlotHost('acom1200s-pa-bridge', 'scmino'),
+  'muehle/hf/pa': SlotHost('ompower-pa-bridge', 'scmino'),
   'muehle/hf/rotator': SlotHost('wrc-rotator-bridge', 'scmino'),
   'muehle/hf/tuner': SlotHost('tgxl-tuner-bridge', 'scmino'),
   'muehle/hf/antenna-select': SlotHost('antennaselect', 'scmino'),

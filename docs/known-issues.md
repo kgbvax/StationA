@@ -375,7 +375,7 @@ From PRD 02 §0.1. Candidate home: appendix of `docs/conventions/band-mode-refer
 - **Transceiver (TRX, "the radio")**: a combined radio transmitter and receiver — here a
   FLEX-8400. "TX" = transmitting, "RX" = receiving.
 - **PA (power amplifier)**: a device that boosts the transceiver's output to high power —
-  here an ACOM 1200S, up to 1200 W.
+  here an OM Power OM2000A+, up to 1500 W.
 - **ATU / antenna tuner**: an impedance-matching network placed in the feed line ("in
   line") or bypassed. Needed when an antenna is not resonant on the operating band —
   here a Tuner Genius XL.
@@ -986,7 +986,7 @@ scmino, and the repo does not record the current settings:
 `tgxl-tuner-bridge` took over `muehle/hf/tuner` from `atr1k-tuner-bridge` (removed).
 
 - **Tune hazard (decision, no gate):** `tune` → TGXL `autotune` keys the FLEX over the LAN. The
-  station has no PGXL, so nothing puts the ACOM 1200S into standby, and the bridge does not check
+  station has no PGXL, so nothing puts the PA into standby, and the bridge does not check
   `hf/pa`. The operator must have the PA in standby before tuning.
 - **Units unverified live:** `fwd` (dBm) and `swr` (API says "dB", treated as return loss) are
   converted from the vendor PDF only. Verify with a known carrier before relying on them
@@ -1087,3 +1087,17 @@ default (`[remote] enabled = false`). Contract: 75auto `docs/interfaces/auto-op-
 ## [decision] powerseq: positive power-off check before the PC mains cut (2026-12-21)
 
 The stop cut `power/shack-pc-mains` after the bwpc agent stayed offline 150 s. The agent goes offline at logoff, early in the Windows shutdown, so that does not prove the PC is off. Now shelly-power-bridge publishes `/state.apower` (Gen2+ plugs) and powerseq waits for less than 10 W held 20 s (`wait-pc-power-off`) before the cut. A PC that keeps drawing power faults the stop with the mains on. Fail-safe: without a live `apower` the step passes and the 150 s hold stays the guard. The 10 W threshold is not measured yet. A stop on a station that is already off now skips the PC steps (`skip_if_state`) instead of a `wait-pc-online` fault. Details: `powerseq/docs/known-issues.md`.
+
+## [open] PA relay not wired to the OM2000A+ (2026-12-27)
+
+The OM2000A+ replaced the ACOM 1200S, but the PA relay (`set_pa`) of PLC #1 (`hf/switch`) is not wired to
+its remote-on input yet. The operator switches the PA on and off at the PA.
+
+- The live powerseq configuration on scmino has the `wait-pa-power-on` step disabled. Without this
+  change, the station start aborts after 120 s when the PA is off. The backup is
+  `/etc/powerseq/config.toml.pre-pa-wait-skip-20261227`. `powerseq/config.example.toml` keeps the step.
+- The `pa-on` and `pa-off` relay steps stay in place. They have no effect on the PA.
+- The station stop and the idle shutdown do not switch the PA off.
+- hf_console shows "PA remote-on relay is off." although the PA can be on.
+
+After the wiring, enable the step again, restart powerseq, and make sure that the relay switches the PA.

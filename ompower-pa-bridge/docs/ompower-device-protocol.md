@@ -15,7 +15,8 @@ The source is "HF PA_Manager" version 3.41, the free remote program from om-powe
 | Program | `AmpMan.exe`, .NET Framework 4 (VB.NET), assembly "Amplifier Manager 3" 3.41.0.0, SHA-256 `3599d3569d32f995ab67adebe2d6876ba48e95ad5bc0e75d7bb3ec6370e7ff5e` |
 | Method | Unpacked without execution, disassembled to IL with `monodis`, read by hand (2026-12-21) |
 
-The analysis is static. Nobody observed the protocol on the wire yet. The program shows
+The analysis is static. On 2026-12-27 the bridge confirmed the login, the status snapshot,
+`INFO`, `T` and `F` on the wire. The meter frame, `O`, `Y` and `Z` are not confirmed yet. The program shows
 what it sends and what it accepts. It does not show every reply the amplifier can send. Each
 section marks inferred meanings as "inferred". Before the bridge sends a state-changing
 command to the real amplifier, you must make sure that the command does what this document
@@ -41,7 +42,8 @@ HF PA_Manager does not control the amplifier through a serial port. Its COM-port
 CAT pass-through from a transceiver to the amplifier. The DB9 "PC" port on the amplifier
 possibly speaks the same protocol, but this analysis does not show it.
 
-One TCP client at a time is the safe assumption. The XPort accepts one tunnel connection.
+The XPort accepts one tunnel connection. While HF PA_Manager was connected, it refused a second
+client with "connection refused" (seen on 2026-12-27).
 
 ## Framing
 
@@ -95,6 +97,11 @@ The fields are, in order: a number (inferred: serial number), the amplifier type
 `OM2000A+`), an optional text field, the firmware version, the operating hours, and an
 optional feature list. A negative operating-hours value means an EEPROM problem. HF
 PA_Manager logs it as an error.
+
+The OM2000A+ of this station (firmware 04.30) replied `INFO:1808,2302012,0,04.30,522770;` on
+2026-12-27. The type field holds a number, not a type name, so the bridge keeps the configured
+model. It is not known which of the numbers 1808 and 2302012 is the serial number. The last
+value rose from 522769 to 522771 in 125 seconds, so its unit is minutes (inferred), not hours.
 
 The firmware version selects the fast meter frame length. The program keeps it in
 `PAVersion`, which is `-1` when the version is unknown.
@@ -156,6 +163,7 @@ HF PA_Manager converts the frame to text tokens and parses those:
 | `FERROR;` | Soft-start error after power up | Contact the manufacturer. |
 | `OK;` | Hard-fault reset accepted | |
 | `CON;` | Remote session accepted | |
+| `COFF;` | Remote session closed (inferred) | Seen directly after the TCP connect. |
 | `MAN;`, `AUTO;`, `AUTO:<text>;` | Manual tuning, automatic tuning, automatic tuning progress text | |
 | `SAVE;`, `SAVE USER;`, `SAVE DEFAULT;`, `ESC;`, `AUTOESC;`, `STOP;`, `AGAIN;` | Tuning results and tuning control echoes | |
 | `BADPSW;` | Wrong admin password | |
@@ -217,7 +225,6 @@ These points need a packet capture against the real amplifier:
 1. Make sure that `O` toggles operate and standby, and find out if a separate standby
    command exists.
 2. Make sure that `Y` and `Z` behave as described. They switch the high voltage.
-3. Find the replies to `#`, `F` and `T` on the wire.
-4. Find out if a second client is refused while HF PA_Manager is connected.
-5. Find out if the DB9 PC port speaks this protocol.
-6. Decode the fault and warning code lists (`FA1`–`FA15`, `WG…`) from the user manual.
+3. Find the reply to `#` on the wire. (`T` returns `TE57;` and `F` returns `FR7150;`, seen on 2026-12-27.)
+4. Find out if the DB9 PC port speaks this protocol.
+5. Decode the fault and warning code lists (`FA1`–`FA15`, `WG…`) from the user manual.

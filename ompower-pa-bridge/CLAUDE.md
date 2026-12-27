@@ -6,9 +6,9 @@ station integration model and the same PA contract as acom1200s-pa-bridge
 LAN module, a Lantronix XPort, on TCP port 10001. It publishes a canonical PA state
 snapshot and accepts `set_mode` on `/cmd` when the configuration allows it.
 
-Status: built and tested against a fake amplifier, not deployed, never connected to a
-real amplifier. The target is the slot `muehle/hf/pa`. The bridge starts on the trial
-slot `muehle/hf/pa-om` so that it does not clash with the live ACOM bridge.
+Status: on `muehle/hf/pa` on scmino since 2026-12-27, when the OM2000A+ replaced the ACOM
+1200S. The amplifier is at `192.168.1.77`. `allow_mode` is false until a packet capture
+confirms the operate key.
 
 The vendor publishes no protocol. `docs/ompower-device-protocol.md` holds the protocol.
 It was recovered from the vendor program HF PA Manager 3.41 (AmpMan.exe) for
@@ -84,18 +84,24 @@ values and SWR are only published while `keyed` is `tx`.
 
 ---
 
-## Taking over hf/pa
+## Operation
 
-1. Deploy on the trial slot and watch `muehle/hf/pa-om` next to the ACOM slot.
-2. Make a packet capture of HF PA Manager with operate, standby, power on and power off. Close the open points in the protocol document.
-3. If the capture confirms that `O` toggles operate, set `allow_mode = true`.
-4. On scmino, stop and disable the ACOM bridge: `sudo systemctl disable --now acom1200s-pa-bridge`.
-5. Set `slot = "pa"` in `/etc/ompower-pa-bridge/config.toml` and restart the service.
-6. Update `stationportal/internal/inventory/inventory.toml`, the root `CLAUDE.md` slot table and the hf_console host map.
+The XPort accepts one TCP client. While HF PA Manager (`AmpMan.exe` on bwpc) is connected,
+the XPort refuses the bridge, and `/state` shows `device_online` false with "connection
+refused". Close HF PA Manager to give the port to the bridge. The bridge tries again at
+intervals of 60 s or less. To use HF PA Manager, stop the bridge on scmino first:
+`sudo systemctl stop ompower-pa-bridge`.
 
-If the configuration has slot `pa` and acom1200s-pa-bridge is active, `deploy.sh` stops
-with an error. Two bridges on one slot share the MQTT client id and overwrite each
-other's `/state`.
+If acom1200s-pa-bridge is active on the same slot, `deploy.sh` stops with an error. Two
+bridges on one slot share the MQTT client id and overwrite each other's `/state`.
+
+To enable `set_mode`, make a packet capture of HF PA Manager with operate and standby. If
+the capture confirms that `O` toggles operate, set `allow_mode = true` in
+`/etc/ompower-pa-bridge/config.toml` and restart the service.
+
+The PLC relay (`hf/switch` `set_pa`) is not wired to the amplifier yet, so the operator
+switches the power at the amplifier. The powerseq step `wait-pa-power-on` is disabled on scmino
+until then. See "PA relay not wired" in `../docs/known-issues.md`.
 
 ---
 
@@ -106,6 +112,7 @@ answer these questions:
 
 - Is `O` a toggle, or does it need an argument?
 - Do `Y` and `Z` switch the power?
-- What do the replies to `#`, `F` and `T` look like on this firmware?
-- Does the XPort accept a second client while HF PA Manager is connected?
+- What does the reply to `#` look like on this firmware?
+- Does the fast meter frame decode correctly while the amplifier transmits?
+- Which number in the INFO reply is the serial number?
 - What are the full fault and warning code lists?

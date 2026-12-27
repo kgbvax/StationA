@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart';
 /// It replaces `AnimationController.repeat(reverse: true)` for the slow amber
 /// highlights. A vsync controller makes the engine draw a full frame at the
 /// display rate (60/120 fps) for as long as the highlight is on, and the
-/// highlights stay on for hours (PA STANDBY is the ACOM's resting state). On
+/// highlights stay on for hours (PA STANDBY is the PA's resting state). On
 /// the web build (CanvasKit, no partial repaint) every frame redraws the
 /// whole canvas: the 60 fps pulse alone took about 30 % CPU on an idle
 /// console.

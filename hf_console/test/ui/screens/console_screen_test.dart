@@ -260,7 +260,7 @@ void main() {
       expect(find.text('PA'), findsOneWidget);
       expect(find.text('TUNER'), findsOneWidget);
       expect(find.text('TRX'), findsOneWidget);
-      expect(find.textContaining('ACOM 1200S'), findsWidgets);
+      expect(find.textContaining('OM2000A+'), findsWidgets);
       expect(find.textContaining('ULTRABEAM'), findsWidgets);
       // The routing panel has no header row anymore; its GND port
       // button is the module's marker.

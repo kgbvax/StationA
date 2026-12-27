@@ -284,12 +284,12 @@ func (s *session) login() error {
 	st := s.snapshot()
 	if st.HasInfo {
 		s.p.LongFrame = true
-		if !IsSmallModel(st.Model) {
+		if st.Model != "" && !IsSmallModel(st.Model) {
 			s.p.PlateScale = 20
 		}
-		s.d.log.Infof("amplifier %s serial %s firmware %s, %d operating hours", st.Model, st.Serial, st.Firmware, st.Hours)
+		s.d.log.Infof("amplifier model %q serial %s firmware %s, operating counter %d", st.Model, st.Serial, st.Firmware, st.Hours)
 		if st.Hours < 0 {
-			s.d.log.Warnf("amplifier reports negative operating hours: EEPROM problem")
+			s.d.log.Warnf("amplifier reports a negative operating counter: EEPROM problem")
 		}
 	}
 	s.onStatus(st)

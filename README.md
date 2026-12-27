@@ -74,7 +74,8 @@ can be built and run day to day.
 | [ultrabridge](ultrabridge/) | Antenna controller (Ultrabeam RCU-06) | `muehle/hf/ant-ctrl` | USB-serial (FTDI) |
 | [waveshare_relay-antswitch-bridge](waveshare_relay-antswitch-bridge/) | 1:6 antenna switch bridge | `muehle/hf/ant-switch` | wifi (ESPHome) |
 | [antennaselect](antennaselect/) | Antenna-selection reconciler | `muehle/hf/antenna-select` | logic slot |
-| [acom1200s-pa-bridge](acom1200s-pa-bridge/) | ACOM 1200S PA bridge (operate/standby, band; power state read-only) | `muehle/hf/pa` | Serial (USB, Prolific) |
+| [ompower-pa-bridge](ompower-pa-bridge/) | OM Power OM2000A+ PA bridge (telemetry; operate/standby off by default; power state read-only) | `muehle/hf/pa` | Ethernet (XPort TCP) |
+| [acom1200s-pa-bridge](acom1200s-pa-bridge/) | ACOM 1200S PA bridge, out of service since 2026-12-27 | none | Serial (USB, Prolific) |
 | [wrc-rotator-bridge](wrc-rotator-bridge/) | HF rotator bridge (Yaesu G-450DC via AF6SA WRC) | `muehle/hf/rotator` | WebSocket (AF6SA WRC) |
 | [tgxl-tuner-bridge](tgxl-tuner-bridge/) | Tuner Genius XL bridge | `muehle/hf/tuner` | ethernet (TCP API) |
 | [shelly-power-bridge](shelly-power-bridge/) | Shelly smart-plug bridge (13.8 V PSU, antenna power, shack PC mains) | `muehle/power/psu-13v8`, `muehle/power/antennas`, `muehle/power/shack-pc-mains` | wifi (Shelly MQTT, Gen1 + Gen2+) |
@@ -127,7 +128,7 @@ Optionally `powerseq` also runs idle standby. While the station is inactive, it 
 antenna power off and puts the shack PC to sleep. At wake it sends Wake-on-LAN and switches
 antenna power on. It can also run a full
 idle shutdown a configurable time after the last activity (`[idle] shutdown_minutes`, 120
-in the example config). The ACOM PA bridge only observes the amplifier's power state: its
+in the example config). The PA bridge only observes the amplifier's power state: its
 `set_power`/RTS wake-line is retired, and PA power-on comes from `hf/switch` (model §7.1).
 
 ### Bus topology
@@ -146,7 +147,7 @@ muehle/
     antenna-select/  ← antennaselect    (reconciler - picks the antenna)
     switch/          ← m5stamp-hf-ctrl  (M5 Stamp PLC #1 - PA + TRX remote-on relays)
     power-seq/       ← powerseq          (startup/shutdown sequencer)
-    pa/              ← acom1200s-pa-bridge (ACOM 1200S - operate/standby + band; power read-only, powered via switch)
+    pa/              ← ompower-pa-bridge (OM Power OM2000A+ - telemetry; power read-only)
     rotator/         ← wrc-rotator-bridge   (Yaesu G-450DC via AF6SA WRC, websocket)
     tuner/           ← tgxl-tuner-bridge (Tuner Genius XL, ethernet)
     discovery/       ← hadiscovery      (HA discovery consumer - reads /meta.expose)

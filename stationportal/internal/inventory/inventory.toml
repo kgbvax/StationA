@@ -253,9 +253,9 @@ host      = "scmino"
 
 [[slot]]
 address   = "muehle/hf/pa"
-component = "acom1200s-pa-bridge"
-device    = "ACOM 1200S"
-link      = "serial (Prolific USB)"
+component = "ompower-pa-bridge"
+device    = "OM Power OM2000A+"
+link      = "ethernet, XPort TCP (192.168.1.77:10001)"
 host      = "scmino"
 
 [[slot]]
@@ -393,11 +393,11 @@ ports = "8080/tcp (web UI)"
 slots = ["muehle/hf/ant-ctrl"]
 
 [[software]]
-name  = "acom1200s-pa-bridge"
-path  = "acom1200s-pa-bridge/"
+name  = "ompower-pa-bridge"
+path  = "ompower-pa-bridge/"
 kind  = "bridge"
 host  = "scmino"
-unit  = "acom1200s-pa-bridge"
+unit  = "ompower-pa-bridge"
 slots = ["muehle/hf/pa"]
 
 [[software]]

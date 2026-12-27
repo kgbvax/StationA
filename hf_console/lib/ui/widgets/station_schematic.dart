@@ -243,7 +243,7 @@ class _Sheet extends StatelessWidget {
 
     // ── HF ───────────────────────────────────────────────────────────────
     kids.add(_flex(m, hits));
-    kids.add(_acom(m, hits));
+    kids.add(_pa(m, hits));
     kids.add(_atr(m, hits));
     kids.add(_text(499, 328, 'Switch', _mono(11, color: AppTheme.txtMute), align: TextAlign.right));
     kids.add(_dot(const Offset(516, 324), _dotColor(qSwitch, m.severity(antSwitchSlot))));
@@ -582,10 +582,10 @@ Widget _flex(StationSchematicModel m, List<_Hit> hits) {
   );
 }
 
-Widget _acom(StationSchematicModel m, List<_Hit> hits) {
+Widget _pa(StationSchematicModel m, List<_Hit> hits) {
   const a = 'muehle/hf/pa';
   const r = Rect.fromLTWH(186, 336, 130, 100);
-  hits.add(const _Hit(a, 'ACOM 1200S', r));
+  hits.add(const _Hit(a, 'OM2000A+', r));
   final q = m.quality(a);
   final mode = m.value<String>(a, 'mode');
   final keyed = m.value<String>(a, 'keyed') == 'tx';
@@ -603,7 +603,7 @@ Widget _acom(StationSchematicModel m, List<_Hit> hits) {
       _title(
         w,
         17,
-        'ACOM',
+        'PA',
         right: relayOff
             ? 'RELAY OFF'
             : mode == 'operate'
@@ -1329,7 +1329,7 @@ class _SchematicPainter extends CustomPainter {
 
     _antennas(c);
 
-    // Rotator + controller act on the Ultrabeam; PLC #1 relays on FLEX/ACOM.
+    // Rotator + controller act on the Ultrabeam; PLC #1 relays on FLEX/PA.
     _wire(c, const [Offset(617, 330), Offset(617, 336), Offset(705, 336), Offset(705, 330)], _Medium.control);
     _wire(c, const [Offset(617, 336), Offset(617, 344)], _Medium.control);
     _wire(c, const [Offset(100, 482), Offset(100, 436)], _Medium.control);
@@ -1552,7 +1552,7 @@ const _slotNames = {
   'muehle/power/antennas': 'Antenna mains plug',
   'muehle/power/shack-pc-mains': 'PC mains plug',
   'muehle/hf/radio': 'FLEX-8400',
-  'muehle/hf/pa': 'ACOM 1200S',
+  'muehle/hf/pa': 'OM2000A+',
   'muehle/hf/tuner': 'TGXL',
   'muehle/hf/ant-switch': 'Antenna switch',
   'muehle/hf/ant-ctrl': 'Ultrabeam RCU-06',

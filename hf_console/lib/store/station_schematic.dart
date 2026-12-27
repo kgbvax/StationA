@@ -78,7 +78,7 @@ class HostHealth {
 /// connect grace, the standby / antenna-plug suppression, the sleeping PC,
 /// the idle IC-9700 session, the optional sat tracker) and goes one step
 /// further: a device whose feed is confirmed off — 13.8 V PSU off, or the
-/// ACOM's remote-on relay off — reads as unpowered. The fault list still
+/// PA's remote-on relay off — reads as unpowered. The fault list still
 /// lists those devices, under its own PSU OFF root-cause line.
 class StationSchematicModel {
   final BusStore store;
@@ -106,7 +106,7 @@ class StationSchematicModel {
   /// Antenna side deliberately unpowered: standby, or the plug confirmed off.
   bool get antennaUnpowered => value<String>(powerSeqSlot, 'phase') == 'standby' || antennaPower == false;
 
-  /// The ACOM's remote-on is off: PLC #1 reports the PA relay off, or the
+  /// The PA's remote-on is off: PLC #1 reports the PA relay off, or the
   /// PSU that feeds PLC #1 is off.
   bool get paRemoteOff =>
       psuConfirmedOff || ((store.slots[hfSwitchSlot]?.isOnline ?? false) && value<String>(hfSwitchSlot, 'pa') == 'off');

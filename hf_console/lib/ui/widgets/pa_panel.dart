@@ -28,7 +28,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
   // Meter ballistics: instant attack, slow release on the bars, and a held
   // peak marker, so a speech/FT8 envelope reads steadily instead of
   // jumping with every /state update.
-  final _fwd = _Ballistics(min: 0, max: 1200);
+  final _fwd = _Ballistics(min: 0, max: 1500);
   final _swr = _Ballistics(min: 1.0, max: 4.0);
 
   // Decay runs on a frame Ticker, not a Timer: one step per displayed frame,
@@ -99,7 +99,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     _swr.sample(swr, now);
     _syncDecayTicker();
 
-    final name = deviceName(store, 'muehle/hf/pa', 'ACOM 1200S');
+    final name = deviceName(store, 'muehle/hf/pa', 'OM2000A+');
     final status = _statusLine(online, name, fault, error, paRelayState, paPower);
 
     void setMode(String value) {
@@ -131,10 +131,10 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                     _Meter(
                       label: 'Forward',
                       value: _fwd.bar,
-                      max: 1200,
+                      max: 1500,
                       unit: 'W',
                       enabled: online,
-                      ticks: const [(0, '0'), (500, '500'), (1000, '1000'), (1200, '1200')],
+                      ticks: const [(0, '0'), (500, '500'), (1000, '1000'), (1500, '1500')],
                       fillColor: AppTheme.accent,
                       hotEnd: true,
                       // Always non-null: a marker that vanished at zero would
@@ -393,8 +393,8 @@ class _Meter extends StatelessWidget {
                               colors: hotEnd
                                   ? [fillColor, fillColor, AppTheme.orange, AppTheme.red]
                                   : [fillColor, fillColor],
-                              // 0..1200 W: neutral to 500 W, orange at 1000 W, red at 1200 W.
-                              stops: hotEnd ? const [0.0, 500 / 1200, 1000 / 1200, 1.0] : const [0.0, 1.0],
+                              // 0..1500 W: neutral to 500 W, orange at 1000 W, red at 1500 W.
+                              stops: hotEnd ? const [0.0, 500 / 1500, 1000 / 1500, 1.0] : const [0.0, 1.0],
                             ),
                           ),
                         ),

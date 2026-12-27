@@ -13,7 +13,7 @@ host = "scmino"
 # The XPort LAN module of the amplifier. 10001 is the data tunnel.
 # Never use port 9999: it is the XPort configuration menu, and the loader
 # refuses it.
-address = "192.168.1.211"
+address = "192.168.1.77"
 port    = 10001
 
 [control]
@@ -38,9 +38,8 @@ broker   = "tcp://127.0.0.1:1883"
 user     = "hf"
 site     = "muehle"
 station  = "hf"
-# "pa-om" is the trial slot next to the ACOM bridge. To take over
-# muehle/hf/pa, stop and disable acom1200s-pa-bridge first, then set "pa".
-slot     = "pa-om"
+# Never run acom1200s-pa-bridge on the same slot at the same time.
+slot     = "pa"
 location = "bauwagen"
 
 [log]
