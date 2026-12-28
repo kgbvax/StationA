@@ -22,6 +22,7 @@ class PaPanel extends StatefulWidget {
 
 class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
   static const double _modeSwitchWidth = 104;
+  static const double _powerWidth = 52;
   // Two segments of the standard button height plus the 1.4 px divider.
   static const double _modeSwitchHeight = 2 * TwoWaySwitch.height + 1.4;
 
@@ -84,15 +85,21 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     final fault = store.stateValueAs<String>('muehle/hf/pa', 'fault') ?? 'none';
     final error = store.stateValueAs<String>('muehle/hf/pa', 'error') ?? '';
     final fwd = store.stateValueAs<num>('muehle/hf/pa', 'fwd_power_w')?.toDouble() ?? 0.0;
-    final swr = store.stateValueAs<num>('muehle/hf/pa', 'swr')?.toDouble() ?? 1.0;
+    // The bridge sends 0 while there is no measurement; the scale starts at 1.
+    final swr = math.max(1.0, store.stateValueAs<num>('muehle/hf/pa', 'swr')?.toDouble() ?? 1.0);
 
-    // Cross-links: the PA remote-on relay (hf/switch) and the amp's own
-    // power telemetry both gate operation but live on other slots — without
-    // them a dead amp presents as a healthy standby PA. Unknown state must
-    // not be asserted as 'off': a silent/cleared hf/switch slot knows nothing
-    // about the relay, and claiming it open would fabricate a no-RF verdict.
-    final paRelayState = store.stateValueAs<String>('muehle/hf/switch', 'pa');
+    // The amp's own state decides what the card says. The PLC remote-on relay
+    // (hf/switch) does not: the PA can be on while that relay is off.
     final paPower = store.stateValueAs<String>('muehle/hf/pa', 'power');
+    final paState = store.stateValueAs<String>('muehle/hf/pa', 'pa_state');
+    final warming = paState == 'WARMUP';
+    final cooling = paState == 'COOLDOWN';
+    final secondsLeft = store.stateValueAs<num>('muehle/hf/pa', warming ? 'warmup_s' : 'cooldown_s')?.toInt();
+    // Operate and standby exist only on a warm PA: in the other states no
+    // segment is lit, so a warming PA does not read as standby.
+    final modeLive = online && paPower != 'off' && !warming && !cooling;
+    final keyed = store.stateValueAs<String>('muehle/hf/pa', 'keyed') == 'tx';
+    final powerWritable = _powerWritable(slot?.meta);
 
     final now = clock.now();
     _fwd.sample(fwd, now);
@@ -100,11 +107,21 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     _syncDecayTicker();
 
     final name = deviceName(store, 'muehle/hf/pa', 'OM2000A+');
-    final status = _statusLine(online, name, fault, error, paRelayState, paPower);
+    final status = _statusLine(online, name, fault, error, paState, paPower, secondsLeft);
 
     void setMode(String value) {
-      if (!online) return;
+      if (!modeLive) return;
       mqtt.publish(cmdTopic('hf/pa'), paSetModePayload(value), retain: cmdRetain['muehle/hf/pa']!);
+    }
+
+    final running = paPower == 'on' && !cooling;
+    Future<void> togglePower() async {
+      if (running && !await _confirmOff(context, warming: warming)) return;
+      mqtt.publish(
+        cmdTopic('hf/pa'),
+        paSetPowerPayload(running ? 'off' : 'on'),
+        retain: cmdRetain['muehle/hf/pa']!,
+      );
     }
 
     return CardContainer(
@@ -123,7 +140,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
           Stack(
             children: [
               Padding(
-                padding: const EdgeInsets.only(right: _modeSwitchWidth + 12),
+                padding: EdgeInsets.only(right: _modeSwitchWidth + 12 + (powerWritable ? _powerWidth + 8 : 0)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
@@ -167,6 +184,22 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                   ],
                 ),
               ),
+              if (powerWritable)
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  right: _modeSwitchWidth + 8,
+                  width: _powerWidth,
+                  child: Center(
+                    child: _PowerButton(
+                      height: _modeSwitchHeight,
+                      running: running,
+                      busy: warming || cooling,
+                      // Never off during a transmission; the bridge refuses it too.
+                      onPressed: online && paPower != null && !keyed ? togglePower : null,
+                    ),
+                  ),
+                ),
               Positioned(
                 top: 0,
                 bottom: 0,
@@ -186,7 +219,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                       firstColor: AppTheme.green,
                       secondColor: AppTheme.orange,
                       value: mode == null ? null : mode == 'operate',
-                      onChanged: online ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
+                      onChanged: modeLive ? (operate) => setMode(operate ? 'operate' : 'standby') : null,
                     ),
                   ),
                 ),
@@ -206,8 +239,9 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
     String name,
     String fault,
     String error,
-    String? paRelayState,
+    String? paState,
     String? paPower,
+    int? secondsLeft,
   ) {
     final hasFault = fault.isNotEmpty && fault != 'none';
     final faultText = hasFault ? 'Fault: ${sentenceCase(error.isNotEmpty ? error : fault)}.' : null;
@@ -216,10 +250,95 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
       return ('$name is offline.${faultText != null ? ' Last $faultText' : ''}', AppTheme.red);
     }
     if (faultText != null) return (faultText, AppTheme.red);
-    if (paRelayState == null) return ('PA remote-on relay state is unknown.', AppTheme.amber);
-    if (paRelayState == 'off') return ('PA remote-on relay is off.', AppTheme.amber);
+    final left = secondsLeft != null && secondsLeft > 0
+        ? ', ${secondsLeft ~/ 60}:${(secondsLeft % 60).toString().padLeft(2, '0')} left'
+        : '';
+    if (paState == 'WARMUP') return ('PA is warming up$left.', AppTheme.amber);
+    if (paState == 'COOLDOWN') return ('PA is cooling down$left.', AppTheme.amber);
     if (paPower == 'off') return ('PA is switched off.', AppTheme.amber);
     return null;
+  }
+}
+
+/// True when the bridge advertises `set_power` on the `power` field of /meta.
+bool _powerWritable(Map<String, dynamic>? meta) {
+  final expose = meta?['expose'];
+  final fields = expose is Map ? expose['fields'] : null;
+  return fields is List && fields.any((f) => f is Map && f['key'] == 'power' && f['writable'] == true);
+}
+
+Future<bool> _confirmOff(BuildContext context, {required bool warming}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('PA off?', style: AppTheme.mono(14, weight: FontWeight.w700)),
+      content: Text(
+        warming
+            ? 'This cancels the warm-up. The next start warms up again.'
+            : 'The PA cools down and then switches off. The next start needs a warm-up of 3 minutes.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+        ElevatedButton(
+          key: const ValueKey('pa-off-confirm'),
+          style: AppTheme.actionButton(danger: true),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Switch off'),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+/// Soft power key of the PA. It shows the state from the bus: green on, amber
+/// while the PA warms up or cools down, plain off.
+class _PowerButton extends StatelessWidget {
+  final double height;
+  final bool running;
+  final bool busy;
+  final VoidCallback? onPressed;
+
+  const _PowerButton({required this.height, required this.running, required this.busy, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    final color = !enabled
+        ? AppTheme.txtFaint
+        : busy
+        ? AppTheme.amber
+        : running
+        ? AppTheme.green
+        : AppTheme.txt;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: running ? 'Switch PA off' : 'Switch PA on',
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: const ValueKey('pa-power'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: Container(
+          height: height,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: AppTheme.pane,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: enabled && (running || busy) ? color : AppTheme.cardLineHi, width: 1.4),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.power_settings_new, size: 24, color: color),
+              const SizedBox(height: 4),
+              Text(running ? 'On' : 'Off', style: AppTheme.mono(13, color: color, weight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

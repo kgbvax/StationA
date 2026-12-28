@@ -1,4 +1,4 @@
-// hf_panels_render_test.dart — renders the tablet HF page with the ACOM 1200S
+// hf_panels_render_test.dart — renders the tablet HF page with the PA
 // offline and the tuner in bypass (the case the PA and tuner panels were
 // reworked for), plus a healthy and a transmitting station, to PNGs under
 // $HF_PANELS_OUT (default /tmp/hfpanels). Skipped unless HF_PANELS_RENDER=1.
@@ -35,6 +35,20 @@ void main() {
         s.applyState('muehle/hf/tuner', {'device_online': true, 'inline': false, 'swr': 1.12, 'settling': false, 'fault': ''});
       },
       'running': (s) {},
+      'pa-warmup': (s) {
+        s.applyMeta('muehle/hf/pa', {
+          'device': {'model': 'OM2000A+'},
+          'expose': {'fields': [{'key': 'power', 'writable': true}]},
+        });
+        s.applyState('muehle/hf/pa', {
+          'device_online': true, 'power': 'on', 'mode': 'standby', 'keyed': 'inhibited', 'pa_state': 'WARMUP',
+          'warmup_s': 149, 'fwd_power_w': 0, 'swr': 0, 'fault': 'none',
+        });
+      },
+      'pa-power-on': (s) => s.applyMeta('muehle/hf/pa', {
+        'device': {'model': 'OM2000A+'},
+        'expose': {'fields': [{'key': 'power', 'writable': true}]},
+      }),
       'tx': (s) => s.seedScenario(StationScenario.tx),
       'pa-1100w': (s) => s.applyState('muehle/hf/pa', {'fwd_power_w': 1100, 'keyed': 'tx', 'mode': 'operate'}),
     };

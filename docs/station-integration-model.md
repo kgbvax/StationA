@@ -624,7 +624,7 @@ published. If a multi-slice configuration is added later, promote the declaratio
 
 **`muehle/hf/pa`**: OM Power OM2000A+, ethernet (XPort TCP; carries band/mode/telemetry, NOT keying). It replaced
 the ACOM 1200S on 2026-12-27. The block below shows the ACOM values. The OM Power differs: `band_source cat`,
-`rf_sample true`, `set_band` ignored, `set_mode` off by default (`ompower-pa-bridge/CLAUDE.md`).
+`rf_sample true`, `set_band` ignored, `set_power {on|off}` (soft power) and `warmup_s` / `cooldown_s` in the state (`ompower-pa-bridge/CLAUDE.md`).
 ```
 capabilities: bands [...]; max_power_w <spec>; band_source rf_sense; rf_sample false;
               key_input hardware; alc_out true; modes [operate,standby]

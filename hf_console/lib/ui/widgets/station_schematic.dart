@@ -593,12 +593,16 @@ Widget _pa(StationSchematicModel m, List<_Hit> hits) {
   final swr = m.value<num>(a, 'swr')?.toDouble();
   final temp = m.value<num>(a, 'temp_c');
   final problem = m.problemText(a);
-  final relayOff = m.value<String>(hfSwitchSlot, 'pa') == 'off';
+  // The PA's own report wins over the PLC relay: it can be on with the relay off.
+  final live = q == SlotQuality.ok;
+  final paOff = live && m.value<String>(a, 'power') == 'off';
+  final paState = live ? m.value<String>(a, 'pa_state') : null;
+  final relayOff = !live && m.paRemoteOff;
   return _card(
     r,
     q: q,
     sev: m.severity(a),
-    off: relayOff,
+    off: relayOff || paOff,
     rows: (w) => [
       _title(
         w,
@@ -606,12 +610,18 @@ Widget _pa(StationSchematicModel m, List<_Hit> hits) {
         'PA',
         right: relayOff
             ? 'RELAY OFF'
+            : paState == 'WARMUP'
+            ? 'WARM'
+            : paState == 'COOLDOWN'
+            ? 'COOL'
+            : paOff
+            ? 'OFF'
             : mode == 'operate'
             ? 'OPER'
             : mode == 'standby'
             ? 'STBY'
             : null,
-        rightColor: relayOff ? AppTheme.amber : null,
+        rightColor: relayOff || paState == 'WARMUP' || paState == 'COOLDOWN' ? AppTheme.amber : null,
       ),
       if (problem != null && q == SlotQuality.ok)
         _note(w, 41, '${m.hasFault(a) ? 'FAULT' : 'ERR'} $problem', AppTheme.red)

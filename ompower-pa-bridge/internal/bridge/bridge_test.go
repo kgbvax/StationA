@@ -18,11 +18,13 @@ func (nopLog) Errorf(string, ...any) {}
 func (nopLog) Debugf(string, ...any) {}
 
 type fakeCmd struct {
-	modes []string
-	err   error
+	powers []string
+	modes  []string
+	err    error
 }
 
-func (f *fakeCmd) SetMode(m string) error { f.modes = append(f.modes, m); return f.err }
+func (f *fakeCmd) SetPower(p string) error { f.powers = append(f.powers, p); return f.err }
+func (f *fakeCmd) SetMode(m string) error  { f.modes = append(f.modes, m); return f.err }
 
 func newTestBridge(writable bool, cmd Commander) (*Bridge, *memopub.Recorder) {
 	pub := memopub.New()
@@ -204,8 +206,11 @@ func TestHandleCommand(t *testing.T) {
 	b, _ := newTestBridge(true, cmd)
 	b.HandleCommand([]byte(`{"action":"set_mode","value":"operate"}`))
 	b.HandleCommand([]byte(`{"action":"set_band","value":"20m"}`)) // ignored: CAT
-	b.HandleCommand([]byte(`{"action":"set_power","value":"on"}`)) // unknown
+	b.HandleCommand([]byte(`{"action":"set_power","value":"on"}`))
 	b.HandleCommand([]byte(`not json`))
+	if len(cmd.powers) != 1 || cmd.powers[0] != "on" {
+		t.Fatalf("SetPower calls = %v", cmd.powers)
+	}
 	if len(cmd.modes) != 1 || cmd.modes[0] != "operate" {
 		t.Fatalf("SetMode calls = %v", cmd.modes)
 	}
@@ -213,4 +218,21 @@ func TestHandleCommand(t *testing.T) {
 	b.HandleCommand([]byte(`{"action":"set_mode","value":"standby"}`)) // logged, no panic
 	nb, _ := newTestBridge(false, nil)
 	nb.HandleCommand([]byte(`{"action":"set_mode","value":"operate"}`)) // nil commander
+}
+
+func TestWarmupCountdownPublished(t *testing.T) {
+	b, pub := newTestBridge(false, nil)
+	for _, left := range []int{180, 179, 179} {
+		b.HandleStatus(om.Status{Known: true, PowerOn: true, WarmupS: left})
+	}
+	if n := count(pub, "muehle/hf/pa/state"); n != 2 {
+		t.Fatalf("published %d states, want one per countdown step (2)", n)
+	}
+	if s := lastJSON(t, pub, "muehle/hf/pa/state"); s["warmup_s"] != float64(179) || s["pa_state"] != "WARMUP" {
+		t.Fatalf("state = %v", s)
+	}
+	b.HandleStatus(om.Status{Known: true, PowerOn: true})
+	if s := lastJSON(t, pub, "muehle/hf/pa/state"); s["warmup_s"] != nil || s["pa_state"] != "STANDBY" {
+		t.Fatalf("state after warm-up = %v", s)
+	}
 }

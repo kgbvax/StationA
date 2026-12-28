@@ -26,7 +26,8 @@
 #
 #   AMP_ADDRESS    amp.address          (default: 192.168.1.77)
 #   AMP_PORT       amp.port             (default: 10001)
-#   ALLOW_MODE     control.allow_mode   (default: false; see CLAUDE.md before you change it)
+#   ALLOW_MODE     control.allow_mode   (default: true)
+#   ALLOW_POWER    control.allow_power  (default: true)
 #   LOCATION       mqtt.location        (default: bauwagen)
 #   HOST_NAME      host                 (default: scmino)
 #   DEVICE_MODEL   device.model         (default: OM2000A+; the INFO reply overrides it)
@@ -58,7 +59,8 @@ PKG="./cmd/ompower-pa-bridge"
 
 AMP_ADDRESS="${AMP_ADDRESS:-192.168.1.77}"
 AMP_PORT="${AMP_PORT:-10001}"
-ALLOW_MODE="${ALLOW_MODE:-false}"
+ALLOW_MODE="${ALLOW_MODE:-true}"
+ALLOW_POWER="${ALLOW_POWER:-true}"
 LOCATION="${LOCATION:-bauwagen}"
 HOST_NAME="${HOST_NAME:-scmino}"
 DEVICE_MODEL="${DEVICE_MODEL:-OM2000A+}"
@@ -94,9 +96,10 @@ deploy_tmpfile SEED_ENV
   echo "port    = ${AMP_PORT}"
   echo ""
   echo "[control]"
-  echo "# set_mode sends the operate key \"O\", a toggle not yet confirmed on the wire."
-  echo "# Keep false until a packet capture confirms it (see CLAUDE.md)."
+  echo "# set_mode sends the operate key \"O\" (a toggle). false makes mode read-only."
   echo "allow_mode = ${ALLOW_MODE}"
+  echo "# set_power: soft power on (\"Y\") and off (\"Z\")."
+  echo "allow_power = ${ALLOW_POWER}"
   echo ""
   echo "[device]"
   echo "model       = \"$(toml_escape "$DEVICE_MODEL")\""

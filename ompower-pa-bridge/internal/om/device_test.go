@@ -3,6 +3,7 @@ package om
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -271,6 +272,18 @@ func TestDeviceSetModeToggleOnlyWhenNeeded(t *testing.T) {
 	if n := strings.Count(amp.commands(), "O"); n != 1 {
 		t.Fatalf("O sent %d times, want 1", n)
 	}
+	// "O" toggles: repeated presses must not switch back.
+	for i := 0; i < 3; i++ {
+		if err := d.SetMode("operate"); err != nil {
+			t.Fatalf("repeated SetMode operate: %v", err)
+		}
+	}
+	if err := d.SetMode("standby"); err == nil {
+		t.Fatal("reversal accepted while the first change is in progress")
+	}
+	if n := strings.Count(amp.commands(), "O"); n != 1 {
+		t.Fatalf("O sent %d times after repeated presses, want 1", n)
+	}
 	if err := d.SetMode("bypass"); err == nil {
 		t.Fatal("unknown mode accepted")
 	}
@@ -358,5 +371,52 @@ func TestDeviceDialFailure(t *testing.T) {
 	d := New(addr, false, false, nopLog{})
 	if err := d.Run(context.Background(), func(Status) {}); err == nil || !strings.Contains(err.Error(), "dial") {
 		t.Fatalf("Run = %v, want dial error", err)
+	}
+}
+
+func TestDeviceSetPower(t *testing.T) {
+	d := New("unused", false, false, nopLog{})
+	if err := d.SetPower("on"); !errors.Is(err, ErrPowerDisabled) {
+		t.Fatalf("SetPower = %v, want ErrPowerDisabled", err)
+	}
+	for _, c := range []struct {
+		name, power, sent string
+		st                Status
+		fail              bool
+	}{
+		{"on from off", "on", "Y", Status{Known: true}, false},
+		{"on while on", "on", "", Status{Known: true, PowerOn: true}, false},
+		{"on while warming up", "on", "", Status{Known: true, PowerOn: true, WarmupS: 9}, false},
+		{"on during cool-down", "on", "Y", Status{Known: true, PowerOn: true, Cooling: true}, false},
+		{"on with a hard fault", "on", "", Status{Known: true, HardFault: true}, true},
+		{"off from standby", "off", "Z", Status{Known: true, PowerOn: true}, false},
+		{"off from operate", "off", "Z", Status{Known: true, PowerOn: true, Operate: true}, false},
+		{"off while warming up", "off", "Z", Status{Known: true, PowerOn: true, WarmupS: 9}, false},
+		{"off during cool-down", "off", "", Status{Known: true, PowerOn: true, Cooling: true}, false},
+		{"off while off", "off", "", Status{Known: true}, false},
+		{"off while transmitting", "off", "", Status{Known: true, PowerOn: true, Operate: true, PTT: true}, true},
+		{"state unknown", "on", "", Status{}, true},
+		{"bad value", "toggle", "", Status{Known: true}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			local, remote := net.Pipe()
+			defer remote.Close()
+			got := make(chan string, 1)
+			go func() {
+				b, _ := io.ReadAll(remote)
+				got <- string(b)
+			}()
+			d := New("unused", false, false, nopLog{})
+			d.AllowPower, d.conn, d.st, d.session = true, local, c.st, true
+			for i := 0; i < 2; i++ { // a repeated press sends nothing more
+				if err := d.SetPower(c.power); (err != nil) != c.fail {
+					t.Errorf("SetPower = %v, want failure %v", err, c.fail)
+				}
+			}
+			local.Close()
+			if s := <-got; s != c.sent {
+				t.Errorf("sent %q, want %q", s, c.sent)
+			}
+		})
 	}
 }

@@ -16,7 +16,8 @@ The source is "HF PA_Manager" version 3.41, the free remote program from om-powe
 | Method | Unpacked without execution, disassembled to IL with `monodis`, read by hand (2026-12-21) |
 
 The analysis is static. On 2026-12-27 the bridge confirmed the login, the status snapshot,
-`INFO`, `T` and `F` on the wire. The meter frame, `O`, `Y` and `Z` are not confirmed yet. The program shows
+`INFO`, `T` and `F` on the wire. On 2026-12-28 `O` (toggle) and `Y` (power on) were confirmed.
+`Z` (power off) was confirmed on the same day. The meter frame is not confirmed yet. The program shows
 what it sends and what it accepts. It does not show every reply the amplifier can send. Each
 section marks inferred meanings as "inferred". Before the bridge sends a state-changing
 command to the real amplifier, you must make sure that the command does what this document
@@ -177,9 +178,9 @@ All commands are single ASCII characters unless the table says otherwise.
 
 | Command | Action in HF PA_Manager | Notes |
 |---------|-------------------------|-------|
-| `Y` | PA ON button. Starts the warm-up when the PA is off. | Inferred to toggle: the same button sends `Y` when the PA is on. |
-| `Z` | PA ON button during warm-up | Inferred: cancel the warm-up and switch off. |
-| `O` | OPERATE button | Inferred to toggle operate and standby. No separate standby command was found. |
+| `Y` | PA ON button. Starts the warm-up when the PA is off. | Power on confirmed: the PA answers `WA180;` and counts down once per second. The button also sends `Y` during a cool-down. It does not switch off. |
+| `Z` | PA ON button while the PA is on or warms up | Power off, confirmed from operate: the PA goes to standby, counts `CO10;` down to 1 and switches off. |
+| `O` | OPERATE button | Toggle, confirmed: the PA answers `STBY;` or `OPERATE;` within about 60 ms. No separate standby command was found. |
 | `C` | Connect and disconnect the remote session | Reply `CON;` on connect |
 | `?` | Read the status snapshot | Reply `ST…;` |
 | `1` | Read the amplifier info | Reply `INFO:…;` |
@@ -222,11 +223,12 @@ protocol supplies all of them:
 
 These points need a packet capture against the real amplifier:
 
-1. Make sure that `O` toggles operate and standby, and find out if a separate standby
-   command exists.
-2. Make sure that `Y` and `Z` behave as described. They switch the high voltage. On 2026-12-27 one `Y`
+1. Find out if a separate standby command exists.
+2. Find out how long the cool-down takes with a hot PA, and if `Z` cancels the warm-up. On 2026-12-27 one `Y`
    was sent at 21:36 in standby with the PA on. No reply came, and the status still showed power on
-   32 seconds later. The operator then switched the PA off at a switch. So `Y` is not confirmed.
+   32 seconds later. The operator then switched the PA off at a switch. So `Y` is not confirmed for power off.
+   On 2026-12-28 one `Y` with the PA off started the 180 s warm-up. During the warm-up, `ST` shows
+   power `0`. After it, the PA went to standby.
 3. Find the reply to `#` on the wire. (`T` returns `TE57;` and `F` returns `FR7150;`, seen on 2026-12-27.)
 4. Find out if the DB9 PC port speaks this protocol.
 5. Decode the fault and warning code lists (`FA1`–`FA15`, `WG…`) from the user manual.

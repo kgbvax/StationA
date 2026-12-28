@@ -185,34 +185,76 @@ void main() {
       expect(find.byKey(const ValueKey('pa-fwd-p95')), findsNothing);
     });
 
-    testWidgets('shows the relay-off line when the remote-on relay is open', (tester) async {
+    testWidgets('warm-up, cool-down and off are named and light neither mode', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy();
-      // Relay off: hf/switch has the PA relay de-energized.
+      // The PLC relay plays no part: the PA can be on while it is off.
       store.applyState('muehle/hf/switch', {'pa': 'off', 'trx': 'on', 'device_online': true});
-      // Amp's own power telemetry reports OFF (powered-down at the device).
-      store.applyState('muehle/hf/pa', {'power': 'off'});
+      Map<String, dynamic> state(String paState, String power, [Map<String, dynamic> more = const {}]) => {
+        'mode': 'standby', 'keyed': 'inhibited', 'fault': 'none', 'swr': 0, 'pa_state': paState, 'power': power,
+        'device_online': true, ...more,
+      };
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
+      for (final (st, line) in [
+        (state('WARMUP', 'on', {'warmup_s': 149}), 'PA is warming up, 2:29 left.'),
+        (state('COOLDOWN', 'on'), 'PA is cooling down.'),
+        (state('OFF', 'off'), 'PA is switched off.'),
+      ]) {
+        store.applyState('muehle/hf/pa', st);
+        await tester.pumpAndSettle();
+        expect(statusText(tester), line);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('pa-meter-value-SWR'))).textSpan!.toPlainText(), '1.0');
+        expect(segmentFill(tester, 'first'), Colors.transparent, reason: line);
+        expect(segmentFill(tester, 'second'), Colors.transparent, reason: line);
+      }
+      // Standby itself is normal: lit segment, no status line.
+      store.applyState('muehle/hf/pa', state('STANDBY', 'on'));
       await tester.pumpAndSettle();
-
-      expect(statusText(tester), 'PA remote-on relay is off.');
-      expect(tester.widget<Text>(statusLine).style!.color, AppTheme.amber);
+      expect(statusLine, findsNothing);
+      expect(segmentFill(tester, 'second'), AppTheme.orange);
     });
 
-    testWidgets('says the relay state is unknown when hf/switch is silent, not a fabricated OFF', (tester) async {
+    testWidgets('power key: on at once, off after a confirmation, none while transmitting', (tester) async {
       final store = BusStore();
       final mqtt = FakeMqttService(store);
       store.setPaHealthy();
-      // Strip the switch slot entirely: silence must not become an
-      // affirmative open-relay claim.
-      store.apply('muehle/hf/switch/status', '', true);
-      store.apply('muehle/hf/switch/state', '', true);
-
+      final key = find.byKey(const ValueKey('pa-power'));
       await tester.pumpWidget(TestHarness(store: store, mqtt: mqtt, child: const PaPanel()));
       await tester.pumpAndSettle();
+      expect(key, findsNothing, reason: 'the bridge does not advertise set_power');
 
-      expect(statusText(tester), 'PA remote-on relay state is unknown.');
+      store.applyMeta('muehle/hf/pa', {
+        'expose': {
+          'fields': [
+            {'key': 'power', 'writable': true},
+          ],
+        },
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(key);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes, isEmpty);
+      await tester.tap(key);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pa-off-confirm')));
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes.single.payload, allOf(contains('set_power'), contains('off')));
+      expect(mqtt.publishes.single.retain, isFalse);
+
+      store.applyState('muehle/hf/pa', {'power': 'off', 'pa_state': 'OFF', 'keyed': 'inhibited', 'device_online': true});
+      await tester.pumpAndSettle();
+      await tester.tap(key);
+      await tester.pumpAndSettle();
+      expect(mqtt.publishes.last.payload, allOf(contains('set_power'), contains('on')));
+
+      store.setPaTransmitting();
+      await tester.pump();
+      await tester.tap(key, warnIfMissed: false);
+      await tester.pump();
+      expect(mqtt.publishes.length, 2);
     });
 
     testWidgets('bar releases and peak marker holds, then decays slowly', (tester) async {

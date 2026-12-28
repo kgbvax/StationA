@@ -111,10 +111,11 @@ void main() {
       expect(StationSchematicModel(s).psuPower, isNull, reason: 'missing key');
     });
 
-    test('ACOM with its remote-on relay off is unpowered, not unreachable', () {
+    test('PA with its remote-on relay off is unpowered, not unreachable', () {
       final s = _store(StationScenario.running)
         ..applyState('muehle/hf/switch', {'device_online': true, 'trx': 'on', 'pa': 'off'})
-        ..setDeviceOffline(paSlot);
+        ..setDeviceOffline(paSlot)
+        ..applyState(paSlot, {'power': 'off', 'device_online': false});
       expect(StationSchematicModel(s).quality(paSlot), SlotQuality.unpowered);
       s.applyState('muehle/hf/switch', {'device_online': true, 'trx': 'on', 'pa': 'on'});
       expect(StationSchematicModel(s).quality(paSlot), SlotQuality.lost);

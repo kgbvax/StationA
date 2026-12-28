@@ -25,6 +25,9 @@ var ErrPassword = errors.New("XPort asks for a password; remove the XPort telnet
 // ErrControlDisabled is returned by SetMode while [control] allow_mode is off.
 var ErrControlDisabled = errors.New("mode control disabled ([control] allow_mode = false)")
 
+// ErrPowerDisabled is returned by SetPower while [control] allow_power is off.
+var ErrPowerDisabled = errors.New("power control disabled ([control] allow_power = false)")
+
 // Timing. Vars, not consts, so tests can shorten them.
 var (
 	dialTimeout    = 5 * time.Second
@@ -35,6 +38,7 @@ var (
 	meterInterval  = 250 * time.Millisecond // "I" poll while transmitting (vendor: 250 ms)
 	silenceLimit   = 10 * time.Second       // no data for this long ends the session
 	writeTimeout   = 2 * time.Second
+	modeHold       = time.Second           // after "O": no second toggle for this long
 	cmdGap         = 20 * time.Millisecond // gap between back-to-back commands (vendor: 20 ms)
 )
 
@@ -42,8 +46,10 @@ var (
 type Device struct {
 	addr      string
 	allowMode bool
-	debug     bool
-	log       Logger
+	// AllowPower enables SetPower. Set it before Run.
+	AllowPower bool
+	debug      bool
+	log        Logger
 
 	wmu  sync.Mutex // guards conn and every write
 	conn net.Conn
@@ -51,6 +57,12 @@ type Device struct {
 	smu     sync.Mutex // guards st and session
 	st      Status
 	session bool
+
+	mmu         sync.Mutex // serializes SetMode and SetPower; guards the fields below
+	modeSent    string
+	modeSentAt  time.Time
+	powerSent   string
+	powerSentAt time.Time
 }
 
 // New returns a Device for addr ("host:port").
@@ -150,13 +162,23 @@ func (d *Device) write(cmd string) error {
 
 // SetMode switches between "operate" and "standby". The protocol has one
 // operate key ("O"), which the vendor program uses as a toggle; SetMode sends
-// it only when the current mode differs from the target.
+// it only when the current mode differs from the target. "O" toggles, so for
+// modeHold after a send no second one follows: a repeated press before the
+// new status arrives must not undo the first.
 func (d *Device) SetMode(mode string) error {
 	if mode != "operate" && mode != "standby" {
 		return fmt.Errorf("unknown mode %q", mode)
 	}
 	if !d.allowMode {
 		return ErrControlDisabled
+	}
+	d.mmu.Lock()
+	defer d.mmu.Unlock()
+	if time.Since(d.modeSentAt) < modeHold {
+		if mode == d.modeSent {
+			return nil
+		}
+		return fmt.Errorf("change to %s still in progress", d.modeSent)
 	}
 	d.smu.Lock()
 	st, ok := d.st, d.session && d.st.Known
@@ -173,7 +195,57 @@ func (d *Device) SetMode(mode string) error {
 	case st.Operate == (mode == "operate"):
 		return nil
 	}
-	return d.write("O")
+	if err := d.write("O"); err != nil {
+		return err
+	}
+	d.modeSent, d.modeSentAt = mode, time.Now()
+	return nil
+}
+
+// SetPower switches the amplifier softly "on" or "off", with the commands of
+// the vendor program's power button: "Y" starts the warm-up (and restarts from
+// a cool-down), "Z" switches off (the amplifier cools down by itself first)
+// or cancels the warm-up.
+func (d *Device) SetPower(power string) error {
+	if power != "on" && power != "off" {
+		return fmt.Errorf("unknown power state %q", power)
+	}
+	if !d.AllowPower {
+		return ErrPowerDisabled
+	}
+	d.mmu.Lock()
+	defer d.mmu.Unlock()
+	if time.Since(d.powerSentAt) < modeHold {
+		if power == d.powerSent {
+			return nil
+		}
+		return fmt.Errorf("power %s still in progress", d.powerSent)
+	}
+	d.smu.Lock()
+	st, ok := d.st, d.session && d.st.Known
+	d.smu.Unlock()
+	if !ok {
+		return errors.New("amplifier state not known yet")
+	}
+	running := (st.PowerOn || st.WarmupS > 0) && !st.Cooling
+	if running == (power == "on") {
+		return nil
+	}
+	cmd := "Y"
+	if power == "off" {
+		cmd = "Z"
+	}
+	switch {
+	case power == "off" && st.PTT:
+		return errors.New("PA is transmitting")
+	case power == "on" && st.HardFault:
+		return fmt.Errorf("PA in %s", st.Fault)
+	}
+	if err := d.write(cmd); err != nil {
+		return err
+	}
+	d.powerSent, d.powerSentAt = power, time.Now()
+	return nil
 }
 
 // session is the state of one connection.

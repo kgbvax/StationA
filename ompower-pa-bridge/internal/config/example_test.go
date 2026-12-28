@@ -25,7 +25,7 @@ func TestExampleConfig(t *testing.T) {
 	if err := got.Validate(); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	if got.MQTT.Slot != "pa" || got.Control.AllowMode || got.Amp.Port != 10001 {
+	if got.MQTT.Slot != "pa" || !got.Control.AllowMode || !got.Control.AllowPower || got.Amp.Port != 10001 {
 		t.Fatalf("unexpected example values: slot=%q allow_mode=%v port=%d", got.MQTT.Slot, got.Control.AllowMode, got.Amp.Port)
 	}
 }

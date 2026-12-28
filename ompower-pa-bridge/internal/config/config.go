@@ -36,10 +36,10 @@ type AmpConfig struct {
 
 // ControlConfig gates the commands that change the amplifier's state.
 type ControlConfig struct {
-	// AllowMode enables /cmd set_mode. The protocol's operate command ("O")
-	// is a toggle inferred from the vendor program and not yet confirmed on
-	// the wire, so it is off until a packet capture confirms it.
+	// AllowMode enables /cmd set_mode, the operate key ("O", a toggle).
 	AllowMode bool `toml:"allow_mode"`
+	// AllowPower enables /cmd set_power: soft power on ("Y") and off ("Z").
+	AllowPower bool `toml:"allow_power"`
 }
 
 // MQTTConfig holds broker connection settings and station-model addressing.

@@ -47,7 +47,7 @@ func main() {
 		"slot", cfg.MQTT.Site+"/"+cfg.MQTT.Station+"/"+cfg.MQTT.Slot)
 	slog.SetDefault(logger)
 	addr := net.JoinHostPort(cfg.Amp.Address, strconv.Itoa(cfg.Amp.Port))
-	logger.Info("ompower-pa-bridge starting", "amp", addr, "allow_mode", cfg.Control.AllowMode)
+	logger.Info("ompower-pa-bridge starting", "amp", addr, "allow_mode", cfg.Control.AllowMode, "allow_power", cfg.Control.AllowPower)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -67,20 +67,22 @@ func run(ctx context.Context, cfg config.Config, addr string, debug bool, log *s
 	adapter := &slogAdapter{log}
 	pub := &sharedmqtt.PahoPublisher{}
 	dev := om.New(addr, cfg.Control.AllowMode, debug, adapter)
+	dev.AllowPower = cfg.Control.AllowPower
 
 	b := bridge.New(bridge.Config{
-		Site:         cfg.MQTT.Site,
-		Station:      cfg.MQTT.Station,
-		Slot:         cfg.MQTT.Slot,
-		Location:     cfg.MQTT.Location,
-		Host:         cfg.Host,
-		DeviceModel:  cfg.Device.Model,
-		DeviceSerial: cfg.Device.Serial,
-		DeviceLink:   cfg.Device.Link,
-		MaxPowerW:    cfg.Device.MaxPowerW,
-		Bands:        cfg.Device.Bands,
-		ModeWritable: cfg.Control.AllowMode,
-		Commander:    dev,
+		Site:          cfg.MQTT.Site,
+		Station:       cfg.MQTT.Station,
+		Slot:          cfg.MQTT.Slot,
+		Location:      cfg.MQTT.Location,
+		Host:          cfg.Host,
+		DeviceModel:   cfg.Device.Model,
+		DeviceSerial:  cfg.Device.Serial,
+		DeviceLink:    cfg.Device.Link,
+		MaxPowerW:     cfg.Device.MaxPowerW,
+		Bands:         cfg.Device.Bands,
+		ModeWritable:  cfg.Control.AllowMode,
+		PowerWritable: cfg.Control.AllowPower,
+		Commander:     dev,
 	}, pub, adapter)
 
 	// /cmd runs on one worker goroutine: the paho handler must never block.

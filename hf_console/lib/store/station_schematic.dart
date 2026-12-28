@@ -109,7 +109,8 @@ class StationSchematicModel {
   /// The PA's remote-on is off: PLC #1 reports the PA relay off, or the
   /// PSU that feeds PLC #1 is off.
   bool get paRemoteOff =>
-      psuConfirmedOff || ((store.slots[hfSwitchSlot]?.isOnline ?? false) && value<String>(hfSwitchSlot, 'pa') == 'off');
+      value<String>(paSlot, 'power') != 'on' &&
+      (psuConfirmedOff || ((store.slots[hfSwitchSlot]?.isOnline ?? false) && value<String>(hfSwitchSlot, 'pa') == 'off'));
 
   /// The IC-9700 monitor is armed but the radio does not answer — the UHF
   /// panel's STANDBY tag.

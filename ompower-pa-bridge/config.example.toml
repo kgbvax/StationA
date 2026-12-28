@@ -17,11 +17,13 @@ address = "192.168.1.77"
 port    = 10001
 
 [control]
-# set_mode (operate/standby) sends the operate key "O". The vendor program
-# uses it as a toggle, but no packet capture confirms it yet. Keep this false
-# until a capture confirms it. While false, /meta shows mode as read-only and
-# set_mode returns an error.
-allow_mode = false
+# set_mode (operate/standby) sends the operate key "O", a toggle. Confirmed on
+# the station's OM2000A+ on 2026-12-28. While false, /meta shows mode as
+# read-only and set_mode returns an error.
+allow_mode = true
+# set_power (on/off): soft power on ("Y", 180 s warm-up) and off ("Z", the
+# amplifier cools down first).
+allow_power = true
 
 [device]
 # The INFO reply from the amplifier replaces model and serial at run time.

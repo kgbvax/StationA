@@ -441,6 +441,8 @@ String antModeDismissPayload({DateTime? now}) =>
 // --- PA ----------------------------------------------------------------------
 
 String paSetModePayload(String mode) => cmdPayload('set_mode', mode);
+/// Soft power of the PA itself (warm-up, cool-down), not a mains or relay switch.
+String paSetPowerPayload(String onOff) => cmdPayload('set_power', onOff);
 String paSetBandPayload(String band) => cmdPayload('set_band', band);
 
 // --- Tuner -------------------------------------------------------------------

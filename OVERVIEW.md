@@ -93,7 +93,7 @@ routing among them is `ant-switch` (actuator) driven by `antenna-select` (policy
 | `hf/ant-switch` | waveshare_relay-antswitch-bridge | 1:6 antenna switch — dumb actuator (ESPHome firmware, no Go bridge) | Wi-Fi (ESPHome) |
 | `hf/switch` | m5stamp-hf-ctrl | M5 Stamp PLC #1 — PA / TRX remote-on relays | Wi-Fi |
 | `hf/antenna-select` | antennaselect | antenna-selection reconciler (logic) | — |
-| `hf/pa` | ompower-pa-bridge | OM Power OM2000A+ PA bridge (telemetry; operate/standby off by default) | Ethernet (XPort TCP) |
+| `hf/pa` | ompower-pa-bridge | OM Power OM2000A+ PA bridge (operate/standby, soft power on/off, telemetry) | Ethernet (XPort TCP) |
 | `hf/rotator` | wrc-rotator-bridge | HF rotator (Yaesu G-450DC via AF6SA WRC) | WebSocket |
 | `hf/tuner` | tgxl-tuner-bridge | Tuner Genius XL bridge (operate / bypass, antenna, autotune) | Ethernet (TCP API) |
 | `hf/beam-steer` | beamsteer | smart rotation: logger PstRotator UDP emulator → rotator + Ultrabeam direction (logic) | UDP :12050 |

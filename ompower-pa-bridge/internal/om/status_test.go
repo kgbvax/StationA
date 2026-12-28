@@ -163,3 +163,24 @@ func TestLiveCapture(t *testing.T) {
 		t.Errorf("a numeric type field must not become the model: %+v", s)
 	}
 }
+
+// The live PA sends ST with power 0 between the WA tokens of the warm-up.
+func TestWarmupKeepsPowerOn(t *testing.T) {
+	var s Status
+	now := time.Now()
+	for _, tok := range []string{"WA180", "ST0000- NO ANTENNA SWITCH", "WA179", "ST0000- NO ANTENNA SWITCH"} {
+		s.Apply(tok, now)
+		if !s.PowerOn || s.WarmupS == 0 || s.Operate {
+			t.Fatalf("after %s: %+v", tok, s)
+		}
+	}
+	done := s
+	done.Apply("ST0100- NO ANTENNA SWITCH", now)
+	if !done.PowerOn || done.WarmupS != 0 {
+		t.Errorf("warm-up finished: %+v", done)
+	}
+	s.Apply("ST0000- NO ANTENNA SWITCH", now.Add(warmupStale+time.Second))
+	if s.PowerOn || s.WarmupS != 0 {
+		t.Errorf("warm-up cancelled: %+v", s)
+	}
+}

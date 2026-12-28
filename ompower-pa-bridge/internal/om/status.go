@@ -39,12 +39,16 @@ type Status struct {
 
 	faultAt   time.Time
 	warningAt time.Time
+	warmupAt  time.Time // last WA token
 }
 
 // latchHold is how long a fault or warning code stays latched after its
 // last repetition. The protocol has no "fault cleared" token (as far as the
 // vendor program shows), so a code that stops repeating ages out.
 const latchHold = 30 * time.Second
+
+// warmupStale is how long a warm-up counts as running after the last WA token.
+const warmupStale = 5 * time.Second
 
 var (
 	rePower   = regexp.MustCompile(`^PO(\d+),PR(\d+),PI(\d+(?:\.\d+)?)$`)
@@ -130,8 +134,14 @@ func (s *Status) Apply(tok string, now time.Time) bool {
 	if m := reStatus.FindStringSubmatch(tok); m != nil {
 		s.Known = true
 		s.Antenna = antennaLabel(m[1])
-		s.PowerOn = m[2] == "1"
-		s.Operate = s.PowerOn && m[3] == "1"
+		// During the warm-up ST reports power 0 between the WA countdown
+		// tokens (one per second). Power 1, or no WA for warmupStale, ends it.
+		on := m[2] == "1"
+		if on || now.Sub(s.warmupAt) > warmupStale {
+			s.WarmupS = 0
+		}
+		s.PowerOn = on || s.WarmupS > 0
+		s.Operate = on && m[3] == "1"
 		s.PTT = s.Operate && m[4] == "1"
 		return true
 	}
@@ -169,7 +179,7 @@ func (s *Status) Apply(tok string, now time.Time) bool {
 				s.TempC, s.HasTemp = c, true
 			}
 		case "WA":
-			s.WarmupS = v
+			s.WarmupS, s.warmupAt = v, now
 			s.PowerOn = true
 		case "CO":
 			s.Cooling, s.CooldownS = true, v

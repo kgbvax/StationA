@@ -7,8 +7,8 @@ LAN module, a Lantronix XPort, on TCP port 10001. It publishes a canonical PA st
 snapshot and accepts `set_mode` on `/cmd` when the configuration allows it.
 
 Status: on `muehle/hf/pa` on scmino since 2026-12-27, when the OM2000A+ replaced the ACOM
-1200S. The amplifier is at `192.168.1.77`. `allow_mode` is false until a packet capture
-confirms the operate key.
+1200S. The amplifier is at `192.168.1.77`. `set_mode` works: the operate key `O`
+was confirmed on 2026-12-28, and `allow_mode` is true on scmino.
 
 The vendor publishes no protocol. `docs/ompower-device-protocol.md` holds the protocol.
 It was recovered from the vendor program HF PA Manager 3.41 (AmpMan.exe) for
@@ -58,7 +58,6 @@ to release the amplifier.
 
 The bridge never sends these commands:
 
-- `Y` and `Z` (power on and off). Power belongs to the power layer (`hf/switch`).
 - `^` (hard-fault reset). The operator resets a hard fault at the amplifier.
 - Anything on TCP port 9999. That port is the XPort configuration menu.
 
@@ -76,6 +75,8 @@ change when this bridge takes over `hf/pa`. These points differ:
 | `rf_sample` | `false` | `true` |
 | `set_band` | sends the band to the amplifier | ignored, logged at debug level |
 | `set_mode` | always writable | writable only when `[control] allow_mode = true` |
+| `set_power` | removed | `on` / `off`, soft power, writable only when `[control] allow_power = true` |
+| `/state.warmup_s`, `/state.cooldown_s` | not present | seconds left, only during the warm-up or cool-down |
 | `/state.warning` | not present | warning text from the amplifier, omitted when empty |
 | `power` when the amplifier is off | `device_online` false | `power` "off" while the XPort answers |
 
@@ -95,12 +96,16 @@ intervals of 60 s or less. To use HF PA Manager, stop the bridge on scmino first
 If acom1200s-pa-bridge is active on the same slot, `deploy.sh` stops with an error. Two
 bridges on one slot share the MQTT client id and overwrite each other's `/state`.
 
-To enable `set_mode`, make a packet capture of HF PA Manager with operate and standby. If
-the capture confirms that `O` toggles operate, set `allow_mode = true` in
-`/etc/ompower-pa-bridge/config.toml` and restart the service.
+`O` is a toggle. `SetMode` sends it only when the mode differs, the PA is warmed up and it does
+not transmit. For 1 s after a send, `SetMode` sends no second `O`, so repeated presses do not
+switch back.
 
-The PLC relay (`hf/switch` `set_pa`) is not wired to the amplifier yet, so the operator
-switches the power at the amplifier. The powerseq step `wait-pa-power-on` is disabled on scmino
+`SetPower` sends `Y` (on, 180 s warm-up) or `Z` (off, the PA cools down first), as the power
+button of HF PA Manager does. It refuses `off` while the PA transmits and `on` after a hard fault.
+Both were confirmed on the real PA on 2026-12-28. The cool-down took 12 s with a cold PA (24 °C).
+
+The PLC relay (`hf/switch` `set_pa`) is not wired to the amplifier yet, so power goes
+through `set_power` or the switch at the amplifier. The powerseq step `wait-pa-power-on` is disabled on scmino
 until then. See "PA relay not wired" in `../docs/known-issues.md`.
 
 ---
@@ -110,8 +115,6 @@ until then. See "PA relay not wired" in `../docs/known-issues.md`.
 The protocol document lists them in detail. A packet capture of the vendor program must
 answer these questions:
 
-- Is `O` a toggle, or does it need an argument?
-- Do `Y` and `Z` switch the power?
 - What does the reply to `#` look like on this firmware?
 - Does the fast meter frame decode correctly while the amplifier transmits?
 - Which number in the INFO reply is the serial number?

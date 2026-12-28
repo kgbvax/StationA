@@ -21,6 +21,7 @@ import (
 // layer, and the amplifier takes its band from the transceiver's CAT link.
 type Commander interface {
 	SetMode(mode string) error // "operate" | "standby"
+	SetPower(power string) error
 }
 
 // Config is the subset of config the bridge needs.
@@ -36,7 +37,9 @@ type Config struct {
 
 	// ModeWritable advertises set_mode in /meta.expose ([control] allow_mode).
 	ModeWritable bool
-	Commander    Commander // may be nil (read-only)
+	// PowerWritable advertises set_power ([control] allow_power).
+	PowerWritable bool
+	Commander     Commander // may be nil (read-only)
 }
 
 // Logger is the minimal logging surface the bridge uses.
@@ -82,6 +85,8 @@ type paState struct {
 	DeviceOnline bool    `json:"device_online"`
 	Error        string  `json:"error,omitempty"`
 	Warning      string  `json:"warning,omitempty"`
+	WarmupS      int     `json:"warmup_s,omitempty"`   // seconds left, only while WARMUP
+	CooldownS    int     `json:"cooldown_s,omitempty"` // seconds left, only while COOLDOWN
 }
 
 // New constructs a Bridge.
@@ -171,6 +176,15 @@ func (b *Bridge) HandleCommand(payload []byte) {
 		if err := b.cfg.Commander.SetMode(c.Value); err != nil {
 			b.log.Warnf("cmd set_mode %q: %v", c.Value, err)
 		}
+	case "set_power":
+		if b.cfg.Commander == nil {
+			b.log.Warnf("cmd set_power: no commander configured")
+			return
+		}
+		b.log.Infof("cmd set_power %q", c.Value)
+		if err := b.cfg.Commander.SetPower(c.Value); err != nil {
+			b.log.Warnf("cmd set_power %q: %v", c.Value, err)
+		}
 	case "set_band":
 		// antenna-select sends set_band on every radio band change (its
 		// pa_follow). This amplifier follows the transceiver's CAT link, so
@@ -194,9 +208,9 @@ func Canonical(st om.Status) paState {
 	case st.HardFault:
 		s.PaState = "FAULT"
 	case st.Cooling:
-		s.PaState = "COOLDOWN"
+		s.PaState, s.CooldownS = "COOLDOWN", st.CooldownS
 	case st.WarmupS > 0:
-		s.PaState = "WARMUP"
+		s.PaState, s.WarmupS = "WARMUP", st.WarmupS
 	case !st.PowerOn:
 		s.PaState = "OFF"
 	case st.Operate && st.PTT:
@@ -249,7 +263,7 @@ func (b *Bridge) shouldPublishLocked(s paState) bool {
 	p := b.lastPub
 	if p.Mode != s.Mode || p.Band != s.Band || p.Keyed != s.Keyed || p.Fault != s.Fault ||
 		p.PaState != s.PaState || p.Power != s.Power || p.DeviceOnline != s.DeviceOnline ||
-		p.Error != s.Error || p.Warning != s.Warning || math.Abs(p.TempC-s.TempC) >= 1 {
+		p.Error != s.Error || p.Warning != s.Warning || p.WarmupS != s.WarmupS || p.CooldownS != s.CooldownS || math.Abs(p.TempC-s.TempC) >= 1 {
 		return true
 	}
 	return time.Since(b.lastPubAt) >= idleHeartbeat

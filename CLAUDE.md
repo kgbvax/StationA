@@ -28,7 +28,7 @@ created in-repo. There are no separate per-component remotes to push to.
 | flexbridge | `flexbridge/` | FLEX-8400 radio → MQTT bridge; also a Hamlib rigctld emulation (`:4535`, VFO A frequency/mode, no PTT) for loggers and digimode programs |
 | ultrabridge | `ultrabridge/` | Ultrabeam RCU-06 controller (tunes one antenna) |
 | acom1200s-pa-bridge | `acom1200s-pa-bridge/` | ACOM 1200S PA bridge. Out of service since 2026-12-27 (the OM2000A+ replaced the ACOM); the unit on scmino is disabled |
-| ompower-pa-bridge | `ompower-pa-bridge/` | OM Power OM2000A+ PA bridge (LAN, XPort TCP 10001; protocol recovered from HF PA Manager 3.41, `docs/ompower-device-protocol.md`). Same contract as the ACOM bridge. On `hf/pa` since 2026-12-27, runs on scmino; `set_mode` is off (`allow_mode = false`) until a capture confirms the operate key |
+| ompower-pa-bridge | `ompower-pa-bridge/` | OM Power OM2000A+ PA bridge (LAN, XPort TCP 10001; protocol recovered from HF PA Manager 3.41, `docs/ompower-device-protocol.md`). Same contract as the ACOM bridge. On `hf/pa` since 2026-12-27, runs on scmino; `set_mode` (operate/standby) and `set_power` (soft on/off, 180 s warm-up) since 2026-12-28 |
 | wrc-rotator-bridge | `wrc-rotator-bridge/` | HF rotator bridge (Yaesu G-450DC via AF6SA WRC, websocket) |
 | tgxl-tuner-bridge | `tgxl-tuner-bridge/` | FlexRadio Tuner Genius XL (1x3) bridge (operate/bypass, antenna, autotune; TCP API :9010) — replaced atr1k-tuner-bridge |
 | waveshare_relay-antswitch-bridge | `waveshare_relay-antswitch-bridge/` | 1:6 antenna switch bridge (ESPHome, WaveShare relay-board family) |

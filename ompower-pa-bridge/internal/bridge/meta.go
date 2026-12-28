@@ -65,6 +65,11 @@ func (b *Bridge) meta(id identity) metaPayload {
 		mode.Writable = true
 		mode.Command = &metaCommand{Action: "set_mode", ValueKey: "value", ValueType: "string"}
 	}
+	power := metaExposeField{Key: "power", Name: "Power", Type: "enum", Options: []string{"on", "off"}}
+	if b.cfg.PowerWritable {
+		power.Writable = true
+		power.Command = &metaCommand{Action: "set_power", ValueKey: "value", ValueType: "string"}
+	}
 	return metaPayload{
 		Schema:   "1.0",
 		Role:     "pa",
@@ -88,7 +93,7 @@ func (b *Bridge) meta(id identity) metaPayload {
 			Fields: []metaExposeField{
 				mode,
 				{Key: "band", Name: "Band", Type: "enum", OptionsRef: "bands"},
-				{Key: "power", Name: "Power", Type: "enum", Options: []string{"on", "off"}},
+				power,
 				{Key: "keyed", Name: "Keyed", Type: "enum", Options: []string{"rx", "tx", "inhibited"}},
 				{Key: "fwd_power_w", Name: "Forward Power", Type: "number", Unit: "W", Class: "power", StateClass: "measurement"},
 				{Key: "rfl_power_w", Name: "Reflected Power", Type: "number", Unit: "W", Class: "power", StateClass: "measurement"},
