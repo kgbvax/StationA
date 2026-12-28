@@ -274,7 +274,7 @@ void main() {
       // Earlier tests leave a binding surface size behind; size the view instead.
       await tester.binding.setSurfaceSize(null);
       tester.view.devicePixelRatio = 1.5;
-      tester.view.physicalSize = const Size(2001, 1200); // Lenovo Tab, 1334×800
+      tester.view.physicalSize = const Size(1920, 1200); // Lenovo Tab, 1280×800
       addTearDown(tester.view.reset);
       await tester.pumpWidget(TestHarness(store: store, mqtt: FakeMqttService(store), child: const ConsoleScreen()));
       await tester.pump(const Duration(milliseconds: 100));
@@ -295,7 +295,7 @@ void main() {
       final store = BusStore()..setRadio(rxInput: 'ant1');
       await tester.binding.setSurfaceSize(null);
       tester.view.devicePixelRatio = 1.5;
-      tester.view.physicalSize = const Size(2001, 1200);
+      tester.view.physicalSize = const Size(1920, 1200);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(TestHarness(store: store, mqtt: FakeMqttService(store), child: const ConsoleScreen()));
       await tester.pump(const Duration(milliseconds: 100));
@@ -404,6 +404,28 @@ void main() {
       // Tier 2: the polarization panel is on the phone reflow too.
       expect(find.textContaining('X-QUAD POLARIZATION'), findsOneWidget);
       expect(find.byKey(const ValueKey('pol-btn-cl')), findsOneWidget);
+    });
+
+    testWidgets('tablet: the settings button stays on the tab row on every page', (tester) async {
+      await tester.binding.setSurfaceSize(null); // left over from other tests
+      tester.view.devicePixelRatio = 1.5;
+      tester.view.physicalSize = const Size(1920, 1200); // Lenovo Tab, 1280×800
+      addTearDown(tester.view.reset);
+      final store = BusStore()..setPower();
+      await tester.pumpWidget(TestHarness(store: store, mqtt: FakeMqttService(store), child: const ConsoleScreen()));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      Rect? tab;
+      for (final page in ['HF', 'Station', 'UHF', 'CAM', '75AUTO']) {
+        await tester.tap(find.widgetWithText(InkWell, page));
+        await tester.pump(const Duration(milliseconds: 100));
+        final last = tester.getRect(find.widgetWithText(InkWell, '75AUTO'));
+        final gear = tester.getRect(find.byIcon(Icons.tune));
+        expect(gear.left, greaterThan(last.right), reason: page);
+        expect(gear.center.dy, inInclusiveRange(last.top, last.bottom), reason: page);
+        // The tabs do not move or change size between the pages.
+        expect(last, tab ??= last, reason: page);
+      }
     });
 
     testWidgets('page switches keep the top-bar toggles at the same position',

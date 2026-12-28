@@ -47,12 +47,12 @@ String? _materialIconsPath() {
   return null;
 }
 
-/// Lenovo Tab landscape: logical 1334 x 800 at dpr 1.5.
-const tabletLogicalSize = Size(1334, 800);
+/// Lenovo Tab landscape: logical 1280 x 800 (1920 x 1200 px) at dpr 1.5.
+const tabletLogicalSize = Size(1280, 800);
 
 void setTabletView(WidgetTester tester) {
   tester.view.devicePixelRatio = 1.5;
-  tester.view.physicalSize = const Size(2001, 1200);
+  tester.view.physicalSize = const Size(1920, 1200);
   addTearDown(tester.view.reset);
 }
 

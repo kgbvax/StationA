@@ -19,7 +19,7 @@ import '../../support/test_harness.dart';
 /// About 914 x 411 dp: a phone in landscape, as mirrored to the car.
 const _phoneLandscape = (Size(2400, 1080), 2.625);
 const _phonePortrait = (Size(1170, 2532), 3.0);
-const _tablet = (Size(2001, 1200), 1.5);
+const _tablet = (Size(1920, 1200), 1.5);
 
 /// Pumps the console on the 75AUTO page. [seed] fills the store before the
 /// pump (the retained copy). With [live] a /state with a new `seq` and a
@@ -188,7 +188,7 @@ void main() {
     });
 
     testWidgets('portrait tablet keeps the portrait layout', (tester) async {
-      await _pumpAuto(tester, device: (const Size(1200, 2001), 1.5));
+      await _pumpAuto(tester, device: (const Size(1200, 1920), 1.5));
       expect(find.byKey(const ValueKey('auto-portrait-scroll')), findsOneWidget);
       expect(find.byKey(const ValueKey('auto-presence-card')), findsNothing);
     });
@@ -400,7 +400,7 @@ void main() {
     });
 
     testWidgets('in portrait the transmit box is a line of its own under the pills', (tester) async {
-      await _pumpAuto(tester, device: (const Size(1200, 2001), 1.5));
+      await _pumpAuto(tester, device: (const Size(1200, 1920), 1.5));
       final tx = tester.getRect(find.byKey(const ValueKey('auto-transmit')));
       final age = tester.getRect(find.byKey(const ValueKey('auto-age')));
       expect(tx.top, greaterThan(age.bottom));
@@ -690,7 +690,7 @@ void main() {
       final st = doc['station'] as Map<String, dynamic>;
       st['dx_name'] = 'Ana Example';
       st['dx_image'] = 'https://example.org/vk9xq.jpg';
-      await _pumpAuto(tester, doc: doc, device: (const Size(1200, 2001), 1.5));
+      await _pumpAuto(tester, doc: doc, device: (const Size(1200, 1920), 1.5));
       expect(find.byKey(const ValueKey('auto-dx-image')), findsNothing);
       expect(_text(tester, 'auto-dx-name'), 'Ana Example');
     });

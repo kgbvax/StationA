@@ -843,22 +843,20 @@ class _PageTopBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Wrap(
-              alignment: WrapAlignment.start,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              runAlignment: WrapAlignment.center,
-              spacing: 10,
-              runSpacing: 6,
+            // One row always: on a rail too narrow for them the tabs scale
+            // down (_PageNav), the settings button never wraps below them.
+            child: Row(
               children: [
-                _PageNav(page: page, onSelect: onSelect),
+                Flexible(child: _PageNav(page: page, onSelect: onSelect)),
+                const SizedBox(width: 10),
                 const _DxSettingsButton(),
               ],
             ),
           ),
-          if (rf) ...[
-            const SizedBox(width: 10),
-            const _RfAnnunciator(),
-          ],
+          const SizedBox(width: 10),
+          // Without the annunciator its room stays free, so the tabs get the
+          // same width on every page and do not move.
+          rf ? const _RfAnnunciator() : const SizedBox(width: _RfAnnunciator.minWidth),
         ],
       ),
     );
@@ -966,7 +964,7 @@ class _NavTab extends StatelessWidget {
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-          padding: EdgeInsets.symmetric(horizontal: isPhone ? 4 : 16),
+          padding: EdgeInsets.symmetric(horizontal: isPhone ? 4 : 14),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: active ? AppTheme.pane : null,
@@ -997,6 +995,8 @@ class _NavTab extends StatelessWidget {
 class _RfAnnunciator extends StatelessWidget {
   const _RfAnnunciator();
 
+  static const double minWidth = 72;
+
   @override
   Widget build(BuildContext context) {
     final rf = context.select<BusStore, RfState>((s) => s.rfState);
@@ -1010,10 +1010,10 @@ class _RfAnnunciator extends StatelessWidget {
     };
     return Container(
       key: const ValueKey('rf-annunciator'),
-      // No Container.alignment: inside the top bar's Wrap that would
+      // No Container.alignment: inside the top bar that would
       // stretch the tile to the full row width. Center with factors 1
       // sizes it to its label (floored by the min constraints).
-      constraints: const BoxConstraints(minWidth: 72, minHeight: 48),
+      constraints: const BoxConstraints(minWidth: minWidth, minHeight: 48),
       padding: const EdgeInsets.symmetric(horizontal: 12),
       // A status, not a key: unlit (RX) it has no fill and no border, so it
       // does not read as a button; lit (TX, TUNE) it is the solid orange tile.
