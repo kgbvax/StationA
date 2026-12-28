@@ -122,7 +122,7 @@ channel (:8091), testui (:8090) and the landing page (:80). **shari**
 (`192.168.1.197`). The ant-switch, the M5 Stamp PLCs and the control heads are
 embedded firmware that speak MQTT directly. Everything lives under the
 `muehle/…` address tree. All clients connect to the station Mosquitto on scmino (`scmino:1883`), which
-mirrors `muehle/#` in both directions to the Home Assistant broker (`192.168.1.50:1883`);
+can mirror `muehle/#` in both directions (off since 2026-12-28) to the Home Assistant broker (`192.168.1.50:1883`);
 see `mqtt-broker/CLAUDE.md` and `docs/conventions/mqtt-topology.md`. shari runs no
 mosquitto. (The former `uhf/rotator` slot —
 pelcobridge2, an interactive Pelco-D/P pan/tilt TUI on the shack PC — was

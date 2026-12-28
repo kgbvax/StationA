@@ -110,7 +110,7 @@ Consumers, control heads and infrastructure that are not slots:
 | [stationportal](stationportal/) | Station landing page (:80): probed service links, live slot/hardware inventory from `/meta` | scmino |
 | [m5dial-hf-rotctrl](m5dial-hf-rotctrl/) | M5Stack Dial firmware: analog-meter control head for the HF rotator | embedded |
 | [m5dualkey-hf-antctrl](m5dualkey-hf-antctrl/) | M5Stack Chain DualKey firmware: Ultrabeam direction keys (a chained Chain Key toggles DVK memory 2 on `hf/radio`) | embedded |
-| [mqtt-broker](mqtt-broker/) | Station Mosquitto config and deploy, mirrored to the HA broker (see the broker note below) | scmino |
+| [mqtt-broker](mqtt-broker/) | Station Mosquitto config and deploy, optional mirror to the HA broker, off (see the broker note below) | scmino |
 | [hf-mqtt-capture](hf-mqtt-capture/) | Passive recorder of the HF bus (`muehle/hf/#`) to hourly log files | shari |
 | chaseq-ui (opsotter `operating/chaseq-ui/`, not in this repo) | Native chase-list window: shows `hf/chase`, tunes the FLEX and puts the callsign into the logger; Skip/Undo go to chase-queue | bwpc |
 
@@ -216,9 +216,9 @@ Bridges import `shared/` but never another
 bridge's `internal/` (Go's `internal/` rule enforces this across separate modules).
 
 **MQTT broker:** the station Mosquitto runs on scmino (`scmino:1883`, persistent
-store; `mqtt-broker/`) and is the broker every station client connects to. It is bridged to
-the Home Assistant broker at `192.168.1.50:1883` as a `muehle/#` mirror. That mirror is how
-Home Assistant sees the bus. `docs/conventions/mqtt-topology.md` describes the topology; the
+store; `mqtt-broker/`) and is the broker every station client connects to. It can be bridged to
+the Home Assistant broker at `192.168.1.50:1883` as a `muehle/#` mirror. The mirror is off since
+2026-12-28, so Home Assistant does not see the bus. `docs/conventions/mqtt-topology.md` describes the topology; the
 scmino broker is authoritative for `muehle/#`.
 
 **scmino** (Raspberry Pi CM5, `scmino`, user `io`): the station broker and almost

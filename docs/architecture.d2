@@ -51,17 +51,17 @@ bus: {
   style.font-size: 16
 
   scmino-broker: {
-    label: "Mosquitto (station broker)\nscmino:1883\nbridged both ways to .50 (muehle/# mirror)"
+    label: "Mosquitto (station broker)\nscmino:1883\nmirror to .50 off since 2026-12-28"
     class: infra
   }
 
   ha-broker: {
-    label: "HA Mosquitto\n192.168.1.50:1883\nHome Assistant side of the muehle/# mirror"
+    label: "HA Mosquitto\n192.168.1.50:1883\nno station data (mirror off)"
     class: infra
   }
 }
 
-bus.scmino-broker <-> bus.ha-broker: "bridge connection\nmuehle/# mirrored both ways\n(remote login hf; repo default stationa-bridge)"
+bus.scmino-broker <-> bus.ha-broker: "bridge connection, off since 2026-12-28\n(muehle/# both ways when on)"
 bus.ha-broker <- scmino.hadiscovery: "reads /meta expose\n(renders HA discovery)"
 bus.ha-broker <-> ha: "HA MQTT integration\n(device entities)"
 

@@ -89,14 +89,14 @@ group = "Infrastructure"
 name  = "MQTT broker (Home Assistant)"
 url   = "mqtt://192.168.1.50:1883"
 host  = "hassio"
-note  = "HA Mosquitto add-on — remote end of the station broker's muehle/# mirror; serves HA's own MQTT devices"
+note  = "HA Mosquitto add-on — serves HA's own MQTT devices; no station data (mirror off since 2026-12-28)"
 
 [[link]]
 group = "Infrastructure"
 name  = "MQTT broker (station)"
 url   = "mqtt://scmino:1883"
 host  = "scmino"
-note  = "Station Mosquitto — the station bus; bridged to the HA broker .50 (muehle/# both ways)"
+note  = "Station Mosquitto — the station bus; mirror to the HA broker .50 off since 2026-12-28"
 
 [[link]]
 group = "Infrastructure"
@@ -145,7 +145,7 @@ addr     = "192.168.1.178 (eth) · .182 (wifi)"
 hardware = "Raspberry Pi Compute Module 5, 4 GB"
 os       = "Debian 12 (bookworm)"
 storage  = "117 GB NVMe"
-role     = "Most device bridges + all logic slots, rigctld-ic9700, vhfcam-restream, hf_console web, testui, stationportal, Mosquitto mirror"
+role     = "Most device bridges + all logic slots, rigctld-ic9700, vhfcam-restream, hf_console web, testui, stationportal, Mosquitto station broker"
 
 [[host]]
 name     = "bunt"
@@ -608,7 +608,7 @@ kind  = "infra"
 host  = "scmino"
 unit  = "mosquitto"
 ports = "1883/tcp"
-note  = "Station broker; muehle/# bridged both ways to the HA broker .50"
+note  = "Station broker; muehle/# mirror to the HA broker .50 is off"
 
 [[software]]
 name  = "step-ca"

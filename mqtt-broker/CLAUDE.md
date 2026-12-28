@@ -1,5 +1,12 @@
 # CLAUDE.md — mqtt-broker
 
+> **The mirror to the Home Assistant broker is off since 2026-12-28, at the operator's request.** Home Assistant gets no station data and
+> sends no commands. The `connection bridge-to-ha` block in `/etc/mosquitto/mosquitto.conf` on scmino is
+> commented out with `#OFF#`. To enable it again, remove that prefix and restart mosquitto. The broker
+> `.50` also refused the login `hf` ("not authorised") on 2026-12-27, so correct that login first. The
+> text below describes the setup with the mirror on. A new install from `mosquitto.conf.example` has the
+> mirror on.
+
 The **station Mosquitto broker**, running on **scmino** (`scmino`,
 since 2026-10-01; originally planned for shari) and bridged to the Home
 Assistant broker at `192.168.1.50:1883`.

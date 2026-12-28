@@ -56,7 +56,7 @@ created in-repo. There are no separate per-component remotes to push to.
 | vhfcam-restream | `vhfcam-restream/` | VHF cam (UniFi Protect RTSPS) multi-sink restreamer — YouTube Live + LAN web preview (:8083) with operational-data overlay (AZ/EL/freq/TX drawtext from the bus) and IC-9700 RX audio (demand-driven via icom9700-radio-bridge); web radio controls; Go supervisor around ffmpeg; MQTT consumer + minimal `/status`/`/state` planes (`muehle/hf/vhfcam`). **Runs on scmino** (`scmino`), not shari |
 | stationportal | `stationportal/` | Station landing page on scmino :80 (`http://scmino/`) — links to every key service (probed), live slot/hardware inventory from `/meta` + two-layer liveness, software/host/resource inventory (not a slot; passive consumer) |
 | hf-mqtt-capture | `hf-mqtt-capture/` | Passive MQTT recorder: `muehle/hf/#` to hourly log files in `/var/log/hf-mqtt-capture/` (72 h retention); runs on shari (not a slot) |
-| mqtt-broker | `mqtt-broker/` | Station Mosquitto broker on **scmino** (`scmino:1883`) — the station broker every client connects to; bridged to the Home Assistant broker `192.168.1.50` as a `muehle/#` mirror (infra — not a slot, not Go) |
+| mqtt-broker | `mqtt-broker/` | Station Mosquitto broker on **scmino** (`scmino:1883`) — the station broker every client connects to; the `muehle/#` mirror to the Home Assistant broker `192.168.1.50` is off since 2026-12-28 (infra — not a slot, not Go) |
 | pki | `pki/` | Station root CA "kgbvax Internal CA": step-ca on **bunt** (`https://bunt.kgbvax.net`, ACME directory `/acme/acme/directory`) + `acme-client/deploy.sh` (lego, TLS-ALPN-01, daily renewal timer, cert in `/etc/ssl/stationa/`). scmino has its certificate; hf_console web on :8091 serves https with it (infra — not a slot, not Go) |
 
 Non-component directories: `sas/` (hf_console design artefacts and the mobile-console design
@@ -123,7 +123,7 @@ wrc-rotator-bridge, tgxl-tuner-bridge, antenna-select, beamsteer, antmode, hadis
 powerseq, shelly-power-bridge, working-station (from opsotter, UDP 12060/2249), chase-queue (from opsotter), icom9700-radio-bridge + rigctld-ic9700,
 oscarwatch-sattrack-bridge, vhfcam-restream (:8083), the hf_console web channel
 `hf-console-web` (:8091), testui (:8090), the landing page stationportal (:80) and the
-station Mosquitto mirror. **shari** (`192.168.1.139`, Raspberry Pi 4) runs only
+station Mosquitto broker. **shari** (`192.168.1.139`, Raspberry Pi 4) runs only
 spid-ercm-rotator-bridge and hf-mqtt-capture (plus HamClock and SvxLink, which are not repo
 components). winpc-power-bridge, chaseq-ui (from opsotter) and 75auto (separate repo) run on the Windows shack PC bwpc (`192.168.1.197`). The station CA (step-ca, `pki/`) runs on **bunt** (`ssh io@bunt`, `bunt.kgbvax.net`, 192.168.1.156, Ubuntu 22.04 VM; io has passwordless sudo).
 
@@ -150,8 +150,8 @@ sudo systemctl restart ultrabridge
 ```
 
 The station broker is Mosquitto on scmino (`scmino:1883`, `mqtt-broker/`); every
-station client connects to it. It is bridged both ways to the Home Assistant broker
-`192.168.1.50:1883` as a `muehle/#` mirror, so Home Assistant sees the bus; the HA broker is
+station client connects to it. The `muehle/#` mirror to the Home Assistant broker
+`192.168.1.50:1883` is off since 2026-12-28, so Home Assistant does not see the bus; the HA broker is
 not a station broker. shari runs no broker. See `mqtt-broker/` and
 `docs/conventions/mqtt-topology.md`.
 
@@ -192,7 +192,8 @@ from `flexbridge/`). Cross-cutting Go code, not docs, lives in the `shared/` mod
 
 The station broker is Mosquitto on **scmino** (`scmino:1883`, `mqtt-broker/`) and is
 authoritative for `muehle/#`; all station clients connect to it (services on scmino may use
-loopback). It bridges to the Home Assistant broker `192.168.1.50:1883` (HA's Mosquitto
+loopback). The mirror to the Home Assistant broker is off since 2026-12-28 (`#OFF#` lines in `/etc/mosquitto/mosquitto.conf`), so Home
+Assistant gets no station data and sends no commands. While the mirror is on, it bridges to the Home Assistant broker `192.168.1.50:1883` (HA's Mosquitto
 add-on, untouched; it keeps serving HA's other MQTT devices) as a `muehle/#` mirror, which
 is how Home Assistant's MQTT integration sees the station. shari runs no mosquitto. The
 bridge may later narrow to the split mapping in `mqtt-broker/mosquitto.conf.example`. See
@@ -208,8 +209,7 @@ the target split topology and are not in use yet. 75auto and the phone with the 
 the `auto-op` and `console` accounts are seeded. Do not pass credentials on the command
 line or in shell history.
 
-To inspect the bus from a workstation (the scmino broker is the station broker; the HA
-broker `.50` also shows all of `muehle/#` through the mirror):
+To inspect the bus from a workstation:
 
 ```bash
 # Subscribe to all topics under muehle/ on the station broker (scmino)
@@ -219,8 +219,7 @@ mosquitto_sub -h scmino -u hf -P "$MQTT_PASSWORD" -t 'muehle/#' -v
 mosquitto_sub -h scmino -u hf -P "$MQTT_PASSWORD" -t 'muehle/hf/radio/#' -v
 ```
 
-The scmino station broker mirrors `muehle/#` to and from the HA broker `.50`, and HA's MQTT
-integration reads it there.
+The HA broker `.50` does not show the current bus, because the mirror is off.
 
 ---
 

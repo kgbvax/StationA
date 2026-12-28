@@ -19,6 +19,13 @@ config + a deploy script, like the ESPHome/PlatformIO projects. **No station
 component code changes were needed**: every component already configures a
 single broker address, so each is simply pointed at the shack broker.
 
+> **The mirror to the Home Assistant broker is off since 2026-12-28, at the operator's request.** Home Assistant gets no station data and
+> sends no commands. The `connection bridge-to-ha` block in `/etc/mosquitto/mosquitto.conf` on scmino is
+> commented out with `#OFF#`. To enable it again, remove that prefix and restart mosquitto. The broker
+> `.50` also refused the login `hf` ("not authorised") on 2026-12-27, so correct that login first. The
+> text below describes the setup with the mirror on. A new install from `mosquitto.conf.example` has the
+> mirror on.
+
 > **Current state.** The broker runs on **scmino** (`scmino:1883`; since
 > 2026-10-01) and is the station broker: all station clients connect to it. It is
 > bridged to `.50` as a `muehle/#` mirror in both directions, `homeassistant/status`
