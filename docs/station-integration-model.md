@@ -610,6 +610,8 @@ to TX on playback. flexbridge is otherwise read-only. Its only `/cmd` surfaces a
 - RF power setpoint: `set_rf_power` (0 to 100 W, `transmit set rfpower=`; added 2026-12-11,
   sender logotter). It is `/cmd`-only. An active `set_rf_power_limit` ceiling (writer:
   tx-guard) always wins: the bridge clamps a higher setpoint to the ceiling before it sends.
+  With config `pa_operate_w` (station value 60), flexbridge sets the ceiling from the `hf/pa`
+  mode itself: 60 W in `operate`, none (100 W) in `standby`. It then refuses `set_rf_power_limit`.
 
 All are observed on `/state`: `freq_hz`/`band`/`mode` for `set_band`, `mode` for
 `set_mode`, `rx_input` for `select_rx`, `nb`/`nb_level` for `set_nb`, `nr`/`nr_level` for `set_nr`,

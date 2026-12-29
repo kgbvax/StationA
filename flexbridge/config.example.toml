@@ -47,6 +47,11 @@ level = "info"             # debug | info | warn | error
 #   both   — native + clamp
 [power_limit]
 mechanism = "clamp"
+# Tie the ceiling to the PA (<site>/<station>/pa): this many watts while the PA
+# is in operate, no ceiling in standby. 0 = off. Use mechanism = "native" with
+# it: the radio's maximum power then goes to 60 W and back to 100 W, and the RF
+# power setting itself is not changed. While on, set_rf_power_limit is refused.
+pa_operate_w = 0           # station value: 60
 
 # Band change while working split. If slice A (VFO A, the slice a logger spot
 # click or set_band moves) goes to another band while the split slice

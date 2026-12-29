@@ -80,6 +80,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		AvailTopic:          availabilityTopic(cfg),
 		PublishHADiscovery:  cfg.MQTT.PublishHADiscovery,
 		PowerLimitMechanism: cfg.PowerLimit.Mechanism,
+		PAOperateLimitW:     cfg.PowerLimit.PAOperateW,
 		AllowCrossBandSplit: cfg.Split.AllowCrossBand,
 		BandTargetStation:   cfg.BandTargetStation,
 	}, pub, &slogAdapter{log})
@@ -96,6 +97,15 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		// paho reuses the message buffer after the handler returns; copy it.
 		p := append([]byte(nil), payload...)
 		sharedmqtt.Enqueue(jobs, func() { b.HandleCommand(p) })
+	}
+
+	paStateHandler = func(payload []byte) {
+		p := append([]byte(nil), payload...)
+		sharedmqtt.Enqueue(jobs, func() { b.HandlePAState(p) })
+	}
+	paStatusHandler = func(payload []byte) {
+		p := append([]byte(nil), payload...)
+		sharedmqtt.Enqueue(jobs, func() { b.HandlePAStatus(p) })
 	}
 
 	// 1. Connect MQTT with LWT and a /cmd subscription. pub.Client is assigned
@@ -122,7 +132,7 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	// against the radio's transmit status bridge-locally. Process lifetime, like
 	// the heartbeat; it no-ops while the radio is offline or no ceiling is known.
 	go b.RunPowerLimit(ctx)
-	log.Info("rf power limit enforcer started", "mechanism", cfg.PowerLimit.Mechanism)
+	log.Info("rf power limit enforcer started", "mechanism", cfg.PowerLimit.Mechanism, "pa_operate_w", cfg.PowerLimit.PAOperateW)
 
 	// 2c. Hamlib rigctld emulation for loggers / digimode programs (optional).
 	if cfg.Rigctld.Listen != "" {
@@ -152,6 +162,16 @@ func run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 // newMQTTClient's signature independent of bridge construction order.
 var cmdHandler = func(payload []byte) {}
 
+// paStateHandler and paStatusHandler are set by run() like cmdHandler; they
+// feed the PA slot's /state and /status to the PA power rule.
+var (
+	paStateHandler  = func(payload []byte) {}
+	paStatusHandler = func(payload []byte) {}
+)
+
+// paSlot is the PA slot of the same station (power_limit.pa_operate_w).
+const paSlot = "pa"
+
 // subTimeout bounds each OnConnect subscribe Wait (review S1f).
 const subTimeout = 10 * time.Second
 
@@ -179,6 +199,14 @@ func newMQTTClient(cfg config.Config, log *slog.Logger) pahomqtt.Client {
 		// CmdHandler drops a retained delivery (an old intent, e.g. a HA select
 		// write or a set_rf_power): never re-executed on a reconnect (model §8 rule 1).
 		sharedmqtt.Subscribe(c, cmd, 1, sharedmqtt.CmdHandler(log, func(p []byte) { cmdHandler(p) }), subTimeout, log)
+		if cfg.PowerLimit.PAOperateW > 0 {
+			// Retained state, not intent: the retained delivery sets the ceiling
+			// right after a start.
+			sharedmqtt.Subscribe(c, schema.StatusTopic(cfg.MQTT.Site, cfg.MQTT.Station, paSlot), 1,
+				func(_ pahomqtt.Client, m pahomqtt.Message) { paStatusHandler(m.Payload()) }, subTimeout, log)
+			sharedmqtt.Subscribe(c, schema.StateTopic(cfg.MQTT.Site, cfg.MQTT.Station, paSlot), 1,
+				func(_ pahomqtt.Client, m pahomqtt.Message) { paStateHandler(m.Payload()) }, subTimeout, log)
+		}
 	}
 
 	// Not connected here: run() assigns the publisher's client first, then

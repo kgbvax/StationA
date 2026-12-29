@@ -400,6 +400,22 @@ Until the first `set_rf_power_limit` after a bridge start, the ceiling is
 *unknown* and the enforcer sends nothing. In particular, a persisted native
 ceiling is not lifted on its own.
 
+#### PA power rule
+
+If `[power_limit] pa_operate_w` is above 0, the bridge sets the ceiling from the PA mode.
+It reads the retained `/state` and `/status` of the `pa` slot of the same station. The
+station uses `pa_operate_w = 60` with `mechanism = "native"`.
+
+| PA | Ceiling | Radio (`native`) |
+|---|---|---|
+| `mode` is `operate` | `pa_operate_w` | `max_power_level=60` |
+| `mode` is `standby`, `/status` is `online` and `device_online` is true | none | `max_power_level=100` |
+| all other cases | the last ceiling stays | no change |
+
+The rule does not write `rfpower` or `tunepower`. While the rule is on, the bridge owns the
+ceiling and refuses `set_rf_power_limit` with a warning. The `tx-guard` slot does not exist
+on the station.
+
 ### Band-stacking notes
 
 - The band command goes to the **panadapter handle**, not the slice, and only to a pan of
@@ -591,6 +607,7 @@ collapse off.
 | Radio `transmit` rfpower/tunepower/max_power_level changes | `/state` (`rf_power_w`, `tune_power_w`, `max_power_level_w`); the enforcer re-checks the ceiling |
 | `/cmd` `set_rf_power` received | radio `transmit set rfpower=` sent (clamped to an active ceiling) → confirm on `/state.rf_power_w` |
 | `/cmd` `set_rf_power_limit` received (changed or not) | `/state` (`rf_power_limit_w`); the enforcer clamps the radio if needed |
+| PA mode changes (`hf/pa` `/state`, with `pa_operate_w` above 0) | `/state` (`rf_power_limit_w`), then `max_power_level_w` after the radio accepts the command |
 | Disconnect / crash | `/status` → `offline` (broker LWT) |
 
 Event-driven `/state` publishes are change-gated: an event that changes no field produces

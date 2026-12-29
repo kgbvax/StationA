@@ -12,7 +12,8 @@ import (
 // Power ceiling (set_rf_power_limit).
 //
 // The bridge holds an RF power CEILING set over /cmd by the tx-guard logic slot
-// (muehle/hf/tx-guard caps the FLEX while the HF PA is live). The
+// (muehle/hf/tx-guard caps the FLEX while the HF PA is live) or derived from
+// the PA mode by the bridge itself (palimit.go, the way the station works). The
 // ceiling is enforced here, bridge-locally, against the radio's `transmit`
 // status stream: an operator slider drag, a band change (band persistence
 // restores a per-band rfpower) or a TX profile load is clamped within one

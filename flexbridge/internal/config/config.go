@@ -57,6 +57,10 @@ type PowerLimitConfig struct {
 	// Mechanism is "clamp" (lower rfpower/tunepower above the ceiling; the
 	// default), "native" (drive the radio's own max_power_level) or "both".
 	Mechanism string `toml:"mechanism"`
+	// PAOperateW, when > 0, ties the ceiling to the PA slot of the same
+	// station (<site>/<station>/pa): this many watts while the PA is in
+	// operate, no ceiling in standby. 0 (default) turns the rule off.
+	PAOperateW int `toml:"pa_operate_w"`
 }
 
 // MQTTConfig holds broker connection settings and station-model addressing.
@@ -153,6 +157,9 @@ func Load(f *Flags) (Config, error) {
 	case "clamp", "native", "both":
 	default:
 		return Config{}, fmt.Errorf("power_limit.mechanism %q: want clamp, native or both", cfg.PowerLimit.Mechanism)
+	}
+	if w := cfg.PowerLimit.PAOperateW; w < 0 || w > 100 {
+		return Config{}, fmt.Errorf("power_limit.pa_operate_w %d: want 0..100 (0 = off)", w)
 	}
 
 	return cfg, nil

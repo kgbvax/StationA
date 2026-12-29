@@ -69,6 +69,7 @@ type Bridge struct {
 	splitTx     int             // TX slice index while split (valid only while state.split)
 	collapse    *splitCollapse  // split collapse planned by updateActiveSliceState, sent by handleSlice
 	limitKnown  bool            // a set_rf_power_limit arrived this process (state.rfPowerLimit is authoritative)
+	pa          paView          // last known hf/pa state, for the PA rule
 
 	discoDone bool
 
@@ -265,6 +266,9 @@ type Config struct {
 	// PowerLimitMechanism is how set_rf_power_limit is enforced:
 	// clamp (default) | native | both — see powerlimit.go.
 	PowerLimitMechanism string
+	// PAOperateLimitW is the ceiling while the PA is in operate (palimit.go);
+	// 0 turns the PA rule off.
+	PAOperateLimitW int
 	// AllowCrossBandSplit keeps a split alive when slice A changes band. The
 	// default (false) collapses it: slice A takes the TX flag and the split
 	// slice is removed, so RX and TX never end up on two bands by accident.
@@ -1322,6 +1326,10 @@ func (b *Bridge) HandleCommand(payload []byte) {
 		return
 	}
 	if c.Action == "set_rf_power_limit" {
+		if b.cfg.PAOperateLimitW > 0 {
+			b.log.Warnf("cmd set_rf_power_limit: refused, the ceiling follows the PA mode (power_limit.pa_operate_w)")
+			return
+		}
 		// Before the commander check: the ceiling must be held while the radio
 		// is down so it is in force the moment the radio reconnects.
 		b.setPowerLimit(c.Value)

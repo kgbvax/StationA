@@ -36,6 +36,13 @@ SmartSDR radio (the station's FLEX-8400; the SmartSDR TCP/IP API is common to th
   An accepted `transmit set` (reply code 0) is applied to the bridge's own transmit state
   (`applyAcceptedTransmitCmd`), as for slice commands, so `/state.rf_power_w` shows it even if
   the radio does not echo the change to the commanding client (not yet checked live).
+- **PA power rule** (config `[power_limit] pa_operate_w`, station value 60, 0 = off): the
+  bridge subscribes to `hf/pa` `/state` and `/status` and sets the ceiling itself
+  (`internal/bridge/palimit.go`). PA in `operate`: 60 W. PA in `standby`: no ceiling. With
+  `mechanism = "native"` the radio's `max_power_level` goes to 60 W and back to 100 W, and the
+  RF power setting stays as it is. `standby` lifts the ceiling only while the PA bridge and
+  the amplifier link are both live. Otherwise the last ceiling stays. With the rule on,
+  `set_rf_power_limit` is refused. No `tx-guard` slot (named below) runs on the station.
 - **RF power ceiling** (`set_rf_power_limit`): the `tx-guard` logic slot sets a ceiling
   in watts while the HF PA is live. The bridge holds it (it survives radio
   reconnects, not a bridge restart) and enforces it **bridge-locally** in
