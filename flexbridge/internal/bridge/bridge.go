@@ -94,25 +94,27 @@ type cmdPayload = schema.CmdPayload
 type radioState struct {
 	freqHz         int64
 	band           string
-	mode           string      // canonical (NormalizeMode applied)
-	txing          bool        // true while interlock.Transmitting
-	tuning         bool        // true while ATU or radio is in tuning state
-	drive          int         // 0-100 transmit drive level
-	deviceOnline   bool        // true while the radio TCP link is up (handshake done)
-	dvkStatus      string      // DVK: idle|recording|preview|playback|disabled (omitempty via statePayload)
-	dvkID          int         // DVK: active memory id (cleared on idle/disabled)
-	dvkMemories    []dvkMemory // DVK memory library sorted by id (copy-on-write; omitempty)
-	micProfile     string      // mic profile currently loaded (active name; omitempty)
-	micProfileList []string    // sorted available mic profile names (omitempty)
-	split          bool        // a TX slice exists that is not slice A (CAT's VFO A): split operation
-	rxFreqHz       int64       // slice A's frequency while split (0 otherwise)
-	rxBand         string      // slice A's derived band while split ("" otherwise)
-	crossBand      bool        // split with slice A on another ham band than the TX slice
-	rxInput        string      // receive antenna of rxInputSlice, lowercased wire port (ant1|ant2|rx_a|xvta); "" unknown
-	rfPower        optInt      // transmit rfpower (0-100 = W on the FLEX-8400), radio-reported
-	tunePower      optInt      // transmit tunepower, radio-reported
-	maxPowerLevel  optInt      // transmit max_power_level (radio-side ceiling), radio-reported
-	rfPowerLimit   optInt      // power ceiling from set_rf_power_limit; survives Reset (see powerlimit.go)
+	mode           string               // canonical (NormalizeMode applied)
+	txing          bool                 // true while interlock.Transmitting
+	tuning         bool                 // true while ATU or radio is in tuning state
+	drive          int                  // 0-100 transmit drive level
+	deviceOnline   bool                 // true while the radio TCP link is up (handshake done)
+	dvkStatus      string               // DVK: idle|recording|preview|playback|disabled (omitempty via statePayload)
+	dvkID          int                  // DVK: active memory id (cleared on idle/disabled)
+	dvkMemories    []dvkMemory          // DVK memory library sorted by id (copy-on-write; omitempty)
+	micProfile     string               // mic profile currently loaded (active name; omitempty)
+	micProfileList []string             // sorted available mic profile names (omitempty)
+	split          bool                 // a TX slice exists that is not slice A (CAT's VFO A): split operation
+	rxFreqHz       int64                // slice A's frequency while split (0 otherwise)
+	rxBand         string               // slice A's derived band while split ("" otherwise)
+	crossBand      bool                 // split with slice A on another ham band than the TX slice
+	rxInput        string               // receive antenna of rxInputSlice, lowercased wire port (ant1|ant2|rx_a|xvta); "" unknown
+	nb             flexradio.DSPSetting // noise blanker of rxInputSlice
+	nr             flexradio.DSPSetting // noise reduction of rxInputSlice
+	rfPower        optInt               // transmit rfpower (0-100 = W on the FLEX-8400), radio-reported
+	tunePower      optInt               // transmit tunepower, radio-reported
+	maxPowerLevel  optInt               // transmit max_power_level (radio-side ceiling), radio-reported
+	rfPowerLimit   optInt               // power ceiling from set_rf_power_limit; survives Reset (see powerlimit.go)
 }
 
 // statePayload is the JSON shape published to <slot>/state (retained).
@@ -144,6 +146,10 @@ type statePayload struct {
 	RxBand       string      `json:"rx_band,omitempty"`           // slice A band while split
 	CrossBand    bool        `json:"cross_band"`                  // split across two ham bands (operator-intent warning)
 	RxInput      string      `json:"rx_input,omitempty"`          // receive antenna of the slice being listened on (select_rx target)
+	NB           *bool       `json:"nb,omitempty"`                // noise blanker of the rx_input slice; absent = not known
+	NBLevel      *int        `json:"nb_level,omitempty"`          // 0-100; kept by the radio while nb is off
+	NR           *bool       `json:"nr,omitempty"`                // noise reduction of the rx_input slice; absent = not known
+	NRLevel      *int        `json:"nr_level,omitempty"`          // 0-100; kept by the radio while nr is off
 }
 
 // dvkMemory is one DVK memory slot as named on the radio (SmartSDR's DVK
@@ -1101,15 +1107,20 @@ func (b *Bridge) updateActiveSliceState() bool {
 		b.splitRx, b.splitTx = rx.Index, active.Index
 	}
 
-	var newRxInput string
+	var (
+		newRxInput   string
+		newNB, newNR flexradio.DSPSetting
+	)
 	if s, ok := rxInputSlice(b.slices); ok {
 		newRxInput = strings.ToLower(s.RxAnt)
+		newNB, newNR = s.NB, s.NR
 	}
 
 	if b.state.freqHz == newFreq && b.state.mode == newMode && b.state.band == newBand &&
 		b.state.split == newSplit && b.state.rxFreqHz == newRxFreq &&
 		b.state.rxBand == newRxBand && b.state.crossBand == newCross &&
-		b.state.rxInput == newRxInput {
+		b.state.rxInput == newRxInput &&
+		b.state.nb == newNB && b.state.nr == newNR {
 		return false
 	}
 	// A nonzero frequency that is reported as "gen" or "unknown" after hysteresis
@@ -1133,6 +1144,7 @@ func (b *Bridge) updateActiveSliceState() bool {
 	b.state.rxBand = newRxBand
 	b.state.crossBand = newCross
 	b.state.rxInput = newRxInput
+	b.state.nb, b.state.nr = newNB, newNR
 	return true
 }
 
@@ -1143,8 +1155,9 @@ const (
 	setFreqMaxHz = 54_000_000
 )
 
-// rxInputSlice returns the slice whose receive antenna /state reports as
-// rx_input and select_rx changes: the active slice (the one /state follows),
+// rxInputSlice returns the slice whose receive antenna, noise blanker and noise
+// reduction /state reports (rx_input, nb, nr) and select_rx, set_nb and set_nr
+// change: the active slice (the one /state follows),
 // except in split, where it is slice A — the slice the operator listens on.
 // The receive antenna belongs to the receiver, not to the TX slice. Uses the
 // same split predicate as updateActiveSliceState.
@@ -1298,6 +1311,10 @@ func (b *Bridge) handleRadio(f flexradio.Frame) {
 //	{"action":"set_rf_power","value":"0".."100"} RF power SETPOINT in watts
 //	                                   (transmit set rfpower=<n>), clamped to an
 //	                                   active ceiling; no-op while the radio is offline
+//	{"action":"set_nb","value":"on"|"off"|"0".."100"} noise blanker of the slice
+//	                                   listened on; a level from 1 also turns it
+//	                                   on, "0" turns it off
+//	{"action":"set_nr","value":...}    noise reduction, same values
 func (b *Bridge) HandleCommand(payload []byte) {
 	var c cmdPayload
 	if err := json.Unmarshal(payload, &c); err != nil {
@@ -1495,6 +1512,12 @@ func (b *Bridge) HandleCommand(payload []byte) {
 			b.log.Warnf("cmd select_rx: %v", err)
 		}
 
+	case c.Action == "set_nb":
+		b.setSliceDSP(c.Action, c.Value, cmd.SetSliceNB)
+
+	case c.Action == "set_nr":
+		b.setSliceDSP(c.Action, c.Value, cmd.SetSliceNR)
+
 	case c.Action == "set_mic_profile":
 		// Native SmartSDR mic-profile load. The name is double-quoted on the
 		// wire, so reject names containing quotes/control chars. If the tracked
@@ -1537,6 +1560,45 @@ func (b *Bridge) HandleCommand(payload []byte) {
 	default:
 		b.log.Warnf("cmd: unknown action %q", c.Action)
 	}
+}
+
+// setSliceDSP runs set_nb / set_nr on the slice being listened on
+// (rxInputSlice, as select_rx), so it changes exactly the nb/nr that /state
+// reports. send is the Commander method of the function.
+func (b *Bridge) setSliceDSP(action, value string, send func(slice int, on bool, level int) error) {
+	on, level, ok := parseDSPValue(value)
+	if !ok {
+		b.log.Warnf("cmd %s: bad value %q (want on, off or an integer 0..100)", action, value)
+		return
+	}
+	b.mu.RLock()
+	target, hasSlice := rxInputSlice(b.slices)
+	b.mu.RUnlock()
+	if !hasSlice {
+		b.log.Warnf("cmd %s: no active slice tracked", action)
+		return
+	}
+	b.log.Infof("cmd %s: value=%s slice=%d", action, strings.TrimSpace(value), target.Index)
+	if err := send(target.Index, on, level); err != nil {
+		b.log.Warnf("cmd %s: %v", action, err)
+	}
+}
+
+// parseDSPValue parses a set_nb / set_nr value. level is 0 when the command
+// leaves the radio's stored level alone ("on", "off", "0").
+func parseDSPValue(value string) (on bool, level int, ok bool) {
+	v := strings.ToLower(strings.TrimSpace(value))
+	switch v {
+	case "on":
+		return true, 0, true
+	case "off":
+		return false, 0, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 100 {
+		return false, 0, false
+	}
+	return n > 0, n, true
 }
 
 // sliceModeWire maps the canonical modes set_mode accepts to SmartSDR's
@@ -1772,6 +1834,8 @@ func (b *Bridge) publishStateSnapshot(st radioState) {
 	if st.txing {
 		tx = "tx"
 	}
+	nb, nbLevel := dspPtrs(st.nb)
+	nr, nrLevel := dspPtrs(st.nr)
 	p := statePayload{
 		TS:           time.Now().UTC().Format(time.RFC3339),
 		FreqHz:       st.freqHz,
@@ -1791,6 +1855,10 @@ func (b *Bridge) publishStateSnapshot(st radioState) {
 		RxBand:       st.rxBand,
 		CrossBand:    st.crossBand,
 		RxInput:      st.rxInput,
+		NB:           nb,
+		NBLevel:      nbLevel,
+		NR:           nr,
+		NRLevel:      nrLevel,
 		RFPowerW:     st.rfPower.ptr(),
 		TunePowerW:   st.tunePower.ptr(),
 		MaxPowerW:    st.maxPowerLevel.ptr(),
@@ -1802,6 +1870,18 @@ func (b *Bridge) publishStateSnapshot(st radioState) {
 		return
 	}
 	_ = b.pub.Publish(b.stateTopic(), true, data)
+}
+
+// dspPtrs returns the /state form of a DSP setting: nil for a value the radio
+// has not reported, so the field is left out.
+func dspPtrs(d flexradio.DSPSetting) (on *bool, level *int) {
+	if d.OnKnown {
+		on = &d.On
+	}
+	if d.LevelKnown {
+		level = &d.Level
+	}
+	return on, level
 }
 
 // publishMeta publishes the retained birth-certificate topic with device

@@ -375,6 +375,8 @@ type Commander interface {
 	SetMicProfile(name string) error                // profile mic load "<name>"
 	SetSliceMode(slice int, mode string) error      // slice set <idx> mode=<MODE>
 	SetSliceRxAnt(slice int, ant string) error      // slice set <idx> rxant=<PORT>
+	SetSliceNB(slice int, on bool, level int) error // slice set <idx> nb=<0|1> [nb_level=<n>]
+	SetSliceNR(slice int, on bool, level int) error // slice set <idx> nr=<0|1> [nr_level=<n>]
 	TuneSlice(slice int, freqHz int64) error        // slice tune <idx> <MHz> autopan=1
 	SetSliceTX(slice int) error                     // slice set <idx> tx=1
 	RemoveSlice(slice int) error                    // slice remove <idx>
@@ -463,6 +465,32 @@ func (c *Client) RemoveSlice(slice int) error {
 // observed on the slice status stream (rxant=).
 func (c *Client) SetSliceRxAnt(slice int, ant string) error {
 	return c.Send(context.Background(), fmt.Sprintf("slice set %d rxant=%s", slice, ant))
+}
+
+// SetSliceNB switches the noise blanker of slice index slice (SmartSDR `slice
+// set <idx> nb=<0|1> [nb_level=<0..100>]`, from the SmartSDR TCPIP slice wiki).
+// A level of 1 or more goes out in the same command as the switch; level 0
+// sends the switch alone, so the radio keeps its stored level.
+func (c *Client) SetSliceNB(slice int, on bool, level int) error {
+	return c.Send(context.Background(), sliceDSPCmd(slice, "nb", on, level))
+}
+
+// SetSliceNR switches the noise reduction of slice index slice (`slice set
+// <idx> nr=<0|1> [nr_level=<0..100>]`). Same level rule as SetSliceNB.
+func (c *Client) SetSliceNR(slice int, on bool, level int) error {
+	return c.Send(context.Background(), sliceDSPCmd(slice, "nr", on, level))
+}
+
+func sliceDSPCmd(slice int, key string, on bool, level int) string {
+	v := 0
+	if on {
+		v = 1
+	}
+	cmd := fmt.Sprintf("slice set %d %s=%d", slice, key, v)
+	if level > 0 {
+		cmd += fmt.Sprintf(" %s_level=%d", key, level)
+	}
+	return cmd
 }
 
 // Run blocks reading status lines and dispatching them to the handler.

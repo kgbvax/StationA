@@ -3,7 +3,7 @@
 flexbridge is a **read-only** bridge for radio tuning state: it observes a FlexRadio
 SmartSDR radio (the station's FLEX-8400; the SmartSDR TCP/IP API is common to the 6000 and
 8000 series) over the SmartSDR TCP/IP API, and publishes state to MQTT. The exceptions are
-**band changes**, **slice mode**, the **receive antenna**, the **Digital Voice Keyer (DVK)**,
+**band changes**, **slice mode**, the **receive antenna**, the **noise blanker and noise reduction**, the **Digital Voice Keyer (DVK)**,
 **mic profiles**, the **RF power setpoint**, and the **RF power ceiling**:
 
 - **Band changes** (`set_band`): the bridge drives SmartSDR's native band-stacking from
@@ -18,6 +18,8 @@ SmartSDR radio (the station's FLEX-8400; the SmartSDR TCP/IP API is common to th
 - **Receive antenna** (`select_rx`, `ant1`/`ant2`/`rx_a`): `slice set <idx> rxant=<PORT>` on
   the slice being listened on (`rxInputSlice`: the active slice, slice A in split). Receive
   path only; `txant`, and with it antenna-select and the PA chain, is untouched.
+- **Noise blanker and noise reduction** (`set_nb`, `set_nr`; `on`/`off`/`0`..`100`): `slice set
+  <idx> nb=<0|1> [nb_level=<n>]` (and `nr`) on the same slice as `select_rx`. Sender: logotter.
 - **DVK** (SmartSDR v4+): the bridge drives DVK playback (play/stop) from `/cmd` and
   observes DVK status on `/state`.
 - **Mic profiles** (`set_mic_profile`): the bridge drives SmartSDR's **native** mic profiles
@@ -46,7 +48,7 @@ A second command path exists besides MQTT `/cmd`: the optional **Hamlib rigctld 
 (`internal/rigctld`, config `[rigctld] listen`, station port `4535`; see below). It sets only
 VFO A's frequency and mode.
 
-Apart from band changes (including the split collapse on a band change, see Split), slice mode, receive antenna, DVK, mic profiles, the power setpoint and the power ceiling it never sends commands to the radio.
+Apart from band changes (including the split collapse on a band change, see Split), slice mode, receive antenna, noise blanker and noise reduction, DVK, mic profiles, the power setpoint and the power ceiling it never sends commands to the radio.
 
 ---
 
@@ -103,11 +105,11 @@ to `Bridge.HandleReply`, which logs a refused command as a Warn with the code an
 A further path drives the radio: the paho `/cmd` subscription. Its handler must not call the
 bridge inline (a band-change or DVK command is a blocking TCP write), so it funnels payloads
 through a bounded channel to a single `sharedmqtt.RunJobs` worker that calls
-`Bridge.HandleCommand` serially. `HandleCommand` dispatches `set_band`, `set_freq`, `set_mode`, `select_rx`, DVK
+`Bridge.HandleCommand` serially. `HandleCommand` dispatches `set_band`, `set_freq`, `set_mode`, `select_rx`, `set_nb`, `set_nr`, DVK
 and `set_mic_profile` intent to the radio through the `Commander` interface
 (`*flexradio.Client` implements it, injected per connect cycle via `SetCommander`;
 `Reset()` clears it on disconnect). No ack is published — consumers confirm on `/state`
-(`freq_hz`/`band`/`mode` for band changes, `mode` for `set_mode`, `rx_input` for `select_rx`, `dvk_status`/`dvk_id` for
+(`freq_hz`/`band`/`mode` for band changes, `mode` for `set_mode`, `rx_input` for `select_rx`, `nb`/`nb_level` for `set_nb`, `nr`/`nr_level` for `set_nr`, `dvk_status`/`dvk_id` for
 DVK, `mic_profile` for mic profiles), the fire-and-observe plane discipline. Panadapters are tracked from `sub pan all` status so
 `set_band` can target a pan handle.
 
@@ -180,6 +182,7 @@ The `site`, `station`, and `slot` values are configurable via `config.toml`.
 otherwise), `cross_band` (split with slice A on another ham band than the TX slice),
 `rx_input` (receive antenna of the slice being listened on, lowercased port: `ant1`/`ant2`/`rx_a`/`xvta`;
 omitted until a slice has reported `rxant`),
+`nb`/`nr` (bool) + `nb_level`/`nr_level` (0–100) of the same slice (each omitted while not known),
 `rf_power_w`/`tune_power_w`/`max_power_level_w` (radio `transmit` settings, W),
 `rf_power_limit_w` (enforced ceiling; absent = none). `drive` is always 0 on the
 FLEX-8400: it never sends `radio drive=`.
@@ -198,7 +201,7 @@ slice A's pan. A band change of the TX slice keeps the split (warn only). Config
 `[split] allow_cross_band = true` turns the collapse off. The accepted `tx=1` and `slice remove`
 replies update the slice model (`applyAcceptedSliceCmd`). Confirmed live on the FLEX-8400 2026-11-16.
 
-**flexbridge is read-only except for band changes, slice mode, receive antenna, DVK, mic profiles, the power setpoint, and the power ceiling.** `/cmd` carries
+**flexbridge is read-only except for band changes, slice mode, receive antenna, noise blanker and noise reduction, DVK, mic profiles, the power setpoint, and the power ceiling.** `/cmd` carries
 one-shot intent only (not retained — a stale command must not re-fire on restart):
 
 - `set_band` + `value` (band label, e.g. `"20m"`) — native band-stacking; the radio restores
@@ -216,6 +219,10 @@ one-shot intent only (not retained — a stale command must not re-fire on resta
   slice `rx_input` reports (the active slice; slice A in split, the slice the operator
   listens on). A port missing from that slice's reported `ant_list` is dropped. Confirm on
   `/state.rx_input`. Confirmed live on the FLEX-8400 2026-10-30.
+- `set_nb` / `set_nr` + `value` (`on`/`off`/integer `0`..`100`) — on `rxInputSlice`. A level
+  from 1 turns the function on at that level, `0` turns it off and keeps the radio's level.
+  No toggle: the sender reads `/state`. `/cmd`-only, not in `expose`. Confirm on `/state.nb`,
+  `nb_level`, `nr`, `nr_level`. Sender: logotter. Not yet confirmed live on the FLEX-8400.
 - `dvk_play_<N>` / `dvk_play`+`value` / `dvk_stop` — DVK playback.
 - `set_mic_profile` + `value` (profile name) — native `profile mic load`; confirm on
   `/state.mic_profile`.

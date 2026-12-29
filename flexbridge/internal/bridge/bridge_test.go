@@ -566,6 +566,7 @@ type fakeCommander struct {
 	tuneCall       []tuneCall
 	txCall         []txCmd
 	sliceCall      []string
+	dspCall        []dspCall
 
 	onSetBand func() // runs inside SetBand (simulates the radio read loop racing the /cmd worker)
 	bandErr   error  // returned by SetBand
@@ -587,6 +588,34 @@ func (f *fakeCommander) rxAnts() []rxAntCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]rxAntCall(nil), f.rxAntCall...)
+}
+
+type dspCall struct {
+	Key   string // "nb" or "nr"
+	Slice int
+	On    bool
+	Level int
+}
+
+func (f *fakeCommander) SetSliceNB(slice int, on bool, level int) error {
+	return f.dsp(dspCall{"nb", slice, on, level})
+}
+
+func (f *fakeCommander) SetSliceNR(slice int, on bool, level int) error {
+	return f.dsp(dspCall{"nr", slice, on, level})
+}
+
+func (f *fakeCommander) dsp(c dspCall) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dspCall = append(f.dspCall, c)
+	return nil
+}
+
+func (f *fakeCommander) dsps() []dspCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]dspCall(nil), f.dspCall...)
 }
 
 type tuneCall struct {

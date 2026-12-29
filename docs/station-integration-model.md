@@ -572,11 +572,14 @@ state:        freq_hz (Hz int); band(derived); mode (canonical); tx {rx|tx};
               mic_profile (active name, client-side tracked; empty until first load);
               mic_profiles (available names, sorted; /state-only, from `profile mic info`);
               rx_input {ant1|ant2|rx_a|xvta} (omitempty; receive antenna of the slice
-              listened on — slice A while split)
+              listened on — slice A while split);
+              nb, nr (bool), nb_level, nr_level (0-100) (each omitted while not known; noise
+              blanker and noise reduction of the same slice; /state-only)
               — always the active/TX receiver
 intent:       set_band {label}; set_mode {cw|usb|lsb}; select_rx {ant1|ant2|rx_a};
               dvk_play_<N> / dvk_play {1..12}; dvk_stop {id|active};
               set_mic_profile {name}; set_rf_power {0..100 W};
+              set_nb {on|off|0..100}; set_nr {on|off|0..100};
               set_rf_power_limit {1..100 W|off}   # /cmd NOT retained (one-shot)
 ```
 The role's other intents (`set_freq_hz`, `set_drive`, `tune {start|stop}`)
@@ -599,6 +602,9 @@ to TX on playback. flexbridge is otherwise read-only. Its only `/cmd` surfaces a
 - `select_rx` (receive antenna, `slice set <idx> rxant=`; added 2026-10-30, confirmed live
   on the FLEX-8400; never touches `txant`), exposed as a writable `rx_input` setpoint over
   `rx_inputs`.
+- `set_nb` and `set_nr` (noise blanker and noise reduction, `slice set <idx> nb=`/`nr=`; added
+  2026-12-29, sender logotter, wire command not yet confirmed live). They are `/cmd`-only and
+  apply to the same slice as `select_rx`.
 - DVK, exposed as one-shot actions (`dvk_play_N` buttons + `dvk_stop`).
 - Mic profiles: `set_mic_profile`, exposed as a writable `mic_profile` setpoint.
 - RF power setpoint: `set_rf_power` (0 to 100 W, `transmit set rfpower=`; added 2026-12-11,
@@ -606,7 +612,8 @@ to TX on playback. flexbridge is otherwise read-only. Its only `/cmd` surfaces a
   tx-guard) always wins: the bridge clamps a higher setpoint to the ceiling before it sends.
 
 All are observed on `/state`: `freq_hz`/`band`/`mode` for `set_band`, `mode` for
-`set_mode`, `rx_input` for `select_rx`, `dvk_status`/`dvk_id` for DVK, `mic_profile`/
+`set_mode`, `rx_input` for `select_rx`, `nb`/`nb_level` for `set_nb`, `nr`/`nr_level` for `set_nr`,
+`dvk_status`/`dvk_id` for DVK, `mic_profile`/
 `mic_profiles` for mic profiles, `rf_power_w` for `set_rf_power`. Voice modes only; the radio refuses DVK in cw/data.
 Mic profiles use SmartSDR's **native** `profile mic load "<name>"`; the radio is the
 single source of truth and the bridge keeps no preset layer. `set_mic_profile` loads a profile.
@@ -1633,7 +1640,7 @@ Encoding decisions worth copying:
   software enforces the §6 ordering (PA in standby before the tune carrier): the operator
   puts the PA in standby. The role's other intents (`set_freq_hz`, `set_mode`, `set_drive`,
   `select_rx`, `set_band`) are direct intents. flexbridge implements `set_band`,
-  `set_mode` (`cw`/`usb`/`lsb`), `select_rx` (`ant1`/`ant2`/`rx_a`), `set_mic_profile`,
+  `set_mode` (`cw`/`usb`/`lsb`), `select_rx` (`ant1`/`ant2`/`rx_a`), `set_nb`, `set_nr`, `set_mic_profile`,
   the DVK actions and a non-canonical `set_freq` (integer Hz, VFO A's slice; used by
   chaseq-ui). It rejects `set_freq_hz` and `set_drive` as unknown actions. `set_band` is the
   band-stacking convenience (§4; §7.1 `muehle/hf/radio`): it changes the band and lets
