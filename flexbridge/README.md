@@ -41,7 +41,7 @@ consumer-neutral `expose` block. The full contract, including the `/cmd` actions
 muehle/hf/radio/meta      # retained birth certificate (capabilities + expose)
 muehle/hf/radio/state     # retained JSON snapshot
 muehle/hf/radio/status    # bridge LWT: online/offline
-muehle/hf/radio/cmd       # not retained: set_band, set_mode, dvk_*, set_mic_profile
+muehle/hf/radio/cmd       # not retained: set_band, set_mode, set_nb, set_nr, dvk_*, set_mic_profile
 homeassistant/<component>/flexradio-<serial>/<object_id>/config   # legacy embedded discovery, off by default
 ```
 

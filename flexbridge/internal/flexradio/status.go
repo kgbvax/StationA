@@ -192,6 +192,32 @@ type SliceStatus struct {
 	// ClientHandle is client_handle=<hex>: the SmartSDR GUI client that owns the
 	// slice (normalized by NormalizeClientHandle); "" if absent.
 	ClientHandle string
+	NB           DSPSetting // nb=<0|1> nb_level=<0..100> — noise blanker
+	NR           DSPSetting // nr=<0|1> nr_level=<0..100> — noise reduction
+}
+
+// DSPSetting is one on/off slice function with a level (NB, NR). The radio may
+// report the switch and the level in separate frames, so each has its own
+// known flag; a value that was never reported stays unknown.
+type DSPSetting struct {
+	OnKnown    bool
+	On         bool
+	LevelKnown bool
+	Level      int // 0-100
+}
+
+// merge applies the <key>= and <key>_level= fields of a slice frame. An absent
+// or malformed field keeps the previous value.
+func (d *DSPSetting) merge(f map[string]string, key string) {
+	switch f[key] {
+	case "1":
+		d.OnKnown, d.On = true, true
+	case "0":
+		d.OnKnown, d.On = true, false
+	}
+	if n, err := strconv.Atoi(f[key+"_level"]); err == nil && n >= 0 && n <= 100 {
+		d.LevelKnown, d.Level = true, n
+	}
 }
 
 // ParseSlice parses an "S|slice ..." status line body into a SliceStatus.
@@ -300,6 +326,8 @@ func ParseSlice(topicArgs, fieldsStr string, prev ...SliceStatus) (SliceStatus, 
 	if v, err := strconv.Atoi(f["filter_hi"]); err == nil {
 		s.FilterHigh = v
 	}
+	s.NB.merge(f, "nb")
+	s.NR.merge(f, "nr")
 	return s, nil
 }
 
