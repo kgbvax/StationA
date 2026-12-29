@@ -603,7 +603,7 @@ to TX on playback. flexbridge is otherwise read-only. Its only `/cmd` surfaces a
   on the FLEX-8400; never touches `txant`), exposed as a writable `rx_input` setpoint over
   `rx_inputs`.
 - `set_nb` and `set_nr` (noise blanker and noise reduction, `slice set <idx> nb=`/`nr=`; added
-  2026-12-29, sender logotter, wire command not yet confirmed live). They are `/cmd`-only and
+  2026-12-29, sender logotter, confirmed live on the FLEX-8400). They are `/cmd`-only and
   apply to the same slice as `select_rx`.
 - DVK, exposed as one-shot actions (`dvk_play_N` buttons + `dvk_stop`).
 - Mic profiles: `set_mic_profile`, exposed as a writable `mic_profile` setpoint.

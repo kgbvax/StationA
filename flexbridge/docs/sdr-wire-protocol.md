@@ -55,7 +55,7 @@ All runtime commands are fire-and-forget on the wire; confirmation comes through
 | Mic-profile load | `profile mic load "<name>"` (name double-quoted, can include spaces) |
 | Slice mode (added 2026-10-23, 130dc0f) | `slice set <sliceIndex> mode=<CW\|USB\|LSB>` — TX slice, else the active one; from the SmartSDR slice wiki, not yet confirmed live on the FLEX-8400 |
 | Slice receive antenna (added 2026-10-30) | `slice set <sliceIndex> rxant=<ANT1\|ANT2\|RX_A>` — the active slice, slice A in split; ports as in the slice's `ant_list`; confirmed live on the FLEX-8400 2026-10-30 (ANT1 → RX_A → ANT1, echoed as `rxant=` within ~2 s) |
-| Slice noise blanker (added 2026-12-29, sender logotter) | `slice set <sliceIndex> nb=<0\|1> [nb_level=<0..100>]` — the active slice, slice A in split; from the SmartSDR slice wiki, not yet confirmed live on the FLEX-8400 |
+| Slice noise blanker (added 2026-12-29, sender logotter) | `slice set <sliceIndex> nb=<0\|1> [nb_level=<0..100>]` — the active slice, slice A in split; from the SmartSDR slice wiki, confirmed live on the FLEX-8400 2026-12-29 |
 | Slice noise reduction (added 2026-12-29, sender logotter) | `slice set <sliceIndex> nr=<0\|1> [nr_level=<0..100>]` — same slice and same status |
 | Power ceiling: lower RF power | `transmit set rfpower=<L>` (0–100; watts on the FLEX-8400) |
 | Power ceiling: lower TUNE power | `transmit set tunepower=<L>` |
@@ -262,7 +262,9 @@ Update 2026-10-30: `select_rx`: trim + lowercase; only `ant1`/`ant2`/`rx_a` (→
 
 Update 2026-12-29: `set_nb` and `set_nr` (sender logotter): trim + lowercase; only `on`, `off` or an integer 0 to 100, anything else gets a warn log and no radio write. A level from 1 turns the function on at that level in one command. `0` and `off` send only the switch, so the radio keeps its level. Both target the active slice, or slice A while split (the same slice as `select_rx`); no tracked slice → warn, no-op.
 
-Sources for the names: the SmartSDR TCPIP slice wiki lists `nb`, `nb_level`, `nr` and `nr_level` for `slice set`, gives 0 to 100 for both levels, and has the example `slice set 0 nr=1 nr_level=50`. FlexLib (`Slice.cs`) sends the same names and parses the same names from the slice status. The wiki does not describe the slice status, and this repository has no recorded FLEX-8400 slice status with these fields.
+Sources for the names: the SmartSDR TCPIP slice wiki lists `nb`, `nb_level`, `nr` and `nr_level` for `slice set`, gives 0 to 100 for both levels, and has the example `slice set 0 nr=1 nr_level=50`. FlexLib (`Slice.cs`) sends the same names and parses the same names from the slice status. The wiki does not describe the slice status.
+
+Live test on the FLEX-8400, 2026-12-29 (USB, no split), with a second client as the observer: the radio reports all four fields in the slice status after `sub slice all`. It accepts the switch alone, and the switch and the level in one command, with reply code 0. It keeps the level while the function is off, and `nb=1` or `nr=1` returns to that level. For a command with a level, the observer can get two status frames: the first has the new switch and the old level, the second has the new level. Not tested: CW and digital modes, split, and a change made in SmartSDR.
 
 ---
 
