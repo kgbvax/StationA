@@ -222,7 +222,7 @@ one-shot intent only (not retained — a stale command must not re-fire on resta
 - `set_nb` / `set_nr` + `value` (`on`/`off`/integer `0`..`100`) — on `rxInputSlice`. A level
   from 1 turns the function on at that level, `0` turns it off and keeps the radio's level.
   No toggle: the sender reads `/state`. `/cmd`-only, not in `expose`. Confirm on `/state.nb`,
-  `nb_level`, `nr`, `nr_level`. Sender: logotter. Not yet confirmed live on the FLEX-8400.
+  `nb_level`, `nr`, `nr_level`. Sender: logotter. Confirmed live on the FLEX-8400 2026-12-29.
 - `dvk_play_<N>` / `dvk_play`+`value` / `dvk_stop` — DVK playback.
 - `set_mic_profile` + `value` (profile name) — native `profile mic load`; confirm on
   `/state.mic_profile`.
