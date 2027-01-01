@@ -65,6 +65,8 @@ Changes by version:
   M5 Stamp PLC #1) was never wired to anything, so the arm did nothing. The arm permit
   and the "software arm" rule (§6) went with it. There is no software PA interlock: TX
   safety relies on the hardware (radio, PA, ATU) only. PLC #1 keeps `hf/switch`.
+- 2027-01-01: the `hf/rx-loop-ctrl` slot has a field layout and a bridge
+  (`aziloop-rxloopctrl-bridge`, §7.1), and the role `rx-loop-ctrl` is in §4.
 
 The guiding idea: the live configuration is the documentation. A component, once
 connected, describes itself to a well-known address: who it is, what it can do, and what
@@ -325,6 +327,8 @@ entirely).
   - `ant-ctrl`: controller that tunes or steers a passive antenna resource (the antenna
     itself remains a passive resource).
   - `rotator`, `pol-ctrl`.
+  - `rx-loop-ctrl`: controller that steers a receive-only loop antenna (heading, pattern,
+    preamp). It turns nothing and never transmits, so it is not a `rotator`.
   - `preamp` (function; may be a slot or a declared capability), `bias-feed` (likewise).
   - `reconciler`, `host`.
   - Power control:
@@ -689,9 +693,26 @@ RCU-06), bridge (`ultrabridge`) on `scmino` (since 2026-10-09; RCU-06 USB-serial
 scmino). Controls the `ant/ultrabeam` passive resource: follows band
 and frequency; reports element/tuning state.
 
-**`muehle/hf/rx-loop-ctrl`**: K9AY controller (no component or bridge yet, and no
-field layout, §12). Reports loop direction; the loop preamp
-is a sub-state of this slot and is dropped by the hardware TX-low line.
+**`muehle/hf/rx-loop-ctrl`**: receive loop controller (role `rx-loop-ctrl`; device:
+QuietRadio AziLoop DF-72), bridge (`aziloop-rxloopctrl-bridge`) on `scmino`. Steers the
+passive resource `ant/k9ay-loop`: two fixed crossed loops with an electronic heading in
+steps of 5°. It only receives.
+```
+capabilities: az_step 5; patterns {cardioid|bidirectional}; preamp true;
+              attenuators_db {0|6|12|18}
+state:        az {0..355}; pattern {cardioid|bidirectional}; power {bool}; preamp {bool};
+              atten_db {0|6|12|18}; isolated {bool}; rx_input; rx_input_main; device_online
+intent:       set_az {0..360}; set_pattern; set_preamp {bool}; set_attenuator {dB};
+              set_power {bool}                        # /cmd NOT retained (one-shot)
+```
+`rx_input` is the input of `hf/radio` with the loop, and `rx_input_main` the input with
+the transmit antenna. Both come from the configuration of the bridge, so a consumer that
+switches the receive antenna (`hf/radio` `select_rx`) needs no wiring knowledge. The bridge
+never commands the radio. The protection against the transmitter must be hardware: the
+TX-low line on the "Mute in" input of the control box, which isolates the receiver and
+switches off the preamp (§7.1, hardware interlock chain). No software takes part in it.
+Make sure that this line is wired before you transmit near the loop.
+Wire contract: `aziloop-rxloopctrl-bridge/docs/aziloop-rxloopctrl-bridge-mqtt-api.md`.
 
 **`muehle/hf/switch`**: M5 Stamp PLC #1, remote-on relays. wifi, embedded.
 ```
@@ -1158,6 +1179,7 @@ muehle/host/scmino      # Raspberry Pi CM5, Debian 12 arm64 — runs most statio
 |---|---|---|
 | PA bridge (OM Power OM2000A+) | `hf/pa` | `scmino` |
 | Tuner bridge | `hf/tuner` | `scmino` |
+| Receive loop bridge (`aziloop-rxloopctrl-bridge`, AziLoop DF-72) | `hf/rx-loop-ctrl` | `scmino` |
 | HF rotator bridge (AF6SA WRC) | `hf/rotator` | `scmino` |
 | Antenna controller bridge (`ultrabridge`, Ultrabeam RCU-06) | `hf/ant-ctrl` | `scmino` |
 | Sat rotator bridge (`spid-ercm-rotator-bridge`) | `uhf/az-rotator`, `uhf/el-rotator` | `shari` |
@@ -1497,7 +1519,7 @@ Residuals surfaced by those answers:
 
 The reconciler's internal implementation; horstprop Layer-3 modelling; multi-multi
 arbitration beyond the single-station ladder; and the mechanical field layouts for the
-slots §7 names without a field layout (`rx-loop-ctrl`, the §7.3 host-liveness nodes). (`uhf/radio`
+slots §7 names without a field layout (the §7.3 host-liveness nodes). (`uhf/radio`
 left this list 2026-09-15: the IC-9700 slot carries a full §7.2 entry and a committed
 wire contract, `icom9700-radio-bridge/docs/mqtt-api.md`.)
 None of these change the shapes above.

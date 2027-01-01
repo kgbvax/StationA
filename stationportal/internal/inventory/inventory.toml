@@ -266,6 +266,13 @@ link      = "websocket (192.168.1.108)"
 host      = "scmino"
 
 [[slot]]
+address   = "muehle/hf/rx-loop-ctrl"
+component = "aziloop-rxloopctrl-bridge"
+device    = "QuietRadio AziLoop DF-72 (receive loop)"
+link      = "ethernet, UDP (AziLoop API of the app on bwpc)"
+host      = "scmino"
+
+[[slot]]
 address   = "muehle/hf/tuner"
 component = "tgxl-tuner-bridge"
 device    = "FlexRadio Tuner Genius XL (1x3)"
@@ -408,6 +415,14 @@ host  = "scmino"
 unit  = "wrc-rotator-bridge"
 ports = "7373/tcp, 12040/udp"
 slots = ["muehle/hf/rotator"]
+
+[[software]]
+name  = "aziloop-rxloopctrl-bridge"
+path  = "aziloop-rxloopctrl-bridge/"
+kind  = "bridge"
+host  = "scmino"
+unit  = "aziloop-rxloopctrl-bridge"
+slots = ["muehle/hf/rx-loop-ctrl"]
 
 [[software]]
 name  = "tgxl-tuner-bridge"

@@ -40,6 +40,7 @@ A bridge that fronts one specific piece of hardware is named
 | Flex SmartSDR (6000/8000 series, same API) | `flex` | `flex-radio-bridge` |
 | Ultrabeam beam family (same RCU control) | `ultrabeam` | `ultrabeam-ant-ctrl-bridge` |
 | ACOM serial amps (shared protocol) | `acom` | `acom-pa-bridge` |
+| QuietRadio AziLoop receive loops (AziLoop API) | `aziloop` | `aziloop-rxloopctrl-bridge` |
 | FlexRadio Tuner Genius XL (TCP API) | `tgxl` | `tgxl-tuner-bridge` |
 | AF6SA WRC controller | `wrc` | `wrc-rotator-bridge` |
 | Pelco-D protocol | `pelcod` | `pelcod-rotator-bridge` |

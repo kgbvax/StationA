@@ -5,6 +5,7 @@ use (
 	./antcompare
 	./antennaselect
 	./antmode
+	./aziloop-rxloopctrl-bridge
 	./beamsteer
 	./flexbridge
 	./hadiscovery

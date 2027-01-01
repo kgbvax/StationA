@@ -1,0 +1,134 @@
+// Package aziloop speaks the QuietRadio AziLoop API (RFC Rev 0.6, 2026-09-30,
+// "Azi-News Issue 6") over UDP. In phase 1 of that API the AziLoop app on
+// Windows answers it for the control box (CIU). In phase 2 the CIU answers
+// the same frames itself, so only the address changes.
+package aziloop
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Modes of the antenna, as the API names them.
+const (
+	ModeK9AY = "K9AY" // terminated loop, one direction
+	ModeLoop = "LOOP" // small loop, two directions
+)
+
+// attenIsolated is the attenuator value that disconnects the receiver.
+const attenIsolated = "INF"
+
+// Status is the answer to {GET,STAT} as far as the bridge uses it.
+type Status struct {
+	Power    bool   // the loop unit (LCU) has power
+	Mode     string // ModeK9AY or ModeLoop
+	Az       int    // 0..355
+	Preamp   bool
+	AttenDB  int  // 0, 6, 12 or 18; 0 while Isolated
+	Isolated bool // the receiver is disconnected (attenuator INF)
+}
+
+// frame is the content of one {...}: upper case, without spaces.
+type frame []string
+
+func (f frame) noun() string {
+	if len(f) == 0 {
+		return ""
+	}
+	return f[0]
+}
+
+// parseFrames finds the frames in a datagram. Text outside of the braces
+// and a frame without an end are ignored.
+func parseFrames(p []byte) []frame {
+	var out []frame
+	s := string(p)
+	for {
+		i := strings.IndexByte(s, '{')
+		if i < 0 {
+			return out
+		}
+		s = s[i+1:]
+		j := strings.IndexByte(s, '}')
+		if j < 0 {
+			return out
+		}
+		var f frame
+		for _, w := range strings.Split(s[:j], ",") {
+			f = append(f, strings.ToUpper(strings.TrimSpace(w)))
+		}
+		out = append(out, f)
+		s = s[j+1:]
+	}
+}
+
+func onOff(s string) (bool, error) {
+	switch s {
+	case "TRU":
+		return true, nil
+	case "OFF":
+		return false, nil
+	}
+	return false, fmt.Errorf("%q is not TRU or OFF", s)
+}
+
+func azimuth(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 || n > 360 {
+		return 0, fmt.Errorf("heading %q", s)
+	}
+	return n % 360, nil
+}
+
+func atten(s string) (db int, isolated bool, err error) {
+	if s == attenIsolated {
+		return 0, true, nil
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || !ValidAtten(n) {
+		return 0, false, fmt.Errorf("attenuator %q", s)
+	}
+	return n, false, nil
+}
+
+// ValidAtten reports whether the control box has this attenuator step.
+func ValidAtten(db int) bool { return db == 0 || db == 6 || db == 12 || db == 18 }
+
+// parseStatus reads {STAT,power,mode,heading,load,band,preamp,atten,ch1,ch2,ethernet}.
+// The bridge needs the first seven values, so more values are no error.
+func parseStatus(f frame) (Status, error) {
+	if f.noun() != "STAT" || len(f) < 8 {
+		return Status{}, fmt.Errorf("status frame %v", []string(f))
+	}
+	var st Status
+	var err error
+	if st.Power, err = onOff(f[1]); err != nil {
+		return Status{}, fmt.Errorf("power: %w", err)
+	}
+	if st.Mode = f[2]; st.Mode != ModeK9AY && st.Mode != ModeLoop {
+		return Status{}, fmt.Errorf("mode %q", f[2])
+	}
+	if st.Az, err = azimuth(f[3]); err != nil {
+		return Status{}, err
+	}
+	if st.Preamp, err = onOff(f[6]); err != nil {
+		return Status{}, fmt.Errorf("preamp: %w", err)
+	}
+	if st.AttenDB, st.Isolated, err = atten(f[7]); err != nil {
+		return Status{}, err
+	}
+	return st, nil
+}
+
+const getStatus = "{GET,STAT}"
+
+// setFrame builds a SET frame that asks for an answer (echo 1).
+func setFrame(noun, value string) string { return "{SET," + noun + ",1," + value + "}" }
+
+func truOff(on bool) string {
+	if on {
+		return "TRU"
+	}
+	return "OFF"
+}
