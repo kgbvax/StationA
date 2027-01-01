@@ -21,6 +21,8 @@ type fakeAzi struct {
 	got    []string // the SET frames
 	lose   int      // the next datagrams that get no answer
 	silent bool
+	split  bool        // the answer comes in two datagrams
+	setAt  []time.Time // when each SET frame came
 }
 
 func newFake(t *testing.T) *fakeAzi {
@@ -43,7 +45,13 @@ func (f *fakeAzi) serve() {
 			return
 		}
 		for _, fr := range parseFrames(buf[:n]) {
-			if r := f.answer(fr); r != "" {
+			r := f.answer(fr)
+			if f.inHalves() && len(r) > 4 {
+				_, _ = f.pc.WriteTo([]byte(r[:4]), from)
+				time.Sleep(5 * time.Millisecond)
+				r = r[4:]
+			}
+			if r != "" {
 				_, _ = f.pc.WriteTo([]byte(r), from)
 			}
 		}
@@ -69,6 +77,7 @@ func (f *fakeAzi) answer(fr frame) string {
 	}
 	noun, v := fr[1], fr[3]
 	f.got = append(f.got, noun+"="+v)
+	f.setAt = append(f.setAt, time.Now())
 	switch noun {
 	case ModeK9AY, ModeLoop:
 		f.st.Mode = noun
@@ -83,7 +92,8 @@ func (f *fakeAzi) answer(fr frame) string {
 	return "{" + noun + "," + v + "}"
 }
 
-func (f *fakeAzi) set(g func()) { f.mu.Lock(); defer f.mu.Unlock(); g() }
+func (f *fakeAzi) set(g func())   { f.mu.Lock(); defer f.mu.Unlock(); g() }
+func (f *fakeAzi) inHalves() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.split }
 func (f *fakeAzi) sets() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -94,7 +104,7 @@ func (f *fakeAzi) sets() string {
 func start(t *testing.T, f *fakeAzi) (d *Device, last func() Status, ended chan error) {
 	t.Helper()
 	d = New(f.pc.LocalAddr().String(), 20*time.Millisecond, nil)
-	d.wait = 50 * time.Millisecond
+	d.wait, d.gap = 50*time.Millisecond, 30*time.Millisecond
 	var mu sync.Mutex
 	var st Status
 	first := make(chan struct{})
@@ -114,7 +124,7 @@ func start(t *testing.T, f *fakeAzi) (d *Device, last func() Status, ended chan 
 }
 
 func TestParseFrames(t *testing.T) {
-	got := parseFrames([]byte("noise {k9ay, 270}{ATTN,inf}\r\n{STAT,TRU"))
+	got := parseFrames([]byte("noise {k9ay, 270}TRU}{ST{ATTN,inf}\r\n{STAT,TRU"))
 	want := []frame{{"K9AY", "270"}, {"ATTN", "INF"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -175,6 +185,40 @@ func TestALostDatagramIsSentAgain(t *testing.T) {
 	f.set(func() { f.lose = 2 })
 	if err := d.SetAzimuth(300); err != nil || last().Az != 300 {
 		t.Fatalf("az %d, %v", last().Az, err)
+	}
+}
+
+func TestAnAnswerInTwoDatagrams(t *testing.T) {
+	f := newFake(t)
+	f.set(func() { f.split = true })
+	d, last, _ := start(t, f)
+	if err := d.SetAzimuth(300); err != nil || last().Az != 300 {
+		t.Fatalf("az %d, %v", last().Az, err)
+	}
+	if got := f.sets(); got != "K9AY=300" {
+		t.Fatalf("got %s: the command went out more than once", got)
+	}
+}
+
+// Each command to the loop unit leaves a gap, also after the power.
+func TestCommandsLeaveAGap(t *testing.T) {
+	f := newFake(t)
+	f.set(func() { f.st.Power = false })
+	d, _, _ := start(t, f)
+	for _, az := range []int{5, 10} {
+		if err := d.SetAzimuth(az); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.setAt) != 3 {
+		t.Fatalf("%d commands, want POWR and two headings", len(f.setAt))
+	}
+	for i := 1; i < len(f.setAt); i++ {
+		if g := f.setAt[i].Sub(f.setAt[i-1]); g < 25*time.Millisecond {
+			t.Errorf("command %d came after %v", i, g)
+		}
 	}
 }
 

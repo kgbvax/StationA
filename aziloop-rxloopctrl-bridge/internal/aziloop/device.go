@@ -14,6 +14,9 @@ import (
 const (
 	replyWait = 500 * time.Millisecond
 	attempts  = 3
+	// cmdGap is the time between two SET commands that QuietRadio recommends.
+	// The control box passes them on to the loop unit.
+	cmdGap = 200 * time.Millisecond
 )
 
 // ErrOffline is the error of a command while the AziLoop does not answer.
@@ -26,11 +29,13 @@ type Device struct {
 	poll  time.Duration
 	debug func(format string, args ...any)
 	wait  time.Duration
+	gap   time.Duration
 
-	mu   sync.Mutex // guards the fields below and the wire
-	conn net.Conn
-	last Status
-	on   func(Status)
+	mu      sync.Mutex // guards the fields below and the wire
+	conn    net.Conn
+	lastSet time.Time // when the last SET went out
+	last    Status
+	on      func(Status)
 }
 
 // New makes a Device for host:port. debug gets each frame, nil for none.
@@ -38,7 +43,7 @@ func New(addr string, poll time.Duration, debug func(string, ...any)) *Device {
 	if debug == nil {
 		debug = func(string, ...any) {}
 	}
-	return &Device{addr: addr, poll: poll, debug: debug, wait: replyWait}
+	return &Device{addr: addr, poll: poll, debug: debug, wait: replyWait, gap: cmdGap}
 }
 
 // Run connects and reads the status until the AziLoop does not answer or
@@ -98,7 +103,8 @@ func (d *Device) refreshLocked() error {
 }
 
 // askLocked sends a frame and waits for the answer with that noun. It
-// passes over other frames, for example a late answer.
+// passes over other frames, for example a late answer. An answer can come in
+// several datagrams, because a slow serial line can be behind the UDP port.
 func (d *Device) askLocked(msg, noun string) (frame, error) {
 	err := ErrOffline
 	buf := make([]byte, 2048)
@@ -109,6 +115,7 @@ func (d *Device) askLocked(msg, noun string) (frame, error) {
 		if _, werr := d.conn.Write([]byte(msg)); werr != nil {
 			return nil, werr
 		}
+		var got []byte
 		deadline := time.Now().Add(d.wait)
 		for {
 			_ = d.conn.SetReadDeadline(deadline)
@@ -122,7 +129,8 @@ func (d *Device) askLocked(msg, noun string) (frame, error) {
 				break
 			}
 			d.debug("rx %s", buf[:n])
-			for _, f := range parseFrames(buf[:n]) {
+			got = append(got, buf[:n]...)
+			for _, f := range parseFrames(got) {
 				if f.noun() == noun {
 					return f, nil
 				}
@@ -130,6 +138,15 @@ func (d *Device) askLocked(msg, noun string) (frame, error) {
 		}
 	}
 	return nil, err
+}
+
+// setLocked sends a SET command, at least gap after the one before, and waits
+// for its echo.
+func (d *Device) setLocked(noun, value string) error {
+	time.Sleep(time.Until(d.lastSet.Add(d.gap)))
+	_, err := d.askLocked(setFrame(noun, value), noun)
+	d.lastSet = time.Now()
+	return err
 }
 
 // drainLocked throws away datagrams that wait in the socket.
@@ -152,12 +169,12 @@ func (d *Device) do(power bool, cmd func(st Status) (noun, value string)) error 
 		return ErrOffline
 	}
 	if power && !d.last.Power {
-		if _, err := d.askLocked(setFrame("POWR", truOff(true)), "POWR"); err != nil {
+		if err := d.setLocked("POWR", truOff(true)); err != nil {
 			return err
 		}
 	}
 	noun, value := cmd(d.last)
-	if _, err := d.askLocked(setFrame(noun, value), noun); err != nil {
+	if err := d.setLocked(noun, value); err != nil {
 		return err
 	}
 	return d.refreshLocked()

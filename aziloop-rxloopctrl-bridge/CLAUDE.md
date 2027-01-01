@@ -30,17 +30,24 @@ AziLoop app shows on the bus too.
 
 ## The AziLoop API
 
-Source: QuietRadio "Azi-News Issue 6: Aziloop API RFC", Rev 0.6, 2026-09-30,
-<https://www.quietradio.co.uk/users/azi_news.pdf>. It is a draft, and QuietRadio can change
-the format. Compare `protocol.go` with the final document.
+Sources: QuietRadio "Azi-News Issue 6: Aziloop API RFC", Rev 0.6, 2026-09-30,
+<https://www.quietradio.co.uk/users/azi_news.pdf>, and "Aziloop API Beta test",
+2026-11-16, which the operator has. Both have the same frames. The API is in a beta test,
+and QuietRadio can change the format. Compare `protocol.go` with the final document.
 
+- The commands and the answers go over a serial line (9600 baud, 8 data bits, no parity,
+  1 stop bit). So an answer can come in more than one UDP datagram, and `askLocked` joins
+  them.
+- QuietRadio recommends 200 ms between two commands to the loop unit (`cmdGap`).
 - Phase 1: the AziLoop app on Windows answers the API and controls the control box (CIU).
   The app must run on bwpc. The app version 1.6.0 of the user guide has no API.
 - Phase 2: new CIU firmware answers the same frames without the app. Then change only
   `aziloop.address`. The CIU Server of today's firmware uses another protocol, and this
   bridge does not support it.
-- The document names no UDP port. The default `8022` is the port of the app's own
-  client-server mode. Compare it with the app.
+- The documents name no UDP port and no version of the app or the firmware with the API.
+  The default `8022` is the port of the app's own client-server mode. Compare it with the
+  app.
+- The beta test document describes only the serial line and does not name UDP.
 - The license of the app forbids reverse engineering. Use only the published API.
 
 ## Rules
@@ -54,7 +61,7 @@ the format. Compare `protocol.go` with the final document.
 
 ## Status
 
-Not tested with a real AziLoop (2027-01-01). Not deployed.
+Not tested with a real AziLoop (2027-01-02). Not deployed.
 
 Configuration: `config.example.toml`. The password is only in the EnvironmentFile
 (`AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_PASSWORD`).

@@ -1,5 +1,5 @@
 // Package aziloop speaks the QuietRadio AziLoop API (RFC Rev 0.6, 2026-09-30,
-// "Azi-News Issue 6") over UDP. In phase 1 of that API the AziLoop app on
+// "Azi-News Issue 6", and the beta test issue of 2026-11-16) over UDP. In phase 1 of that API the AziLoop app on
 // Windows answers it for the control box (CIU). In phase 2 the CIU answers
 // the same frames itself, so only the address changes.
 package aziloop
@@ -39,26 +39,24 @@ func (f frame) noun() string {
 	return f[0]
 }
 
-// parseFrames finds the frames in a datagram. Text outside of the braces
-// and a frame without an end are ignored.
+// parseFrames finds the frames in p. Text outside of the braces and a frame
+// without an end are ignored, and so is a start that another start follows:
+// it is the rest of an answer that was cut off.
 func parseFrames(p []byte) []frame {
 	var out []frame
 	s := string(p)
 	for {
-		i := strings.IndexByte(s, '{')
-		if i < 0 {
-			return out
-		}
-		s = s[i+1:]
 		j := strings.IndexByte(s, '}')
 		if j < 0 {
 			return out
 		}
-		var f frame
-		for _, w := range strings.Split(s[:j], ",") {
-			f = append(f, strings.ToUpper(strings.TrimSpace(w)))
+		if i := strings.LastIndexByte(s[:j], '{'); i >= 0 {
+			var f frame
+			for _, w := range strings.Split(s[i+1:j], ",") {
+				f = append(f, strings.ToUpper(strings.TrimSpace(w)))
+			}
+			out = append(out, f)
 		}
-		out = append(out, f)
 		s = s[j+1:]
 	}
 }
