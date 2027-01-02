@@ -283,12 +283,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1500));
       expect(find.text('0.0 W'), findsOneWidget);
 
-      // …then drains slowly (1500 W / 10 s): partway down at 4 s.
+      // …then drains slowly (2000 W / 10 s): partway down at 4 s.
       await tester.pump(const Duration(seconds: 1));
       final mid = peakX();
       expect(mid, lessThan(atPeak));
 
-      // 800 W is gone by ~9 s; at zero the marker parks at the origin
+      // 800 W is gone by ~6 s; at zero the marker parks at the origin
       // instead of disappearing — removing it would jump the layout.
       await tester.pump(const Duration(seconds: 6));
       expect(peakX(), lessThan(mid));

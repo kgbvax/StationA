@@ -29,7 +29,7 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
   // Meter ballistics: instant attack, slow release on the bars, and a held
   // peak marker, so a speech/FT8 envelope reads steadily instead of
   // jumping with every /state update.
-  final _fwd = _Ballistics(min: 0, max: 1500);
+  final _fwd = _Ballistics(min: 0, max: 2000);
   final _swr = _Ballistics(min: 1.0, max: 4.0);
 
   // Decay runs on a frame Ticker, not a Timer: one step per displayed frame,
@@ -148,10 +148,10 @@ class _PaPanelState extends State<PaPanel> with SingleTickerProviderStateMixin {
                     _Meter(
                       label: 'Forward',
                       value: _fwd.bar,
-                      max: 1500,
+                      max: 2000,
                       unit: 'W',
                       enabled: online,
-                      ticks: const [(0, '0'), (500, '500'), (1000, '1000'), (1500, '1500')],
+                      ticks: const [(0, '0'), (500, '500'), (1000, '1000'), (1500, '1500'), (2000, '2000')],
                       fillColor: AppTheme.accent,
                       hotEnd: true,
                       // Always non-null: a marker that vanished at zero would
@@ -512,8 +512,8 @@ class _Meter extends StatelessWidget {
                               colors: hotEnd
                                   ? [fillColor, fillColor, AppTheme.orange, AppTheme.red]
                                   : [fillColor, fillColor],
-                              // 0..1500 W: neutral to 500 W, orange at 1000 W, red at 1500 W.
-                              stops: hotEnd ? const [0.0, 500 / 1500, 1000 / 1500, 1.0] : const [0.0, 1.0],
+                              // 0..2000 W: neutral to 500 W, orange at 1000 W, red from 1500 W.
+                              stops: hotEnd ? const [0.0, 500 / 2000, 1000 / 2000, 1500 / 2000] : const [0.0, 1.0],
                             ),
                           ),
                         ),
