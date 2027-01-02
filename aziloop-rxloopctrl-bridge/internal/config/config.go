@@ -72,7 +72,7 @@ func Defaults() Config {
 	return Config{
 		Host: "scmino",
 		AziLoop: AziLoopConfig{
-			Address:      "bwpc:8022",
+			Address:      "bwpc:8020",
 			PollInterval: "2s",
 			RxInput:      "rx_a",
 			RxInputMain:  "ant1",

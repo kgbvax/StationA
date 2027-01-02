@@ -13,10 +13,11 @@
 host = "scmino"
 
 [aziloop]
-# UDP endpoint of the AziLoop API: the PC with the AziLoop app, later the
-# control box (CIU) itself. The API document names no port. 8022 is the default
-# UDP port of the app and of the CIU Server, so compare it with the app.
-address       = "bwpc:8022"
+# UDP endpoint of the AziLoop API: the PC with the AziLoop app (API version),
+# later the control box (CIU) itself. The port is the UDP input port in the API
+# settings of the app. Turn on UDP and the option "use client port" there.
+# Without that option, the app does not answer the bridge.
+address       = "bwpc:8020"
 # How often the status is read (>= 200ms). A change in the AziLoop app shows after this time.
 poll_interval = "2s"
 # The radio inputs, as select_rx of hf/radio names them (ant1 | ant2 | rx_a):

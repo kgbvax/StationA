@@ -3,7 +3,7 @@
 # Deploy aziloop-rxloopctrl-bridge (the AziLoop DF-72 bridge) to a Raspberry Pi and
 # install it as a hardened systemd service.
 #
-# It polls the AziLoop API over UDP (default bwpc:8022), publishes the state of
+# It polls the AziLoop API over UDP (default bwpc:8020), publishes the state of
 # the receive loop on muehle/hf/rx-loop-ctrl/{meta,state,status,cmd} and runs
 # its /cmd. It is network-only, so the unit runs under the strictest sandbox
 # (PrivateDevices=true) with only AF_INET/AF_INET6.
@@ -20,7 +20,7 @@
 #   INSTALL_DIR     remote install dir    (default: /opt/aziloop-rxloopctrl-bridge)
 #   BINARY          binary name           (default: aziloop-rxloopctrl-bridge)
 #
-#   AZILOOP_ADDRESS aziloop.address value (default: bwpc:8022)
+#   AZILOOP_ADDRESS aziloop.address value (default: bwpc:8020)
 #   RX_INPUT        aziloop.rx_input      (default: rx_a)  [radio input with the loop]
 #   RX_INPUT_MAIN   aziloop.rx_input_main (default: ant1)  [radio input with the transmit antenna]
 #   LOCATION        location value        (default: bauwagen)  [published in /meta]
@@ -58,7 +58,7 @@ ENV_FILE="${ENV_FILE:-${CONFIG_DIR}/aziloop-rxloopctrl-bridge.env}"
 BINARY="${BINARY:-aziloop-rxloopctrl-bridge}"
 PKG="./cmd/aziloop-rxloopctrl-bridge"
 
-AZILOOP_ADDRESS="${AZILOOP_ADDRESS:-bwpc:8022}"
+AZILOOP_ADDRESS="${AZILOOP_ADDRESS:-bwpc:8020}"
 RX_INPUT="${RX_INPUT:-rx_a}"
 RX_INPUT_MAIN="${RX_INPUT_MAIN:-ant1}"
 LOCATION="${LOCATION:-bauwagen}"

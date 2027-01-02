@@ -19,7 +19,7 @@ const (
 // attenIsolated is the attenuator value that disconnects the receiver.
 const attenIsolated = "INF"
 
-// Status is the answer to {GET,STAT} as far as the bridge uses it.
+// Status is the state of the loop as far as the bridge uses it.
 type Status struct {
 	Power    bool   // the loop unit (LCU) has power
 	Mode     string // ModeK9AY or ModeLoop
@@ -93,33 +93,34 @@ func atten(s string) (db int, isolated bool, err error) {
 // ValidAtten reports whether the control box has this attenuator step.
 func ValidAtten(db int) bool { return db == 0 || db == 6 || db == 12 || db == 18 }
 
-// parseStatus reads {STAT,power,mode,heading,load,band,preamp,atten,ch1,ch2,ethernet}.
-// The bridge needs the first seven values, so more values are no error.
-func parseStatus(f frame) (Status, error) {
-	if f.noun() != "STAT" || len(f) < 8 {
-		return Status{}, fmt.Errorf("status frame %v", []string(f))
-	}
-	var st Status
-	var err error
-	if st.Power, err = onOff(f[1]); err != nil {
-		return Status{}, fmt.Errorf("power: %w", err)
-	}
-	if st.Mode = f[2]; st.Mode != ModeK9AY && st.Mode != ModeLoop {
-		return Status{}, fmt.Errorf("mode %q", f[2])
-	}
-	if st.Az, err = azimuth(f[3]); err != nil {
-		return Status{}, err
-	}
-	if st.Preamp, err = onOff(f[6]); err != nil {
-		return Status{}, fmt.Errorf("preamp: %w", err)
-	}
-	if st.AttenDB, st.Isolated, err = atten(f[7]); err != nil {
-		return Status{}, err
-	}
-	return st, nil
+// statusReads are the requests for one Status. {GET,STAT} has all values in one
+// answer, but the app (API version 1.0.0) gives UNK there for each value that
+// nobody set over the API. The single requests always have the value.
+var statusReads = []struct {
+	get   string
+	nouns []string // the answer has one of these
+	read  func(f frame, st *Status) error
+}{
+	{"HEAD", []string{ModeK9AY, ModeLoop}, func(f frame, st *Status) (err error) {
+		st.Mode = f.noun()
+		st.Az, err = azimuth(f[1])
+		return err
+	}},
+	{"POWR", []string{"POWR"}, func(f frame, st *Status) (err error) {
+		st.Power, err = onOff(f[1])
+		return err
+	}},
+	{"PRMP", []string{"PRMP"}, func(f frame, st *Status) (err error) {
+		st.Preamp, err = onOff(f[1])
+		return err
+	}},
+	{"ATTN", []string{"ATTN"}, func(f frame, st *Status) (err error) {
+		st.AttenDB, st.Isolated, err = atten(f[1])
+		return err
+	}},
 }
 
-const getStatus = "{GET,STAT}"
+func getFrame(noun string) string { return "{GET," + noun + "}" }
 
 // setFrame builds a SET frame that asks for an answer (echo 1).
 func setFrame(noun, value string) string { return "{SET," + noun + ",1," + value + "}" }

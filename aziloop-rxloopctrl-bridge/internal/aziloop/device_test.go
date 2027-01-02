@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// fakeAzi answers the API on a local UDP port as RFC Rev 0.6 describes it.
+// fakeAzi answers the API on a local UDP port as the app does.
 type fakeAzi struct {
 	pc net.PacketConn
 
@@ -69,11 +69,20 @@ func (f *fakeAzi) answer(fr frame) string {
 		return ""
 	}
 	if fr[0] == "GET" {
-		at := fmt.Sprintf("%03d", f.st.AttenDB)
-		if f.st.Isolated {
-			at = "INF"
+		switch fr[1] {
+		case "HEAD":
+			return fmt.Sprintf("{%s,%03d}", f.st.Mode, f.st.Az)
+		case "POWR":
+			return "{POWR," + truOff(f.st.Power) + "}"
+		case "PRMP":
+			return "{PRMP," + truOff(f.st.Preamp) + "}"
+		case "ATTN":
+			if f.st.Isolated {
+				return "{ATTN,INF}"
+			}
+			return fmt.Sprintf("{ATTN,%03d}", f.st.AttenDB)
 		}
-		return fmt.Sprintf("{STAT,%s,%s,%03d,450,BPF,%s,%s,OFF,OFF,TRU}", truOff(f.st.Power), f.st.Mode, f.st.Az, truOff(f.st.Preamp), at)
+		return ""
 	}
 	noun, v := fr[1], fr[3]
 	f.got = append(f.got, noun+"="+v)
@@ -131,21 +140,28 @@ func TestParseFrames(t *testing.T) {
 	}
 }
 
-func TestParseStatus(t *testing.T) {
-	one := func(s string) (Status, error) { return parseStatus(parseFrames([]byte(s))[0]) }
-	st, err := one("{STAT,TRU,LOOP,185,450,BPF,OFF,INF,OFF,TRU,TRU}")
-	if want := (Status{Power: true, Mode: ModeLoop, Az: 185, Isolated: true}); err != nil || st != want {
-		t.Fatalf("got %+v, %v", st, err)
+func TestStatusReads(t *testing.T) {
+	read := func(get, answer string, st *Status) error {
+		for _, r := range statusReads {
+			if r.get == get {
+				return r.read(parseFrames([]byte(answer))[0], st)
+			}
+		}
+		t.Fatalf("no request %s", get)
+		return nil
 	}
-	for _, s := range []string{
-		"{STAT,TRU}", "{K9AY,100}",
-		"{STAT,YES,LOOP,185,450,BPF,OFF,000,OFF,TRU,TRU}",
-		"{STAT,TRU,YAGI,185,450,BPF,OFF,000,OFF,TRU,TRU}",
-		"{STAT,TRU,LOOP,XXX,450,BPF,OFF,000,OFF,TRU,TRU}",
-		"{STAT,TRU,LOOP,185,450,BPF,OFF,007,OFF,TRU,TRU}",
-	} {
-		if _, err := one(s); err == nil {
-			t.Errorf("%s gave no error", s)
+	var st Status
+	for get, answer := range map[string]string{"HEAD": "{LOOP,185}", "POWR": "{POWR,TRU}", "PRMP": "{PRMP,OFF}", "ATTN": "{ATTN,INF}"} {
+		if err := read(get, answer, &st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := (Status{Power: true, Mode: ModeLoop, Az: 185, Isolated: true}); st != want {
+		t.Fatalf("got %+v, want %+v", st, want)
+	}
+	for get, answer := range map[string]string{"HEAD": "{K9AY,UNK}", "POWR": "{POWR,UNK}", "PRMP": "{PRMP,YES}", "ATTN": "{ATTN,007}"} {
+		if err := read(get, answer, &st); err == nil {
+			t.Errorf("%s gave no error", answer)
 		}
 	}
 }

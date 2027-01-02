@@ -25,7 +25,7 @@ AziLoop API (UDP) → `internal/aziloop` → `internal/bridge` → MQTT.
 - `internal/bridge`: `/meta`, the retained `/state` (only changes) and `/cmd`.
 - `cmd/…/main.go`: MQTT with Last Will, a bounded `/cmd` queue and the reconnect loop.
 
-The bridge reads `{GET,STAT}` every 2 seconds and after each command. So a change in the
+The bridge reads the values every 2 seconds and after each command. So a change in the
 AziLoop app shows on the bus too.
 
 ## The AziLoop API
@@ -40,14 +40,20 @@ and QuietRadio can change the format. Compare `protocol.go` with the final docum
   them.
 - QuietRadio recommends 200 ms between two commands to the loop unit (`cmdGap`).
 - Phase 1: the AziLoop app on Windows answers the API and controls the control box (CIU).
-  The app must run on bwpc. The app version 1.6.0 of the user guide has no API.
+  The app must run on bwpc. It must be the "API version": the app of March 2025 (1.5.1 and
+  1.6.0) has no API.
 - Phase 2: new CIU firmware answers the same frames without the app. Then change only
   `aziloop.address`. The CIU Server of today's firmware uses another protocol, and this
   bridge does not support it.
-- The documents name no UDP port and no version of the app or the firmware with the API.
-  The default `8022` is the port of the app's own client-server mode. Compare it with the
-  app.
-- The beta test document describes only the serial line and does not name UDP.
+
+Seen with the API version 1.0.0 on bwpc (2027-01-02):
+
+- The app needs UDP on, input port 8020 and the option to use the client port
+  (`API_Use_Client_Port` in its settings file). Without that option it does not answer.
+- `{GET,STAT}` gives `UNK` for each value that nobody set over the API. So the bridge uses
+  `{GET,HEAD}`, `{GET,POWR}`, `{GET,PRMP}` and `{GET,ATTN}`. They always had the value.
+- An answer takes 5 to 100 ms. `{GET,FLSH}` gets no answer. One other request of the
+  test got no answer, so the repeat in `askLocked` is necessary.
 - The license of the app forbids reverse engineering. Use only the published API.
 
 ## Rules
@@ -61,7 +67,10 @@ and QuietRadio can change the format. Compare `protocol.go` with the final docum
 
 ## Status
 
-Not tested with a real AziLoop (2027-01-02). Not deployed.
+Tested on 2027-01-02 with the AziLoop app and the real loop: the pattern, the preamp and
+the attenuator through the bridge, and the frames for the heading in K9AY mode by a
+script. Not tested: `set_az` through the bridge, other headings in Loop mode, and
+`set_power`. Not deployed.
 
 Configuration: `config.example.toml`. The password is only in the EnvironmentFile
 (`AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_PASSWORD`).

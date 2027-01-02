@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"time"
 )
@@ -89,23 +90,25 @@ func (d *Device) Run(ctx context.Context, on func(Status)) error {
 
 // refreshLocked reads the status and reports it.
 func (d *Device) refreshLocked() error {
-	f, err := d.askLocked(getStatus, "STAT")
-	if err != nil {
-		return err
-	}
-	st, err := parseStatus(f)
-	if err != nil {
-		return err
+	var st Status
+	for _, r := range statusReads {
+		f, err := d.askLocked(getFrame(r.get), r.nouns...)
+		if err != nil {
+			return err
+		}
+		if err := r.read(f, &st); err != nil {
+			return fmt.Errorf("%s: %w", r.get, err)
+		}
 	}
 	d.last = st
 	d.on(st)
 	return nil
 }
 
-// askLocked sends a frame and waits for the answer with that noun. It
+// askLocked sends a frame and waits for an answer with one of the nouns. It
 // passes over other frames, for example a late answer. An answer can come in
 // several datagrams, because a slow serial line can be behind the UDP port.
-func (d *Device) askLocked(msg, noun string) (frame, error) {
+func (d *Device) askLocked(msg string, nouns ...string) (frame, error) {
 	err := ErrOffline
 	buf := make([]byte, 2048)
 	for range attempts {
@@ -131,7 +134,7 @@ func (d *Device) askLocked(msg, noun string) (frame, error) {
 			d.debug("rx %s", buf[:n])
 			got = append(got, buf[:n]...)
 			for _, f := range parseFrames(got) {
-				if f.noun() == noun {
+				if len(f) > 1 && slices.Contains(nouns, f.noun()) {
 					return f, nil
 				}
 			}
