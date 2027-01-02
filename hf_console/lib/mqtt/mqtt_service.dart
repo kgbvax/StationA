@@ -365,7 +365,21 @@ class MqttService {
     client.pongCallback = null;
   }
 
+  /// The /state topics that no panel reads and that are too large to decode.
+  /// chase-queue sends about 800 kB each second: the decode and the rebuild
+  /// of all panels held the UI thread of the tablet for about 200 ms each
+  /// time. The store gets an empty /state once, so the slot still counts as
+  /// online. Remove a topic here when a panel starts to read it.
+  static const undecodedStates = {'muehle/hf/chase/state'};
+
   void _apply(String topic, Uint8Buffer bytes, bool retained) {
+    if (bytes.isNotEmpty && undecodedStates.contains(topic)) {
+      final addr = topic.substring(0, topic.lastIndexOf('/'));
+      if (store.slots[addr]?.state == null) {
+        store.apply(topic, const <String, dynamic>{}, retained);
+      }
+      return;
+    }
     final text = utf8.decode(bytes.toList(), allowMalformed: true);
     if (text.isEmpty) {
       store.apply(topic, null, retained);

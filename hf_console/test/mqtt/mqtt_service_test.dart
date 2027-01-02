@@ -57,6 +57,26 @@ void main() {
     expect(store.malformedPayloads, 1);
   });
 
+  test('the chase /state is not decoded and notifies only once, the slot stays online', () {
+    final store = BusStore();
+    final svc = MqttService(store);
+    const state = 'muehle/hf/chase/state';
+    svc.ingest('muehle/hf/chase/status', utf8.encode('online'));
+    var notified = 0;
+    store.addListener(() => notified++);
+
+    svc.ingest(state, utf8.encode('{"ranked": [1]}'), retained: true);
+    svc.ingest(state, utf8.encode('{"ranked": [2]}'));
+    expect(store.slots['muehle/hf/chase']?.state, isEmpty);
+    expect(store.slots['muehle/hf/chase']?.isOnline, isTrue);
+    expect(notified, 1);
+
+    // An empty retained /state still clears the slot.
+    svc.ingest(state, const []);
+    expect(store.slots['muehle/hf/chase']?.state, isNull);
+    expect(notified, 2);
+  });
+
   test('raw non-JSON bytes decode with allowMalformed and are dropped', () {
     final store = BusStore();
     final svc = MqttService(store);

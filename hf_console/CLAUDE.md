@@ -12,6 +12,10 @@ See `../sas/tablet_console_hybrid_preview.html` for the approved high-fidelity r
 - `lib/mqtt/mqtt_service.dart` — `mqtt_client` wrapper: connect, subscribe `muehle/#`, publish, retained semantics, reconnect
 - `lib/mqtt/client_factory*.dart` — platform-appropriate MQTT client (`MqttServerClient` on Android, `MqttBrowserClient` over WebSocket on web)
 - `webbridge/` — Go HTTP server + WebSocket-to-MQTT bridge for the web deployment
+- `lib/platform/top_strip.dart`: in kiosk mode the console keeps the height of the Android status bar free at the top.
+  A transient status bar can stay over the app, takes all touches there, and adds no padding to `MediaQuery`
+- `MqttService.undecodedStates`: /state topics that the console does not decode because no panel reads them and they
+  are large (`hf/chase`, about 800 kB each second). Remove a topic there before a panel reads its /state
 - `lib/store/bus_store.dart` — `ChangeNotifier` holding all slot state; computed offline list. The app builds it with
   `coalesceNotify: true`: the bus messages of one frame give one notification at the next frame (fallback 100 ms when
   no frame runs, for example a hidden browser tab), not one per message. Tests keep the default, one per message

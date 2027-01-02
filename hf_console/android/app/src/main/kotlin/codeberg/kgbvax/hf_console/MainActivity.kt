@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +15,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.util.Log
 import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.EditText
 import io.flutter.embedding.android.FlutterActivity
@@ -130,7 +132,7 @@ class MainActivity : FlutterActivity() {
      * mode without the device-owner release step, then closes the task. As the
      * persistent HOME activity a bare finish() would relaunch at once, so
      * [KioskPolicy.disable] clears the HOME preference first. The next app
-     * start re-applies kiosk mode in onCreate.
+     * start re-applies kiosk mode in onCreate. `topStrip` gives [topStripDp].
      */
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -141,9 +143,28 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                         uiHandler.post { quitApp() }
                     }
+                    "topStrip" -> result.success(topStripDp())
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * Height of the status bar in dp, whether it shows or not, or 0 outside
+     * kiosk mode. In lock-task mode a transient status bar can stay over the
+     * app and takes all touches there, so the console keeps the strip free.
+     */
+    private fun topStripDp(): Double {
+        if (!kioskActive) return 0.0
+        val px = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+        } else {
+            val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+            if (id != 0) resources.getDimensionPixelSize(id) else 0
+        }
+        Log.i(TAG, "top strip: $px px")
+        return px / resources.displayMetrics.density.toDouble()
     }
 
     private fun quitApp() {

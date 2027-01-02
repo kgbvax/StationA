@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'platform/presence_reminder.dart';
+import 'platform/top_strip.dart';
 import 'store/bus_store.dart';
 import 'store/credential_store.dart';
 import 'store/dvk_auto_repeat.dart';
@@ -58,6 +59,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   // The presence reminder of 75auto: iOS only, null elsewhere.
   PresenceReminder? _reminder;
   bool _ready = false;
+  // Kept free at the top in kiosk mode (platform/top_strip.dart).
+  double _topStrip = 0;
   // The navigator of the MaterialApp, so the boot can open the settings sheet
   // over the console when no broker login is stored.
   final _navigatorKey = GlobalKey<NavigatorState>();
@@ -79,7 +82,13 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     }
     _store.addListener(_onBusStoreUpdate);
     _enforceFullScreen();
+    _updateTopStrip();
     _tryAutoConnect();
+  }
+
+  Future<void> _updateTopStrip() async {
+    final strip = await kioskTopStrip();
+    if (mounted && strip != _topStrip) setState(() => _topStrip = strip);
   }
 
   // MQTT-session recovery. Display-off/doze freezes Dart timers and kills
@@ -92,6 +101,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.resumed:
         _mqtt.onAppResumed();
+        _updateTopStrip();
       case AppLifecycleState.paused:
         _mqtt.onAppPaused();
       case AppLifecycleState.inactive:
@@ -212,15 +222,17 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
             ),
             home: _ready
                 // Top inset only: in kiosk lock-task mode the status bar
-                // stays visible (LOCK_TASK_FEATURE_SYSTEM_INFO) and its
-                // window takes every touch in the top strip (59 px on
-                // the shack tablet), which swallowed taps on the tab row.
-                ? const Scaffold(
+                // (LOCK_TASK_FEATURE_SYSTEM_INFO) takes every touch in the
+                // top strip, which swallowed taps on the tab row. A
+                // transient bar adds no padding, so the strip is a minimum
+                // that stays free whether the bar shows or not.
+                ? Scaffold(
                     body: SafeArea(
                       left: false,
                       right: false,
                       bottom: false,
-                      child: ConsoleScreen(),
+                      minimum: EdgeInsets.only(top: _topStrip),
+                      child: const ConsoleScreen(),
                     ),
                   )
                 : StartupSplash(
