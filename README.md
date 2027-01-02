@@ -77,6 +77,7 @@ can be built and run day to day.
 | [ompower-pa-bridge](ompower-pa-bridge/) | OM Power OM2000A+ PA bridge (operate/standby, soft power on/off, telemetry) | `muehle/hf/pa` | Ethernet (XPort TCP) |
 | [acom1200s-pa-bridge](acom1200s-pa-bridge/) | ACOM 1200S PA bridge, out of service since 2026-12-27 | none | Serial (USB, Prolific) |
 | [wrc-rotator-bridge](wrc-rotator-bridge/) | HF rotator bridge (Yaesu G-450DC via AF6SA WRC) | `muehle/hf/rotator` | WebSocket (AF6SA WRC) |
+| [aziloop-rxloopctrl-bridge](aziloop-rxloopctrl-bridge/) | AziLoop DF-72 receive loop bridge | `muehle/hf/rx-loop-ctrl` | UDP (AziLoop API) |
 | [tgxl-tuner-bridge](tgxl-tuner-bridge/) | Tuner Genius XL bridge | `muehle/hf/tuner` | ethernet (TCP API) |
 | [shelly-power-bridge](shelly-power-bridge/) | Shelly smart-plug bridge (13.8 V PSU, antenna power, shack PC mains) | `muehle/power/psu-13v8`, `muehle/power/antennas`, `muehle/power/shack-pc-mains` | wifi (Shelly MQTT, Gen1 + Gen2+) |
 | [m5stamp-hf-ctrl](m5stamp-hf-ctrl/) | M5 Stamp PLC firmware (PA/TRX remote-on) | `muehle/hf/switch` | wifi (embedded) |
@@ -149,6 +150,7 @@ muehle/
     power-seq/       ← powerseq          (startup/shutdown sequencer)
     pa/              ← ompower-pa-bridge (OM Power OM2000A+ - operate/standby, soft power, telemetry)
     rotator/         ← wrc-rotator-bridge   (Yaesu G-450DC via AF6SA WRC, websocket)
+    rx-loop-ctrl/    ← aziloop-rxloopctrl-bridge (AziLoop DF-72 receive loop, UDP)
     tuner/           ← tgxl-tuner-bridge (Tuner Genius XL, ethernet)
     discovery/       ← hadiscovery      (HA discovery consumer - reads /meta.expose)
     chase/           ← chase-queue, in opsotter (ranked CQ stations: needed + priority)

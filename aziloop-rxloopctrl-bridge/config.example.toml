@@ -1,0 +1,54 @@
+# config.example.toml — configuration for aziloop-rxloopctrl-bridge (AziLoop DF-72 → MQTT bridge).
+# Default location: /etc/aziloop-rxloopctrl-bridge/config.toml
+# Override with: aziloop-rxloopctrl-bridge -config /path/to/config.toml
+#
+# All values shown are the built-in defaults. Only include the keys you want to change.
+#
+# The MQTT password is NOT kept here. It comes from the environment variable
+# AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_PASSWORD (systemd EnvironmentFile
+# /etc/aziloop-rxloopctrl-bridge/aziloop-rxloopctrl-bridge.env, 0600).
+# See ../docs/conventions/config-and-secrets.md.
+
+# host is the compute node this adapter runs on (published in /meta, model §8.1).
+host = "scmino"
+
+[aziloop]
+# UDP endpoint of the AziLoop API: the PC with the AziLoop app (API version),
+# later the control box (CIU) itself. The port is the UDP input port in the API
+# settings of the app. Turn on UDP and the option "use client port" there.
+# Without that option, the app does not answer the bridge.
+address       = "bwpc:8020"
+# How often the status is read (>= 200ms). A change in the AziLoop app shows after this time.
+poll_interval = "2s"
+# The radio inputs, as select_rx of hf/radio names them (ant1 | ant2 | rx_a):
+# the input with the loop, and the input with the transmit antenna. The bridge
+# only publishes them. It never switches the radio.
+rx_input      = "rx_a"
+rx_input_main = "ant1"
+
+[device]
+# Identity published in /meta.
+model = "AziLoop DF-72"
+link  = "ethernet"
+
+[mqtt]
+broker           = "tcp://127.0.0.1:1883"
+# client_id defaults to "<site>-<station>-<slot>" (model §8) when empty.
+client_id        = ""
+# Station-model slot addressing: <site>/<station>/<slot>/{meta,state,status,cmd}
+site             = "muehle"
+station          = "hf"
+slot             = "rx-loop-ctrl"
+location         = "bauwagen"   # physical location label, published in /meta
+user             = "hf"
+password         = ""
+
+[log]
+# debug | info | warn | error
+level = "info"
+
+# --- env overrides (systemd EnvironmentFile) ---------------------------------
+#   AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_BROKER   AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_CLIENT_ID
+#   AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_USER     AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_PASSWORD   (EnvironmentFile)
+#   AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_SITE     AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_STATION
+#   AZILOOP_RXLOOPCTRL_BRIDGE_MQTT_SLOT     AZILOOP_RXLOOPCTRL_BRIDGE_AZILOOP_ADDRESS

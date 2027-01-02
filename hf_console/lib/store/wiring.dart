@@ -133,7 +133,14 @@ const expectedSlots = [
 /// `hf/auto-op` is 75auto on bwpc. It is off by default, and bwpc sleeps, so
 /// its silence is a normal state. The faults bar also hides its bridge-down
 /// row while the shack PC is asleep.
-const optionalSlots = {'muehle/uhf/sat-track', 'muehle/hf/auto-op'};
+///
+/// `hf/rx-loop-ctrl` is the AziLoop receive loop. Its bridge talks to the
+/// AziLoop app on bwpc, so its device side is offline while bwpc sleeps.
+const optionalSlots = {
+  'muehle/uhf/sat-track',
+  'muehle/hf/auto-op',
+  'muehle/hf/rx-loop-ctrl',
+};
 
 String cmdPayload(String action, dynamic value) =>
     jsonEncode({'action': action, 'value': value});

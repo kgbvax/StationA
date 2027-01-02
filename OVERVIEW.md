@@ -95,6 +95,7 @@ routing among them is `ant-switch` (actuator) driven by `antenna-select` (policy
 | `hf/antenna-select` | antennaselect | antenna-selection reconciler (logic) | — |
 | `hf/pa` | ompower-pa-bridge | OM Power OM2000A+ PA bridge (operate/standby, soft power on/off, telemetry) | Ethernet (XPort TCP) |
 | `hf/rotator` | wrc-rotator-bridge | HF rotator (Yaesu G-450DC via AF6SA WRC) | WebSocket |
+| `hf/rx-loop-ctrl` | aziloop-rxloopctrl-bridge | AziLoop DF-72 receive loop bridge (heading, pattern, preamp, attenuator) | UDP (AziLoop API) |
 | `hf/tuner` | tgxl-tuner-bridge | Tuner Genius XL bridge (operate / bypass, antenna, autotune) | Ethernet (TCP API) |
 | `hf/beam-steer` | beamsteer | smart rotation: logger PstRotator UDP emulator → rotator + Ultrabeam direction (logic) | UDP :12050 |
 | `hf/ant-mode` | antmode | antenna mode: storm / maintenance lock for the Ultrabeam and HF rotator (logic) | — |
