@@ -188,6 +188,95 @@ The Shelly's response (on `<shelly_id>/rpc/rb`) is not consumed — the resultin
 native status announce is the confirmation (fire-and-observe, model §8).
 Unknown actions or values are logged and dropped.
 
+### 6.1 Outside changes update the retained `/cmd`
+
+The relay can also move outside the bus: the plug button, the Shelly app, or
+Home Assistant talking to the plug directly. The bridge then adopts the new
+position as the intent and publishes it as the retained `/cmd`, for example
+`{ "action": "set_power", "value": "on" }`. A later replay then sets the relay
+to the position the operator chose. Before this rule, a stale retained `off`
+switched the PSU and the PC mains off when the bridge was redeployed
+(2027-01-02).
+
+The bridge notes a change as pending only when all of these apply:
+
+- The Shelly is online, and the change goes from one known position to the
+  other. The first reading after a start or after an outage is not a change.
+- The bridge sent no command that moved the relay in the last 10 s. This
+  excludes the announces of its own commands. A command that does not move the
+  relay (for example the echo of the bridge's own rewrite) opens no window.
+- The Shelly did not reconnect in the last 30 s. After a reboot the first
+  status carries the power-on default, which the re-applied intent corrects.
+- The bridge's own MQTT client did not connect in the last 30 s. After a
+  reconnect, queued announces and the replay of the old `/cmd` arrive in
+  either order.
+- The new position differs from the intent, and the bridge's MQTT client is up.
+
+The bridge adopts a pending change after 5 s. A Shelly reconnect, a Shelly
+outage, a bridge reconnect, a command from the bus or a change back cancels it
+first. The delay covers a Shelly that announces its status before its
+`online=true` after a reboot. If the publish of the retained `/cmd` fails, the
+bridge tries again after 30 s. The delay keeps a stalled broker from blocking
+the jobs worker on every tick. While the relay is not in the adopted
+position, the bridge holds the rewrite back. This covers a second press, and a
+Shelly reboot before the re-apply lands. A confirmed newer change replaces the
+rewrite. Otherwise the rewrite goes out when the relay is back.
+
+The bridge receives its own rewrite back on `/cmd` (the echo). It does not
+send the echo to the Shelly, because the echo would undo a second press made
+since the adoption. The bridge counts the copies of each value that can still
+come back. A publish that timed out counts too, because paho keeps the QoS 1
+message and can send it after a reconnect. If such a late copy differs from
+the current intent, the bridge publishes the intent again, because the late
+copy replaced the retained value. The bridge stops waiting once no rewrite is
+outstanding, the client is connected, and 10 s passed since the last attempt
+and since its own connect. After a publish that timed out, it waits 2 minutes.
+A broker can store and echo such a publish late, even with no reconnect.
+
+A live command with the same value as a pending or outstanding adoption
+applies as usual, and the bridge still publishes the rewrite. The broker does
+not retain a command sent without the retain flag (testui sends them so).
+
+A rewrite can still be outstanding when the bridge reconnects, or published
+but not yet stored by the broker. The broker then replays the old retained
+`/cmd` with the retain flag set. If that replay differs from the adopted
+position, and the intent is still that position, the bridge keeps the relay
+and publishes the rewrite. A live
+command (retain flag clear) always wins.
+
+A newer retained command from another client, published while the bridge was
+disconnected, also arrives with the retain flag set. The bridge cannot tell it
+from the old value. In that case the bridge keeps the relay, and its rewrite
+replaces the other client's command on the broker. The other command is lost.
+
+If the relay stays away from the intent for 2 minutes outside these windows
+(also with a rewrite held back),
+the bridge logs one warning: "relay is ... but the intent (retained /cmd) is
+...". It does not adopt that state, because a lost re-apply after a reboot
+looks the same. The next replay of `/cmd` would switch the relay.
+
+Known limits:
+
+- If the relay moves while the bridge is stopped or disconnected from the
+  broker, the retained `/cmd` stays old. The bridge applies it at the next
+  start or reconnect. Before you restart the bridge, compare each retained
+  `/cmd` with `/state.power`.
+- A button press made while the Shelly itself is offline is undone by the
+  re-apply when it reconnects, as before this rule. This also applies to a
+  press in the 5 s before the Shelly goes offline.
+- While the bridge waits for echoes (up to 2 minutes after a publish that
+  timed out), a live `/cmd` from another client with the same value counts as
+  an echo. If the intent moved on since, the bridge publishes the intent again. If the operator
+  pressed the button in that time, the press wins over that command.
+- If another writer publishes a `/cmd` in the same few milliseconds as the
+  bridge's rewrite, the rewrite can win.
+- A live command sent without the retain flag (testui sends them so) moves
+  the relay but leaves the old retained `/cmd` on the broker. The next replay
+  switches the relay back. This is older than this rule. powerseq and
+  hf_console publish retained.
+- A Gen1 `overpower` trip reads as `off` and is adopted, so a replay does not
+  switch a tripped load on again.
+
 ---
 
 ## 7. Shelly native topics (subscribed)

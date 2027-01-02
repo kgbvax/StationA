@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -148,6 +149,24 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 	link := &shellyLink{}
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
+	// adoptTick drives bridge.Tick: the confirmation delay of an outside relay
+	// change, the retained /cmd rewrite (with retry) and the mismatch warning.
+	adoptTick := time.NewTicker(2 * time.Second)
+	defer adoptTick.Stop()
+	// enqueueTick keeps at most one Tick in the queue. A Tick whose publish
+	// waits for a stalled PUBACK must not let the ticker fill the queue, or
+	// commands and Shelly announces would be dropped.
+	var tickQueued atomic.Bool
+	enqueueTick := func() {
+		if !tickQueued.CompareAndSwap(false, true) {
+			return
+		}
+		select {
+		case jobs <- func() { tickQueued.Store(false); b.Tick() }:
+		default:
+			tickQueued.Store(false)
+		}
+	}
 	const neverHeardAfter = 75 * time.Second
 	started := time.Now()
 	go func() {
@@ -155,6 +174,8 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 			select {
 			case <-slotCtx.Done():
 				return
+			case <-adoptTick.C:
+				enqueueTick()
 			case <-tick.C:
 				if online, known := link.get(); known && !online {
 					sharedmqtt.Enqueue(jobs, func() { b.MarkDeviceOffline("shelly online=false") })
@@ -196,6 +217,10 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 		// slot: a blocking publish here would also delay the subscribes below
 		// by up to the 10 s PUBACK wait.
 		sharedmqtt.Enqueue(jobs, b.PublishMeta)
+		// An adopted change whose /cmd rewrite is still outstanding goes out
+		// early. HandleCommand keeps the relay if the broker replays the old
+		// value first, in either handling order.
+		enqueueTick()
 
 		// Shelly native relay status → canonical power telemetry.
 		if tok := c.Subscribe(nativeStatus, 1, func(_ pahomqtt.Client, m pahomqtt.Message) {
@@ -246,7 +271,8 @@ func runSlot(ctx context.Context, cfg config.Config, sc config.SlotConfig, log *
 		// exactly this reason; testui publishes power cmds non-retained.
 		if tok := c.Subscribe(cmdTopic, 0, func(_ pahomqtt.Client, m pahomqtt.Message) {
 			payload := append([]byte(nil), m.Payload()...) // copy; only valid during handler
-			sharedmqtt.Enqueue(jobs, func() { b.HandleCommand(payload) })
+			retained := m.Retained()
+			sharedmqtt.Enqueue(jobs, func() { b.HandleCommand(payload, retained) })
 		}); !tok.WaitTimeout(subTimeout) || tok.Error() != nil {
 			slotLog.Warn("subscribe cmd failed", "err", tok.Error())
 		}

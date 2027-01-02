@@ -118,6 +118,23 @@ The PRD asked that queue-overflow drops be counted and logged. `shared/mqtt`
 `Enqueue` now logs `[mqtt] jobs queue full: dropping job (worker saturated)` on
 every drop (drops still not counted, but the silent-drop hazard is gone).
 
+## [defect] A stale retained `/cmd` switched the plugs on a restart — FIXED 2027-01-02, one gap left
+
+On 2027-01-02 at 11:49, a redeploy of the bridge switched off `psu-13v8` (the
+FLEX), `antennas` and `shack-pc-mains` (bwpc lost power without a shutdown). All
+three slots held a retained `set_power off` from the operator stop at 00:42. The
+plugs were switched on by another route at 08:21 and 08:48, without a `/cmd`. The
+bridge applies the retained `/cmd` on every start, so it switched them off again.
+A retained `set_power on` to each slot restored them at 11:51.
+
+Fix: the bridge adopts a relay change made outside the bus and rewrites the
+retained `/cmd` (`docs/shelly-power-bridge-mqtt-api.md` §6.1). The gap: a change
+made while the bridge is stopped or disconnected from the broker is not seen, so
+the old `/cmd` still applies at the next start or reconnect. A lasting mismatch
+is logged as one warning after 2 minutes. Before you restart or redeploy the bridge, compare each retained
+`muehle/power/+/cmd` with `/state.power`, and publish the real state retained
+where they differ.
+
 ## [defect] Committed build artifacts — FIXED, do not re-salvage
 
 The compiled binaries in the project directory are now covered by
