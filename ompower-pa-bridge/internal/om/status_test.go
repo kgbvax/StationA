@@ -92,12 +92,29 @@ func TestStatusFaultVersusFrequency(t *testing.T) {
 		t.Fatalf("FA frequency: %+v", s)
 	}
 	apply(t, &s, "FA7")
-	if s.Fault != "fault FA7" || s.HardFault {
+	if s.Fault != "screen voltage is low (FA7)" || s.HardFault {
 		t.Fatalf("FA fault: %+v", s)
 	}
 	apply(t, &s, "FR:7074")
 	if s.FreqKHz != 7074 {
 		t.Fatalf("FR: %+v", s)
+	}
+}
+
+func TestStatusCodeTexts(t *testing.T) {
+	var s Status
+	apply(t, &s, "FA6", "WG11")
+	if s.Fault != "screen current is too high (FA6)" || s.Warning != "SWR is too high (WG11)" {
+		t.Fatalf("code texts: fault %q, warning %q", s.Fault, s.Warning)
+	}
+	for code := 1; code <= 15; code++ {
+		if codeTexts[code] == "" {
+			t.Errorf("no text for code %d", code)
+		}
+	}
+	apply(t, &s, "WG42")
+	if s.Warning != "warning WG42" {
+		t.Fatalf("unknown code: %q", s.Warning)
 	}
 }
 

@@ -232,8 +232,7 @@ func Canonical(st om.Status) paState {
 		s.Mode, s.Keyed = "operate", "rx"
 	}
 	if st.Fault != "" {
-		// The fault code tables are not decoded yet, so every fault is
-		// "other"; the verbatim text is in error.
+		// Every fault is "other"; the cleartext with the code is in error.
 		s.Fault, s.Error = "other", st.Fault
 	}
 	if s.Keyed == "tx" {

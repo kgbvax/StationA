@@ -157,8 +157,8 @@ HF PA_Manager converts the frame to text tokens and parses those:
 | `PAON;`, `PAOFF;` | PA power on or off | |
 | `WA<n>;` | Warm-up countdown after power on | seconds until operational |
 | `COON;`, `CO<n>;`, `CT<n>;` | Cool-down started, seconds left, cool-down temperature | |
-| `FA<1–15>;` | Fault with code 1–15 | |
-| `WG<1–99>;` | Warning with code | |
+| `FA<1–15>;` | Fault with code 1–15 | See "Fault and warning codes" |
+| `WG<1–99>;` | Warning with code | The same codes as `FA` |
 | `HF;` | Hard fault. Reset with `^`. | |
 | `HVF;` | High-voltage fault (residual high voltage) | Do not reset remotely. |
 | `FERROR;` | Soft-start error after power up | Contact the manufacturer. |
@@ -171,6 +171,33 @@ HF PA_Manager converts the frame to text tokens and parses those:
 
 Note that `FA` has two meanings: `FA` with 1–2 digits is a fault code, and `FA` with 8–12
 digits is a frequency.
+
+## Fault and warning codes
+
+`FA` and `WG` use the same code table. It comes from HF PA_Manager 3.41 (static analysis,
+2027-01-02). The causes come from the OM2000A+ user manual (2024-02-23), in the
+warning and fault table before section 7.12.
+
+| Code | Meaning | Usual cause or action |
+|------|---------|-----------------------|
+| 1 | Output power is too high | Reduce the input power |
+| 2 | Reflected power is too high | Examine the antenna, reduce the power |
+| 3 | Input power is too high | Reduce the input power |
+| 4 | Plate current is too high | Too much drive, wrong tuning or wrong EBS setting |
+| 5 | Plate voltage is low | Examine the fuses on the HV board |
+| 6 | Screen current is too high | Too much drive, wrong tuning, or no plate voltage (plate fuse) |
+| 7 | Screen voltage is low | Examine fuse F5 (HV supply board) and fuse F1 (screen board) |
+| 8 | Grid current is too high | Too much drive |
+| 9 | Grid voltage is low | Examine fuse F4 on the SW ON board |
+| 10 | Heating voltage is out of limits | Normal is 9 V ± 0.5 V. Examine the primary voltage setting of the transformer |
+| 11 | SWR is too high | Limits: SWR 3 for a warning, SWR 5 for a fault |
+| 12 | Gain is low | Wrong tuning |
+| 13 | PA temperature is high | Examine the airflow |
+| 14 | Mains voltage is low | Examine the mains and the nominal mains setting |
+| 15 | Blower is not rotating | Examine the main blower |
+
+After a fault, the amplifier blocks transmission for about 1 s and then tries again. After 3 faults
+in 10 s it goes to standby.
 
 ## Commands
 
@@ -231,4 +258,3 @@ These points need a packet capture against the real amplifier:
    power `0`. After it, the PA went to standby.
 3. Find the reply to `#` on the wire. (`T` returns `TE57;` and `F` returns `FR7150;`, seen on 2026-12-27.)
 4. Find out if the DB9 PC port speaks this protocol.
-5. Decode the fault and warning code lists (`FA1`–`FA15`, `WG…`) from the user manual.

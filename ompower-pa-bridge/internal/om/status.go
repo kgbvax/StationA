@@ -1,7 +1,6 @@
 package om
 
 import (
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -118,7 +117,8 @@ func (s *Status) Apply(tok string, now time.Time) bool {
 		return true
 	}
 	if m := reFault.FindStringSubmatch(tok); m != nil {
-		s.Fault = "fault FA" + m[1]
+		code, _ := strconv.Atoi(m[1])
+		s.Fault = codeText("fault", "FA", code)
 		s.faultAt = now
 		return true
 	}
@@ -185,7 +185,7 @@ func (s *Status) Apply(tok string, now time.Time) bool {
 			s.Cooling, s.CooldownS = true, v
 			s.Operate, s.PTT = false, false
 		case "WG":
-			s.Warning = fmt.Sprintf("warning WG%d", v)
+			s.Warning = codeText("warning", "WG", v)
 			s.warningAt = now
 		}
 		return true

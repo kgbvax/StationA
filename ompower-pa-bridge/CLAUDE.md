@@ -46,7 +46,7 @@ reads the MQTT password from `/etc/ompower-pa-bridge/ompower-pa-bridge.env`.
 | Package | Job |
 |---------|-----|
 | `internal/config` | TOML loader, defaults, environment overrides, validation (rejects port 9999) |
-| `internal/om` | Protocol: `parser.go` splits the `;` tokens and decodes the binary meter frame, `status.go` keeps the amplifier status, `device.go` holds the TCP session (login, polling, `SetMode`) |
+| `internal/om` | Protocol: `parser.go` splits the `;` tokens and decodes the binary meter frame, `status.go` keeps the amplifier status, `codes.go` holds the fault and warning texts, `device.go` holds the TCP session (login, polling, `SetMode`) |
 | `internal/bridge` | Maps the amplifier status to the PA contract, `/meta`, `/state` with change filter, `/cmd` dispatch |
 | `cmd/ompower-pa-bridge` | Wiring: MQTT connection, reconnect loop with backoff, command worker |
 
@@ -80,7 +80,9 @@ change when this bridge takes over `hf/pa`. These points differ:
 | `/state.warning` | not present | warning text from the amplifier, omitted when empty |
 | `power` when the amplifier is off | `device_online` false | `power` "off" while the XPort answers |
 
-All amplifier faults map to `fault` "other". The fault text goes into `error`. Meter
+All amplifier faults map to `fault` "other". The fault text goes into `error`, as
+cleartext with the raw code, for example "screen current is too high (FA6)". `warning` has the
+same form. The texts are in `internal/om/codes.go`. Meter
 values and SWR are only published while `keyed` is `tx`.
 
 ---
@@ -118,4 +120,3 @@ answer these questions:
 - What does the reply to `#` look like on this firmware?
 - Does the fast meter frame decode correctly while the amplifier transmits?
 - Which number in the INFO reply is the serial number?
-- What are the full fault and warning code lists?
